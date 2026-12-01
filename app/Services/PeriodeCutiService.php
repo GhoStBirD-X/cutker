@@ -18,6 +18,7 @@ use App\Models\SaldoCuti;
 use App\Models\User;
 use App\Notifications\PenampunganCutiMassalSiapDiproses;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -96,17 +97,30 @@ class PeriodeCutiService
      * HRD mengonfirmasi status perpanjangan kontrak karyawan yang
      * periodenya sedang tertahan menunggu.
      */
-    public function konfirmasiPerpanjangan(KonfirmasiKontrakCuti $konfirmasi, Karyawan $olehSiapa, bool $diperpanjang, ?string $catatan, ?string $tanggalAkhirKontrakBaru = null): void
-    {
-        DB::transaction(function () use ($konfirmasi, $olehSiapa, $diperpanjang, $catatan, $tanggalAkhirKontrakBaru) {
+    public function konfirmasiPerpanjangan(
+        KonfirmasiKontrakCuti $konfirmasi,
+        Karyawan $olehSiapa,
+        bool $diperpanjang,
+        ?string $catatan,
+        ?string $tanggalAkhirKontrakBaru = null,
+        ?string $tanggalMulaiBaru = null,
+    ): void {
+        DB::transaction(function () use ($konfirmasi, $olehSiapa, $diperpanjang, $catatan, $tanggalAkhirKontrakBaru, $tanggalMulaiBaru) {
+            $saldo = $konfirmasi->saldoCuti;
+            $mulaiBaruKustom = $tanggalMulaiBaru !== null ? Carbon::parse($tanggalMulaiBaru)->startOfDay() : null;
+            $tanggalMulaiTercatat = $diperpanjang
+                ? ($mulaiBaruKustom ?? ($konfirmasi->tinjauan_siklus
+                    ? $konfirmasi->tanggal_batas->copy()->addDay()
+                    : ($saldo->periode_selesai?->copy()->addDay() ?? $konfirmasi->tanggal_batas->copy()->addDay())))
+                : null;
+
             $konfirmasi->update([
                 'status' => $diperpanjang ? StatusKonfirmasiKontrak::Diperpanjang : StatusKonfirmasiKontrak::TidakDiperpanjang,
+                'tanggal_mulai_baru' => $tanggalMulaiTercatat,
                 'dikonfirmasi_oleh_id' => $olehSiapa->id,
                 'dikonfirmasi_pada' => now(),
                 'catatan' => $catatan,
             ]);
-
-            $saldo = $konfirmasi->saldoCuti;
 
             if ($konfirmasi->tinjauan_siklus) {
                 $this->terapkanTinjauanSiklus($konfirmasi, $saldo, $olehSiapa, $diperpanjang, $catatan, $tanggalAkhirKontrakBaru);
@@ -121,7 +135,7 @@ class PeriodeCutiService
                     ->where('periode_ke', $saldo->periode_ke)
                     ->first();
 
-                $this->lanjutkanPeriode($saldo, $riwayat);
+                $this->lanjutkanPeriode($saldo, $riwayat, periodeMulai: $mulaiBaruKustom);
 
                 if ($tanggalAkhirKontrakBaru !== null) {
                     $konfirmasi->karyawan->update(['tanggal_akhir_kontrak' => $tanggalAkhirKontrakBaru]);
@@ -141,15 +155,25 @@ class PeriodeCutiService
 
     /**
      * Akhir K5: karyawan diangkat menjadi karyawan tetap. Cuti Besar
-     * langsung didapat penuh sejak tanggal pengangkatan (hari setelah
-     * tanggal_batas), sedangkan Cuti Tahunan tahun pertama setelah
-     * pengangkatan tidak didapat (kuota 0) — tahun berikutnya normal lagi.
+     * langsung didapat penuh sejak tanggal pengangkatan (default hari
+     * setelah tanggal_batas, atau tanggal mulai baru yang dipilih HRD),
+     * sedangkan Cuti Tahunan tahun pertama setelah pengangkatan tidak
+     * didapat (kuota 0) — tahun berikutnya normal lagi.
      */
-    public function angkatKaryawanTetap(KonfirmasiKontrakCuti $konfirmasi, Karyawan $olehSiapa, ?string $catatan): void
-    {
-        DB::transaction(function () use ($konfirmasi, $olehSiapa, $catatan) {
+    public function angkatKaryawanTetap(
+        KonfirmasiKontrakCuti $konfirmasi,
+        Karyawan $olehSiapa,
+        ?string $catatan,
+        ?string $tanggalMulaiBaru = null,
+    ): void {
+        DB::transaction(function () use ($konfirmasi, $olehSiapa, $catatan, $tanggalMulaiBaru) {
+            $tanggalPengangkatan = $tanggalMulaiBaru !== null
+                ? Carbon::parse($tanggalMulaiBaru)->startOfDay()
+                : $konfirmasi->tanggal_batas->copy()->addDay();
+
             $konfirmasi->update([
                 'status' => StatusKonfirmasiKontrak::DiangkatTetap,
+                'tanggal_mulai_baru' => $tanggalPengangkatan,
                 'dikonfirmasi_oleh_id' => $olehSiapa->id,
                 'dikonfirmasi_pada' => now(),
                 'catatan' => $catatan,
@@ -177,10 +201,10 @@ class PeriodeCutiService
                     ], $olehSiapa);
                 }
             } else {
-                $this->lanjutkanPeriode($saldo, $this->riwayatUntuk($saldo), tanpaKuota: true);
+                $this->lanjutkanPeriode($saldo, $this->riwayatUntuk($saldo), tanpaKuota: true, periodeMulai: $tanggalPengangkatan);
             }
 
-            $this->saldoCutiService->mulaiSaldoKhususKaryawanTetap($karyawan, $konfirmasi->tanggal_batas->copy()->addDay(), langsungPenuh: true);
+            $this->saldoCutiService->mulaiSaldoKhususKaryawanTetap($karyawan, $tanggalPengangkatan, langsungPenuh: true);
         });
     }
 
@@ -227,11 +251,13 @@ class PeriodeCutiService
                 ->where('periode_ke', $saldoLama->periode_ke + 1)
                 ->first();
 
+            $tanggalMulaiCutiBesar = $konfirmasi->tanggal_mulai_baru ?? $konfirmasi->tanggal_batas->copy()->addDay();
+
             $saldoCutiBesar = $konfirmasi->status === StatusKonfirmasiKontrak::DiangkatTetap
                 ? SaldoCuti::query()
                     ->where('karyawan_id', $karyawan->id)
                     ->whereHas('jenisCuti', fn ($query) => $query->where('nama_jenis', JenisCuti::NAMA_CUTI_BESAR))
-                    ->whereDate('periode_mulai', $konfirmasi->tanggal_batas->copy()->addDay())
+                    ->whereDate('periode_mulai', $tanggalMulaiCutiBesar)
                     ->first()
                 : null;
 
@@ -262,6 +288,7 @@ class PeriodeCutiService
 
             $konfirmasi->update([
                 'status' => StatusKonfirmasiKontrak::Menunggu,
+                'tanggal_mulai_baru' => null,
                 'dikonfirmasi_oleh_id' => null,
                 'dikonfirmasi_pada' => null,
                 'catatan' => null,
@@ -498,7 +525,7 @@ class PeriodeCutiService
      * memaksa periode baru berkuota 0 (Cuti Tahunan tahun pertama setelah
      * diangkat tetap di akhir K5).
      */
-    protected function lanjutkanPeriode(SaldoCuti $saldoLama, ?RiwayatSaldoCuti $riwayat, bool $tanpaKuota = false): void
+    protected function lanjutkanPeriode(SaldoCuti $saldoLama, ?RiwayatSaldoCuti $riwayat, bool $tanpaKuota = false, ?CarbonInterface $periodeMulai = null): void
     {
         if ($saldoLama->ditutup_pada === null) {
             $saldoLama->update(['ditutup_pada' => now()]);
@@ -509,7 +536,9 @@ class PeriodeCutiService
         }
 
         $jenisCuti = $saldoLama->jenisCuti;
-        $periodeMulaiBaru = $saldoLama->periode_selesai->copy()->addDay();
+        $periodeMulaiBaru = $periodeMulai !== null
+            ? $periodeMulai->copy()->startOfDay()
+            : $saldoLama->periode_selesai->copy()->addDay();
         $periodeSelesaiBaru = $periodeMulaiBaru->copy()->addMonths($jenisCuti->masa_kerja_minimal_bulan)->subDay();
         $periodeKeBaru = $saldoLama->periode_ke + 1;
         $kuotaBaru = $tanpaKuota ? 0 : $jenisCuti->kuotaAwalPeriode($periodeKeBaru, $saldoLama->karyawan->tipe_karyawan);

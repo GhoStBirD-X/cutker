@@ -56,28 +56,37 @@ class KonfirmasiKontrakController extends Controller
         $keputusan = (string) $request->string('keputusan');
         $diperpanjang = $keputusan === self::KEPUTUSAN_PERPANJANG;
         $kontrakUlangKeK1 = $diperpanjang && $konfirmasi_kontrak->diAkhirSiklusKontrak();
+        $defaultTanggalMulai = $konfirmasi_kontrak->tanggal_batas->copy()->addDay()->toDateString();
 
         $data = $request->validate([
             'keputusan' => ['required', Rule::in([self::KEPUTUSAN_PERPANJANG, self::KEPUTUSAN_ANGKAT_TETAP, self::KEPUTUSAN_TIDAK_DIPERPANJANG])],
             // Kontrak ulang ke K1 setelah K5 adalah keadaan khusus — wajib
             // beralasan supaya tercatat kenapa karyawan tidak diangkat tetap.
             'catatan' => [$kontrakUlangKeK1 ? 'required' : 'nullable', 'string', 'max:500'],
-            // "after:tanggal_batas" (bukan "after:today") supaya konfirmasi
-            // yang telat diproses (mis. karyawan yang periodenya sudah
-            // menunggak beberapa siklus) tetap bisa diisi dengan tanggal
-            // kontrak baru yang secara historis benar, walau tanggal itu
-            // sendiri sudah lewat dari hari ini.
+            'tanggal_mulai_baru' => ['nullable', 'date'],
+            // Tanggal berakhir cukup setelah tanggal mulai baru (bebas dari
+            // tanggal_batas maupun hari ini), supaya kontrak dengan jeda,
+            // koreksi tanggal mulai lebih awal, atau konfirmasi tertunggak
+            // tetap bisa diproses.
             'tanggal_akhir_kontrak_baru' => [
                 $diperpanjang ? 'required' : 'nullable',
                 'date',
-                'after:'.$konfirmasi_kontrak->tanggal_batas->toDateString(),
+                $request->filled('tanggal_mulai_baru')
+                    ? 'after:tanggal_mulai_baru'
+                    : 'after:'.$defaultTanggalMulai,
             ],
         ], [
             'catatan.required' => 'Alasan wajib diisi untuk kontrak ulang ke K1 setelah K5.',
+            'tanggal_akhir_kontrak_baru.after' => 'Tanggal berakhir kontrak baru harus setelah tanggal mulai.',
         ]);
 
         if ($keputusan === self::KEPUTUSAN_ANGKAT_TETAP) {
-            $periodeCutiService->angkatKaryawanTetap($konfirmasi_kontrak, $request->user()->karyawan, $data['catatan'] ?? null);
+            $periodeCutiService->angkatKaryawanTetap(
+                $konfirmasi_kontrak,
+                $request->user()->karyawan,
+                $data['catatan'] ?? null,
+                $data['tanggal_mulai_baru'] ?? null,
+            );
 
             Inertia::flash('toast', ['type' => 'success', 'message' => 'Karyawan berhasil diangkat menjadi karyawan tetap.']);
 
@@ -90,6 +99,7 @@ class KonfirmasiKontrakController extends Controller
             $diperpanjang,
             $data['catatan'] ?? null,
             $data['tanggal_akhir_kontrak_baru'] ?? null,
+            $data['tanggal_mulai_baru'] ?? null,
         );
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Konfirmasi perpanjangan kontrak berhasil disimpan.']);

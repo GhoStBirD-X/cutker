@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property int $saldo_cuti_id
  * @property int $periode_ke
  * @property Carbon $tanggal_batas
+ * @property Carbon|null $tanggal_mulai_baru
  * @property StatusKonfirmasiKontrak $status
  * @property bool $tinjauan_siklus
  * @property int|null $dikonfirmasi_oleh_id
@@ -29,6 +30,7 @@ use Illuminate\Support\Carbon;
     'saldo_cuti_id',
     'periode_ke',
     'tanggal_batas',
+    'tanggal_mulai_baru',
     'status',
     'tinjauan_siklus',
     'dikonfirmasi_oleh_id',
@@ -57,6 +59,7 @@ class KonfirmasiKontrakCuti extends Model
             // nilai yang dikirim ke frontend bisa langsung dipakai sebagai
             // atribut "min" pada input tanggal HTML.
             'tanggal_batas' => 'date:Y-m-d',
+            'tanggal_mulai_baru' => 'date:Y-m-d',
             'dikonfirmasi_pada' => 'datetime',
         ];
     }

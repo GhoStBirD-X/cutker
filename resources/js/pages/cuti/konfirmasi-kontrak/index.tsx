@@ -30,7 +30,7 @@ const STATUS_LABEL: Record<KonfirmasiKontrakCuti['status'], string> = {
     diangkat_tetap: 'Diangkat Karyawan Tetap',
 };
 
-/** Tanggal setelah "YYYY-MM-DD" yang diberikan, sesuai batas minimal validasi backend ("after:tanggal_batas"). */
+/** Tanggal setelah "YYYY-MM-DD" yang diberikan (default awal periode/kontrak baru & batas minimal tanggal berakhir). */
 function tanggalSetelah(tanggal: string): string {
     const [tahun, bulan, hari] = tanggal.split('-').map(Number);
     const tanggalBerikutnya = new Date(tahun, bulan - 1, hari + 1);
@@ -38,11 +38,12 @@ function tanggalSetelah(tanggal: string): string {
     return `${tanggalBerikutnya.getFullYear()}-${String(tanggalBerikutnya.getMonth() + 1).padStart(2, '0')}-${String(tanggalBerikutnya.getDate()).padStart(2, '0')}`;
 }
 
-/** Tanggal "YYYY-MM-DD" yang diberikan ditambah tepat 1 tahun, untuk isi cepat tombol "1 Tahun". */
-function tambahSatuTahun(tanggal: string): string {
-    const [tahun, bulan, hari] = tanggal.split('-').map(Number);
+/** Tanggal berakhir tepat 1 tahun sejak tanggal mulai "YYYY-MM-DD" (mulai + 1 tahun - 1 hari), untuk isi cepat tombol "1 Tahun". */
+function berakhirSatuTahunDari(tanggalMulai: string): string {
+    const [tahun, bulan, hari] = tanggalMulai.split('-').map(Number);
+    const tanggalAkhir = new Date(tahun + 1, bulan - 1, hari - 1);
 
-    return `${tahun + 1}-${String(bulan).padStart(2, '0')}-${String(hari).padStart(2, '0')}`;
+    return `${tanggalAkhir.getFullYear()}-${String(tanggalAkhir.getMonth() + 1).padStart(2, '0')}-${String(tanggalAkhir.getDate()).padStart(2, '0')}`;
 }
 
 type Keputusan = 'perpanjang' | 'angkat_tetap' | 'tidak_diperpanjang';
@@ -59,7 +60,10 @@ function KonfirmasiRow({
     dipilih: boolean;
     onPilih: (dipilih: boolean) => void;
 }) {
+    const defaultTanggalMulai = tanggalSetelah(konfirmasi.tanggal_batas);
     const [catatan, setCatatan] = useState('');
+    const [tanggalMulaiBaru, setTanggalMulaiBaru] =
+        useState(defaultTanggalMulai);
     const [tanggalAkhirKontrakBaru, setTanggalAkhirKontrakBaru] = useState('');
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -73,8 +77,8 @@ function KonfirmasiRow({
         angkat_tetap: {
             title: `Angkat ${nama} menjadi karyawan tetap?`,
             description: tinjauan
-                ? 'Cuti Besar langsung didapat penuh sejak akhir K5. Bila karyawan masih di tahun pertama setelah K5, sisa Cuti Tahunan-nya dikoreksi menjadi 0.'
-                : 'Cuti Besar langsung didapat penuh. Cuti Tahunan tahun pertama setelah pengangkatan tidak didapat (0), tahun berikutnya normal.',
+                ? `Cuti Besar langsung didapat penuh mulai ${tanggalMulaiBaru ? formatDate(tanggalMulaiBaru) : '-'}. Bila karyawan masih di tahun pertama setelah K5, sisa Cuti Tahunan-nya dikoreksi menjadi 0.`
+                : `Berlaku mulai ${tanggalMulaiBaru ? formatDate(tanggalMulaiBaru) : '-'}. Cuti Besar langsung didapat penuh sejak tanggal tersebut. Cuti Tahunan tahun pertama setelah pengangkatan tidak didapat (0), tahun berikutnya normal.`,
             confirmText: 'Angkat Tetap',
         },
         perpanjang: akhirK5
@@ -82,12 +86,12 @@ function KonfirmasiRow({
                   title: `Kontrak ulang ${nama} ke K1?`,
                   description: tinjauan
                       ? 'Keadaan khusus: bila karyawan sedang berada di K1, sisa saldo Cuti Tahunan-nya dikoreksi menjadi 0. Hari yang sudah terpakai tidak dijadikan utang.'
-                      : 'Keadaan khusus: hitungan kontrak kembali ke K1 dan saldo Cuti Tahunan dimulai dari 0 seperti karyawan baru.',
+                      : `Berlaku ${tanggalMulaiBaru ? formatDate(tanggalMulaiBaru) : '-'} s/d ${tanggalAkhirKontrakBaru ? formatDate(tanggalAkhirKontrakBaru) : '-'}. Keadaan khusus: hitungan kontrak kembali ke K1 dan saldo Cuti Tahunan dimulai dari 0 seperti karyawan baru.`,
                   confirmText: 'Kontrak Ulang ke K1',
               }
             : {
                   title: `Perpanjang kontrak ${nama}?`,
-                  description: `Kontrak baru berlaku hingga ${tanggalAkhirKontrakBaru ? formatDate(tanggalAkhirKontrakBaru) : '-'}.`,
+                  description: `Kontrak baru berlaku ${tanggalMulaiBaru ? formatDate(tanggalMulaiBaru) : '-'} s/d ${tanggalAkhirKontrakBaru ? formatDate(tanggalAkhirKontrakBaru) : '-'}. Periode Cuti Tahunan baru mengikuti tanggal mulai tersebut.`,
                   confirmText: 'Perpanjang',
               },
         tidak_diperpanjang: {
@@ -124,25 +128,40 @@ function KonfirmasiRow({
     };
 
     const submit = async (keputusan: Keputusan) => {
-        if (keputusan === 'perpanjang') {
-            const kurang: Record<string, string> = {};
+        const kurang: Record<string, string> = {};
 
+        if (
+            (keputusan === 'perpanjang' || keputusan === 'angkat_tetap') &&
+            !tanggalMulaiBaru
+        ) {
+            kurang.tanggal_mulai_baru = 'Isi tanggal mulai berlaku.';
+        }
+
+        if (keputusan === 'perpanjang') {
             if (!tanggalAkhirKontrakBaru) {
                 kurang.tanggal_akhir_kontrak_baru =
                     'Isi tanggal berakhir kontrak baru (atau klik "1 Tahun").';
+            } else if (
+                tanggalMulaiBaru &&
+                tanggalAkhirKontrakBaru <= tanggalMulaiBaru
+            ) {
+                kurang.tanggal_akhir_kontrak_baru =
+                    'Tanggal berakhir kontrak baru harus setelah tanggal mulai.';
             }
 
             if (akhirK5 && catatan.trim() === '') {
                 kurang.catatan =
                     'Alasan wajib diisi untuk kontrak ulang ke K1 setelah K5.';
             }
-
-            if (Object.keys(kurang).length > 0) {
-                setErrors(kurang);
-
-                return;
-            }
         }
+
+        if (Object.keys(kurang).length > 0) {
+            setErrors(kurang);
+
+            return;
+        }
+
+        setErrors({});
 
         if (!(await tampilkanKonfirmasi(DIALOG[keputusan]))) {
             return;
@@ -154,6 +173,10 @@ function KonfirmasiRow({
             {
                 keputusan,
                 catatan,
+                tanggal_mulai_baru:
+                    keputusan === 'perpanjang' || keputusan === 'angkat_tetap'
+                        ? tanggalMulaiBaru
+                        : undefined,
                 tanggal_akhir_kontrak_baru:
                     keputusan === 'perpanjang'
                         ? tanggalAkhirKontrakBaru
@@ -169,7 +192,7 @@ function KonfirmasiRow({
     return (
         <div
             className={cn(
-                'flex flex-col gap-3 border-l-4 p-4 text-sm md:flex-row md:items-center md:justify-between',
+                'flex flex-col gap-3 border-l-4 p-4 text-sm lg:flex-row lg:items-center lg:justify-between',
                 menunggu
                     ? 'border-l-amber-500 bg-amber-50/40 dark:bg-amber-950/10'
                     : 'border-l-transparent',
@@ -202,6 +225,12 @@ function KonfirmasiRow({
                         Periode ke-{konfirmasi.periode_ke} berakhir{' '}
                         {formatDate(konfirmasi.tanggal_batas)}
                     </div>
+                    {!menunggu && konfirmasi.tanggal_mulai_baru && (
+                        <div className="text-xs text-muted-foreground">
+                            Mulai berlaku{' '}
+                            {formatDate(konfirmasi.tanggal_mulai_baru)}
+                        </div>
+                    )}
                     {konfirmasi.karyawan?.tanggal_akhir_kontrak && (
                         <div className="text-xs text-muted-foreground">
                             Kontrak saat ini berakhir{' '}
@@ -235,19 +264,28 @@ function KonfirmasiRow({
                 </div>
             </div>
             {menunggu ? (
-                <div className="flex flex-col gap-2 md:items-end">
-                    {akhirK5 && (
-                        <Button
-                            size="sm"
-                            className="gap-1.5"
-                            disabled={processing}
-                            onClick={() => submit('angkat_tetap')}
-                        >
-                            <UserCheck className="size-4" />
-                            Angkat Karyawan Tetap
-                        </Button>
-                    )}
-                    <div className="flex flex-col gap-2 md:flex-row md:items-start">
+                <div className="flex flex-col gap-2 lg:items-end">
+                    <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-start">
+                        <div className="grid gap-1">
+                            <Label
+                                htmlFor={`tanggal-mulai-${konfirmasi.id}`}
+                                className="text-xs text-muted-foreground"
+                            >
+                                {akhirK5
+                                    ? 'Mulai berlaku'
+                                    : 'Mulai kontrak baru'}
+                            </Label>
+                            <Input
+                                id={`tanggal-mulai-${konfirmasi.id}`}
+                                type="date"
+                                value={tanggalMulaiBaru}
+                                onChange={(e) =>
+                                    setTanggalMulaiBaru(e.target.value)
+                                }
+                                className="sm:w-40"
+                            />
+                            <InputError message={errors.tanggal_mulai_baru} />
+                        </div>
                         <div className="grid gap-1">
                             <Label
                                 htmlFor={`tanggal-akhir-${konfirmasi.id}`}
@@ -261,16 +299,18 @@ function KonfirmasiRow({
                                 <Input
                                     id={`tanggal-akhir-${konfirmasi.id}`}
                                     type="date"
-                                    min={tanggalSetelah(
-                                        konfirmasi.tanggal_batas,
-                                    )}
+                                    min={
+                                        tanggalMulaiBaru
+                                            ? tanggalSetelah(tanggalMulaiBaru)
+                                            : undefined
+                                    }
                                     value={tanggalAkhirKontrakBaru}
                                     onChange={(e) =>
                                         setTanggalAkhirKontrakBaru(
                                             e.target.value,
                                         )
                                     }
-                                    className="md:w-44"
+                                    className="sm:w-40"
                                 />
                                 <Button
                                     type="button"
@@ -278,8 +318,9 @@ function KonfirmasiRow({
                                     variant="outline"
                                     onClick={() =>
                                         setTanggalAkhirKontrakBaru(
-                                            tambahSatuTahun(
-                                                konfirmasi.tanggal_batas,
+                                            berakhirSatuTahunDari(
+                                                tanggalMulaiBaru ||
+                                                    defaultTanggalMulai,
                                             ),
                                         )
                                     }
@@ -304,12 +345,23 @@ function KonfirmasiRow({
                                 id={`catatan-${konfirmasi.id}`}
                                 value={catatan}
                                 onChange={(e) => setCatatan(e.target.value)}
-                                className="md:w-64"
+                                className="sm:w-56"
                             />
                             <InputError message={errors.catatan} />
                         </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                        {akhirK5 && (
+                            <Button
+                                size="sm"
+                                className="gap-1.5"
+                                disabled={processing}
+                                onClick={() => submit('angkat_tetap')}
+                            >
+                                <UserCheck className="size-4" />
+                                Angkat Karyawan Tetap
+                            </Button>
+                        )}
                         <Button
                             size="sm"
                             variant={akhirK5 ? 'outline' : 'default'}

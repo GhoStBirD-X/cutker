@@ -174,6 +174,7 @@ export type KonfirmasiKontrakCuti = {
     saldo_cuti_id: number;
     periode_ke: number;
     tanggal_batas: string;
+    tanggal_mulai_baru: string | null;
     /** Posisi kontrak yang berakhir dalam siklus K1–K5. */
     urutan_kontrak: number;
     status: StatusKonfirmasiKontrak;

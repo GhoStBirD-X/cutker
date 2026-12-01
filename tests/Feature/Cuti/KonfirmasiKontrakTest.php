@@ -463,6 +463,115 @@ class KonfirmasiKontrakTest extends TestCase
         $this->assertSame(StatusKonfirmasiKontrak::Menunggu, $konfirmasi->fresh()->status);
     }
 
+    public function test_konfirmasi_perpanjang_dengan_tanggal_mulai_baru_menggeser_periode_saldo_cuti_12_bulan(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $konfirmasi = $this->konfirmasiMenunggu('2026-09-30', periodeKe: 1);
+
+        $response = $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.konfirmasi', $konfirmasi), [
+            'keputusan' => 'perpanjang',
+            'tanggal_mulai_baru' => '2026-10-15',
+            'tanggal_akhir_kontrak_baru' => '2027-10-14',
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+        $this->assertSame('2026-10-15', $konfirmasi->fresh()->tanggal_mulai_baru->toDateString());
+        $this->assertSame('2027-10-14', $konfirmasi->karyawan->fresh()->tanggal_akhir_kontrak->toDateString());
+
+        $saldoBaru = SaldoCuti::query()
+            ->where('karyawan_id', $konfirmasi->karyawan_id)
+            ->where('periode_ke', 2)
+            ->firstOrFail();
+
+        $this->assertSame(2026, $saldoBaru->tahun);
+        $this->assertSame('2026-10-15', $saldoBaru->periode_mulai->toDateString());
+        $this->assertSame('2027-10-14', $saldoBaru->periode_selesai->toDateString());
+    }
+
+    public function test_konfirmasi_perpanjang_menerima_tanggal_mulai_lebih_awal_dari_tanggal_batas(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $konfirmasi = $this->konfirmasiMenunggu('2026-09-30', periodeKe: 2);
+
+        $response = $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.konfirmasi', $konfirmasi), [
+            'keputusan' => 'perpanjang',
+            'tanggal_mulai_baru' => '2026-09-15',
+            'tanggal_akhir_kontrak_baru' => '2027-09-14',
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+
+        $saldoBaru = SaldoCuti::query()
+            ->where('karyawan_id', $konfirmasi->karyawan_id)
+            ->where('periode_ke', 3)
+            ->firstOrFail();
+
+        $this->assertSame('2026-09-15', $saldoBaru->periode_mulai->toDateString());
+        $this->assertSame('2027-09-14', $saldoBaru->periode_selesai->toDateString());
+    }
+
+    public function test_konfirmasi_perpanjang_menolak_tanggal_akhir_sama_atau_sebelum_tanggal_mulai_baru(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $konfirmasi = $this->konfirmasiMenunggu('2026-09-30', periodeKe: 1);
+
+        $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.konfirmasi', $konfirmasi), [
+            'keputusan' => 'perpanjang',
+            'tanggal_mulai_baru' => '2026-10-15',
+            'tanggal_akhir_kontrak_baru' => '2026-10-15',
+        ])->assertSessionHasErrors('tanggal_akhir_kontrak_baru');
+
+        $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.konfirmasi', $konfirmasi), [
+            'keputusan' => 'perpanjang',
+            'tanggal_mulai_baru' => '2026-10-15',
+            'tanggal_akhir_kontrak_baru' => '2026-10-10',
+        ])->assertSessionHasErrors('tanggal_akhir_kontrak_baru');
+
+        $this->assertSame(StatusKonfirmasiKontrak::Menunggu, $konfirmasi->fresh()->status);
+    }
+
+    public function test_angkat_tetap_dengan_tanggal_mulai_baru_menggeser_cuti_tahunan_dan_cuti_besar_serta_bisa_dibatalkan(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $cutiBesar = JenisCuti::factory()->create(['nama_jenis' => JenisCuti::NAMA_CUTI_BESAR, 'kuota_default' => 21, 'masa_kerja_minimal_bulan' => 60]);
+        $konfirmasi = $this->konfirmasiMenunggu('2026-09-30', periodeKe: 5);
+
+        $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.konfirmasi', $konfirmasi), [
+            'keputusan' => 'angkat_tetap',
+            'tanggal_mulai_baru' => '2026-10-15',
+        ])->assertSessionDoesntHaveErrors();
+
+        $this->assertSame('2026-10-15', $konfirmasi->fresh()->tanggal_mulai_baru->toDateString());
+
+        $saldoTahunanBaru = SaldoCuti::query()
+            ->where('karyawan_id', $konfirmasi->karyawan_id)
+            ->where('jenis_cuti_id', $konfirmasi->saldoCuti->jenis_cuti_id)
+            ->where('periode_ke', 6)
+            ->firstOrFail();
+        $this->assertSame('2026-10-15', $saldoTahunanBaru->periode_mulai->toDateString());
+        $this->assertSame('2027-10-14', $saldoTahunanBaru->periode_selesai->toDateString());
+        $this->assertSame(0, $saldoTahunanBaru->kuota);
+
+        $saldoCutiBesar = SaldoCuti::query()
+            ->where('karyawan_id', $konfirmasi->karyawan_id)
+            ->where('jenis_cuti_id', $cutiBesar->id)
+            ->firstOrFail();
+        $this->assertSame('2026-10-15', $saldoCutiBesar->periode_mulai->toDateString());
+        $this->assertSame('2031-10-14', $saldoCutiBesar->periode_selesai->toDateString());
+        $this->assertSame(21, $saldoCutiBesar->kuota);
+
+        $this->actingAs($hrd)->post(route('cuti.konfirmasi-kontrak.batalkan', $konfirmasi))->assertRedirect();
+
+        $konfirmasi->refresh();
+        $this->assertSame(StatusKonfirmasiKontrak::Menunggu, $konfirmasi->status);
+        $this->assertNull($konfirmasi->tanggal_mulai_baru);
+        $this->assertSame(TipeKaryawan::Kontrak, $konfirmasi->karyawan->fresh()->tipe_karyawan);
+        $this->assertDatabaseMissing('saldo_cutis', ['karyawan_id' => $konfirmasi->karyawan_id, 'periode_ke' => 6]);
+        $this->assertDatabaseMissing('saldo_cutis', ['karyawan_id' => $konfirmasi->karyawan_id, 'jenis_cuti_id' => $cutiBesar->id]);
+    }
+
     private function konfirmasiMenunggu(string $tanggalBatas, int $periodeKe = 1, int $sisa = 0): KonfirmasiKontrakCuti
     {
         $karyawan = Karyawan::factory()->create([
