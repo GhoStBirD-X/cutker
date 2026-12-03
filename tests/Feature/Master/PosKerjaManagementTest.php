@@ -4,6 +4,7 @@ namespace Tests\Feature\Master;
 
 use App\Models\JadwalShift;
 use App\Models\PosKerja;
+use Database\Seeders\PosKerjaSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\InteractsWithKaryawan;
@@ -111,5 +112,16 @@ class PosKerjaManagementTest extends TestCase
         $this->actingAs($karyawan)
             ->post(route('master.pos-kerja.store'), ['nama_pos' => 'Pos Rahasia'])
             ->assertForbidden();
+    }
+
+    public function test_pos_kerja_seeder_is_idempotent_and_seeds_all_factory_posts(): void
+    {
+        $this->seed(PosKerjaSeeder::class);
+        $this->seed(PosKerjaSeeder::class);
+
+        $this->assertDatabaseCount('pos_kerjas', count(PosKerjaSeeder::DAFTAR_POS_KERJA));
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Machining CG line BYW']);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 2DP (Before Mach)']);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Section Head Prod/ENG']);
     }
 }

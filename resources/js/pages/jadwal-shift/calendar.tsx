@@ -882,7 +882,7 @@ export default function JadwalShiftCalendar() {
                         {jumlahJadwalTerpilih > 0 && (
                             <div className="flex flex-wrap items-center gap-2">
                                 <NativeSelect
-                                    wrapperClassName="w-44"
+                                    wrapperClassName="w-56"
                                     className="h-8 text-xs"
                                     value={posMassalId}
                                     onChange={(e) =>
@@ -1002,7 +1002,7 @@ export default function JadwalShiftCalendar() {
                                         {bisaKelola && (
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 <NativeSelect
-                                                    wrapperClassName="w-44"
+                                                    wrapperClassName="w-56"
                                                     className={cn(
                                                         'h-8 text-xs',
                                                         jadwal.pos_kerja_id &&

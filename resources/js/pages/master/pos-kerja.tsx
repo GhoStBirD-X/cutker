@@ -94,7 +94,7 @@ export default function MasterPosKerja() {
                                 <Label htmlFor="nama_pos">Nama Pos Kerja</Label>
                                 <Input
                                     id="nama_pos"
-                                    placeholder="Mis. Pos 1, Line A, Gudang Timur"
+                                    placeholder="Mis. Machining CG line BYW, Cleaning CG 2DP, QC/PATROL"
                                     value={data.nama_pos}
                                     onChange={(e) =>
                                         setData('nama_pos', e.target.value)

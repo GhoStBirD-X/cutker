@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
             DepartemenSeeder::class,
             JabatanSeeder::class,
             ShiftSeeder::class,
+            PosKerjaSeeder::class,
             JenisCutiSeeder::class,
             AlasanCutiSeeder::class,
             KaryawanSeeder::class,
