@@ -92,6 +92,30 @@ class LemburServiceTest extends TestCase
         $this->assertSame(0.0, $this->service->jamLemburEfektif(-2.0));
         $this->assertSame(1.5, $this->service->jamLemburEfektif(1.5));
         $this->assertSame(8.0, $this->service->jamLemburEfektif(8.0));
+        $this->assertSame(0.6667, $this->service->jamLemburEfektif(0.666666));
+    }
+
+    public function test_konversi_tul_ke_jam_dan_round_trip_akurat_untuk_hari_kerja_dan_hari_libur(): void
+    {
+        // Hari kerja: 3.5 TUL <-> 2 jam, 1 TUL <-> 0.6667 jam (40 menit) -> hitungTul kembali tepat 1.0 TUL
+        $this->assertSame(2.0, $this->service->tulKeJam(3.5, false));
+        $this->assertSame(3.0, $this->service->tulKeJam(5.5, false));
+        $jamSatuTul = $this->service->tulKeJam(1.0, false);
+        $this->assertSame(0.6667, $jamSatuTul);
+        $this->assertSame(1.0, $this->service->hitungTul($jamSatuTul, false)['poin_tul']);
+
+        // Hari kerja kumulatif: sudah ada 2 jam (3.5 TUL), tambah 2 TUL -> 1 jam tambahan (total 3 jam = 5.5 TUL)
+        $this->assertSame(1.0, $this->service->tulKeJam(2.0, false, 2.0));
+
+        // Hari libur: 17 TUL <-> 8 jam, 15 TUL <-> 7.3333 jam -> hitungTul kembali tepat 15.0 TUL
+        $this->assertSame(8.0, $this->service->tulKeJam(17.0, true));
+        $this->assertSame(10.0, $this->service->tulKeJam(25.0, true));
+        $jamLimaBelasTul = $this->service->tulKeJam(15.0, true);
+        $this->assertSame(7.3333, $jamLimaBelasTul);
+        $this->assertSame(15.0, $this->service->hitungTul($jamLimaBelasTul, true)['poin_tul']);
+
+        // Hari libur kumulatif: sudah ada 8 jam (17 TUL), tambah 8 TUL -> 2 jam tambahan (total 10 jam = 25 TUL)
+        $this->assertSame(2.0, $this->service->tulKeJam(8.0, true, 8.0));
     }
 
     public function test_rentang_lembur_memberi_jeda_istirahat_15_menit_setelah_selesai_shift_dan_16_30_hari_jumat(): void

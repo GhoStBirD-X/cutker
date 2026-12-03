@@ -47,12 +47,11 @@ import { NativeSelect } from '@/components/ui/native-select';
 import {
     adaLemburJadwal,
     awalMingguIso,
-    formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungRentangLembur,
     hitungTul,
     hitungTulJadwal,
+    hitungTulPerLembur,
     isHariLibur,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
@@ -569,6 +568,16 @@ export default function JadwalShiftCalendar() {
         return map;
     }, [lemburTanggalTerpilih]);
 
+    const tulByLemburId = useMemo(
+        () =>
+            hitungTulPerLembur(
+                lemburTanggalTerpilih,
+                selectedDate,
+                hariLiburSet,
+            ),
+        [lemburTanggalTerpilih, selectedDate, hariLiburSet],
+    );
+
     const karyawanBelumDijadwalkan = useMemo(
         () => karyawans.filter((k) => !jadwalHariIniByKaryawan.has(k.id)),
         [karyawans, jadwalHariIniByKaryawan],
@@ -600,11 +609,14 @@ export default function JadwalShiftCalendar() {
 
     const hapusLembur = async (lembur: Lembur) => {
         const label = lembur.karyawan?.nama ?? 'karyawan';
+        const poinTul =
+            tulByLemburId.get(lembur.id) ??
+            hitungTul(lembur.jam_lembur, lembur.tanggal, hariLiburSet).poinTul;
 
         if (
             await konfirmasi({
                 title: `Hapus penugasan OT ${label}?`,
-                description: `Penugasan OT ${formatDurasiLembur(lembur.jam_lembur)} di ${lembur.pos_kerja?.nama_pos ?? 'Belum ditentukan pos'} akan dihapus. Jadwal shift reguler tetap aman.`,
+                description: `Penugasan OT ${formatPoinTul(poinTul)} di ${lembur.pos_kerja?.nama_pos ?? 'Belum ditentukan pos'} akan dihapus. Jadwal shift reguler tetap aman.`,
                 confirmText: 'Hapus OT',
                 destructive: true,
             })
@@ -1531,25 +1543,28 @@ export default function JadwalShiftCalendar() {
                                         >
                                             {bisaLihatSemuaDepartemen
                                                 ? `OT ${jumlahOt}`
-                                                : `OT ${formatDurasiLembur(
-                                                      otHariIni.reduce(
-                                                          (s, l) =>
-                                                              s +
-                                                              Number(
-                                                                  l.jam_lembur,
-                                                              ),
-                                                          items.reduce(
-                                                              (s, j) =>
+                                                : `OT ${formatPoinTul(
+                                                      hitungTul(
+                                                          otHariIni.reduce(
+                                                              (s, l) =>
                                                                   s +
-                                                                  (j.jam_lembur
-                                                                      ? Number(
-                                                                            j.jam_lembur,
-                                                                        )
-                                                                      : 0),
-                                                              0,
+                                                                  Number(
+                                                                      l.jam_lembur,
+                                                                  ),
+                                                              items.reduce(
+                                                                  (s, j) =>
+                                                                      s +
+                                                                      (j.jam_lembur
+                                                                          ? Number(
+                                                                                j.jam_lembur,
+                                                                            )
+                                                                          : 0),
+                                                                  0,
+                                                              ),
                                                           ),
-                                                      ),
-                                                      true,
+                                                          tanggal,
+                                                          hariLiburSet,
+                                                      ).poinTul,
                                                   )}`}
                                         </span>
                                     )}
@@ -1653,11 +1668,7 @@ export default function JadwalShiftCalendar() {
                                                         variant="outline"
                                                         className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                     >
-                                                        Lembur{' '}
-                                                        {formatDurasiLembur(
-                                                            tul.jamLembur,
-                                                        )}{' '}
-                                                        &middot;{' '}
+                                                        OT{' '}
                                                         {formatPoinTul(
                                                             tul.poinTul,
                                                         )}
@@ -1687,15 +1698,13 @@ export default function JadwalShiftCalendar() {
                                     </div>
                                 ))}
                                 {lemburTanggalTerpilih.map((lembur) => {
-                                    const rentang = hitungRentangLembur(
-                                        lembur.shift,
-                                        lembur.tanggal,
-                                        lembur.jam_lembur,
-                                    );
-                                    const infoTul =
-                                        ringkasanOtHariIni.tulByKaryawan.get(
-                                            lembur.karyawan_id,
-                                        );
+                                    const poinTulEntri =
+                                        tulByLemburId.get(lembur.id) ??
+                                        hitungTul(
+                                            lembur.jam_lembur,
+                                            lembur.tanggal,
+                                            hariLiburSet,
+                                        ).poinTul;
 
                                     return (
                                         <div
@@ -1708,12 +1717,9 @@ export default function JadwalShiftCalendar() {
                                                     className="border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
                                                 >
                                                     OT{' '}
-                                                    {formatDurasiLembur(
-                                                        lembur.jam_lembur,
+                                                    {formatPoinTul(
+                                                        poinTulEntri,
                                                     )}
-                                                    {infoTul
-                                                        ? ` · ${formatPoinTul(infoTul.poinTul)}`
-                                                        : ''}
                                                 </Badge>
                                                 {lembur.pos_kerja && (
                                                     <Badge
@@ -1727,12 +1733,6 @@ export default function JadwalShiftCalendar() {
                                                                 .nama_pos
                                                         }
                                                     </Badge>
-                                                )}
-                                                {rentang && (
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {rentang.mulai}–
-                                                        {rentang.selesai}
-                                                    </span>
                                                 )}
                                                 {lembur.catatan && (
                                                     <span className="text-xs text-muted-foreground">
@@ -1983,6 +1983,7 @@ export default function JadwalShiftCalendar() {
                                     jadwalHariIniByKaryawan={
                                         jadwalHariIniByKaryawan
                                     }
+                                    tulByLemburId={tulByLemburId}
                                     hanyaPosTerisi={hanyaPosTerisi}
                                     adaJadwalHariIni={
                                         jadwalTanggalTerpilih.length > 0 ||
@@ -2030,18 +2031,8 @@ export default function JadwalShiftCalendar() {
                                             personel OT
                                         </span>
                                         <span>&middot;</span>
-                                        <span>
-                                            Total durasi:{' '}
-                                            <strong>
-                                                {ringkasanOtHariIni.totalJam > 0
-                                                    ? formatDurasiLembur(
-                                                          ringkasanOtHariIni.totalJam,
-                                                      )
-                                                    : '0 jam'}
-                                            </strong>
-                                        </span>
-                                        <span>&middot;</span>
                                         <span className="font-semibold text-orange-800 dark:text-orange-300">
+                                            Total:{' '}
                                             {formatPoinTul(
                                                 ringkasanOtHariIni.totalTul,
                                             )}
@@ -2069,15 +2060,23 @@ export default function JadwalShiftCalendar() {
                                         jadwalReguler &&
                                         (jadwalReguler.pos_kerja_id ?? null) !==
                                             (lembur.pos_kerja_id ?? null);
-                                    const rentang = hitungRentangLembur(
-                                        lembur.shift,
-                                        lembur.tanggal,
-                                        lembur.jam_lembur,
-                                    );
+                                    const poinTulEntri =
+                                        tulByLemburId.get(lembur.id) ??
+                                        hitungTul(
+                                            lembur.jam_lembur,
+                                            lembur.tanggal,
+                                            hariLiburSet,
+                                        ).poinTul;
                                     const infoTul =
                                         ringkasanOtHariIni.tulByKaryawan.get(
                                             lembur.karyawan_id,
                                         );
+                                    const banyakEntriHariIni =
+                                        (
+                                            lemburHariIniByKaryawan.get(
+                                                lembur.karyawan_id,
+                                            ) ?? []
+                                        ).length > 1;
 
                                     return (
                                         <div
@@ -2134,11 +2133,12 @@ export default function JadwalShiftCalendar() {
                                                         className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200"
                                                     >
                                                         OT{' '}
-                                                        {formatDurasiLembur(
-                                                            lembur.jam_lembur,
+                                                        {formatPoinTul(
+                                                            poinTulEntri,
                                                         )}
-                                                        {infoTul
-                                                            ? ` · ${formatPoinTul(infoTul.poinTul)}/hari`
+                                                        {banyakEntriHariIni &&
+                                                        infoTul
+                                                            ? ` · total ${formatPoinTul(infoTul.poinTul)}/hari`
                                                             : ''}
                                                     </Badge>
                                                 </div>
@@ -2162,21 +2162,6 @@ export default function JadwalShiftCalendar() {
                                                                     (beda pos)
                                                                 </strong>
                                                             )}
-                                                        </span>
-                                                    )}
-                                                    {rentang && (
-                                                        <span>
-                                                            Istirahat{' '}
-                                                            {
-                                                                rentang.istirahatMulai
-                                                            }
-                                                            –
-                                                            {
-                                                                rentang.istirahatSelesai
-                                                            }{' '}
-                                                            &rarr; OT{' '}
-                                                            {rentang.mulai}–
-                                                            {rentang.selesai}
                                                         </span>
                                                     )}
                                                     {lembur.catatan && (
@@ -2349,32 +2334,15 @@ export default function JadwalShiftCalendar() {
                                                                 return null;
                                                             }
 
-                                                            const rentang =
-                                                                tul.jamTambahan >
-                                                                0
-                                                                    ? hitungRentangLembur(
-                                                                          jadwal.shift,
-                                                                          jadwal.tanggal,
-                                                                          tul.jamTambahan,
-                                                                      )
-                                                                    : null;
-
                                                             return (
                                                                 <Badge
                                                                     variant="outline"
                                                                     className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                                 >
-                                                                    Lembur{' '}
-                                                                    {formatDurasiLembur(
-                                                                        tul.jamLembur,
-                                                                    )}{' '}
-                                                                    &middot;{' '}
+                                                                    OT{' '}
                                                                     {formatPoinTul(
                                                                         tul.poinTul,
                                                                     )}
-                                                                    {rentang
-                                                                        ? ` (${rentang.mulai}–${rentang.selesai})`
-                                                                        : ''}
                                                                     {jadwal.catatan_lembur
                                                                         ? ` · ${jadwal.catatan_lembur}`
                                                                         : ''}
@@ -2470,8 +2438,9 @@ export default function JadwalShiftCalendar() {
                                                                     htmlFor={`jam-lembur-${jadwal.id}`}
                                                                     className="text-xs"
                                                                 >
-                                                                    Durasi
-                                                                    Lembur (jam)
+                                                                    Nilai Lembur
+                                                                    (TUL / Jam
+                                                                    &amp; Menit)
                                                                 </Label>
                                                                 <LemburStepper
                                                                     id={`jam-lembur-${jadwal.id}`}
@@ -2481,6 +2450,12 @@ export default function JadwalShiftCalendar() {
                                                                     }
                                                                     onChange={
                                                                         setLemburJam
+                                                                    }
+                                                                    tanggal={
+                                                                        jadwal.tanggal
+                                                                    }
+                                                                    hariLiburDates={
+                                                                        hariLiburSet
                                                                     }
                                                                 />
                                                                 <InputError
@@ -2626,6 +2601,7 @@ export default function JadwalShiftCalendar() {
                                       ) ?? [])
                                     : []
                             }
+                            tulByLemburId={tulByLemburId}
                             onTambahOtUntukKaryawan={(jadwal) =>
                                 bukaTambahOt({
                                     shiftId: jadwal.shift_id,

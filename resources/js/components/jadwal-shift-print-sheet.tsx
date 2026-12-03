@@ -1,9 +1,9 @@
 import logoFull from '@/images/logo-kkp-full.png';
 import {
-    formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
     hitungTul,
+    hitungTulPerLembur,
     isJamJumatAktif,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
@@ -50,6 +50,7 @@ export function JadwalShiftPrintSheet({
 
     // Hitung total jam & poin TUL kumulatif per karyawan pada hari ini
     const jamPerKaryawan = new Map<number, number>();
+    const semuaLemburHariIni: Lembur[] = [];
 
     const slotsByRowShift = new Map<string, PrintSlot[]>();
 
@@ -57,6 +58,7 @@ export function JadwalShiftPrintSheet({
         for (const shift of shifts) {
             const jadwals = row.byShift.get(shift.id) ?? [];
             const lemburs = row.lemburByShift.get(shift.id) ?? [];
+            semuaLemburHariIni.push(...lemburs);
             const slots: PrintSlot[] = [
                 ...jadwals.map(
                     (jadwal): PrintSlot => ({
@@ -92,14 +94,18 @@ export function JadwalShiftPrintSheet({
         }
     }
 
+    const tulByLemburId = hitungTulPerLembur(
+        semuaLemburHariIni,
+        selectedDate,
+        hariLiburDates,
+    );
+
     let totalPersonelLembur = 0;
-    let totalJamLembur = 0;
     let totalPoinTul = 0;
 
     for (const jam of jamPerKaryawan.values()) {
         if (jam > 0) {
             totalPersonelLembur += 1;
-            totalJamLembur += jam;
             totalPoinTul += hitungTul(jam, selectedDate, hariLiburDates).poinTul;
         }
     }
@@ -252,10 +258,12 @@ export function JadwalShiftPrintSheet({
                                                             'lembur' && (
                                                             <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
                                                                 OT{' '}
-                                                                {formatDurasiLembur(
-                                                                    slot.lembur
-                                                                        .jam_lembur,
-                                                                    true,
+                                                                {formatPoinTul(
+                                                                    tulByLemburId.get(
+                                                                        slot
+                                                                            .lembur
+                                                                            .id,
+                                                                    ) ?? 0,
                                                                 )}
                                                             </strong>
                                                         )}
@@ -294,8 +302,8 @@ export function JadwalShiftPrintSheet({
                         <span>
                             <strong>Tanda Lembur (OT):</strong>{' '}
                             {totalPersonelLembur} personel
-                            {totalJamLembur > 0
-                                ? ` (total ${formatDurasiLembur(totalJamLembur)} · ${formatPoinTul(totalPoinTul)})`
+                            {totalPoinTul > 0
+                                ? ` (total ${formatPoinTul(totalPoinTul)})`
                                 : ''}
                         </span>
                     </div>

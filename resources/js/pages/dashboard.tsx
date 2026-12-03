@@ -20,10 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
 import {
-    formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungRentangLembur,
     hitungTul,
     hitungTulJadwal,
 } from '@/lib/lembur';
@@ -182,11 +180,6 @@ export default function Dashboard() {
                                     lembur.tanggal,
                                     hariLiburDates,
                                 );
-                                const rentang = hitungRentangLembur(
-                                    lembur.shift,
-                                    lembur.tanggal,
-                                    lembur.jam_lembur,
-                                );
 
                                 return (
                                     <div
@@ -224,15 +217,7 @@ export default function Dashboard() {
                                                 variant="outline"
                                                 className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
                                             >
-                                                OT{' '}
-                                                {formatDurasiLembur(
-                                                    lembur.jam_lembur,
-                                                )}{' '}
-                                                &middot;{' '}
-                                                {formatPoinTul(tul.poinTul)}
-                                                {rentang
-                                                    ? ` (${rentang.mulai}–${rentang.selesai})`
-                                                    : ''}
+                                                OT {formatPoinTul(tul.poinTul)}
                                                 {lembur.catatan
                                                     ? ` · ${lembur.catatan}`
                                                     : ''}
@@ -294,29 +279,14 @@ export default function Dashboard() {
                                                 jadwal.tanggal,
                                                 hariLiburDates,
                                             );
-                                            const rentang =
-                                                tul.jamTambahan > 0
-                                                    ? hitungRentangLembur(
-                                                          jadwal.shift,
-                                                          jadwal.tanggal,
-                                                          tul.jamTambahan,
-                                                      )
-                                                    : null;
 
                                             return (
                                                 <Badge
                                                     variant="outline"
                                                     className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
                                                 >
-                                                    Lembur{' '}
-                                                    {formatDurasiLembur(
-                                                        tul.jamLembur,
-                                                    )}{' '}
-                                                    &middot;{' '}
+                                                    OT{' '}
                                                     {formatPoinTul(tul.poinTul)}
-                                                    {rentang
-                                                        ? ` (${rentang.mulai}–${rentang.selesai})`
-                                                        : ''}
                                                     {jadwal.catatan_lembur
                                                         ? ` · ${jadwal.catatan_lembur}`
                                                         : ''}
@@ -412,11 +382,6 @@ export default function Dashboard() {
                                                     className="border-orange-200 bg-orange-100 text-xs text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                 >
                                                     OT{' '}
-                                                    {formatDurasiLembur(
-                                                        tul.jamLembur,
-                                                        true,
-                                                    )}{' '}
-                                                    &middot;{' '}
                                                     {formatPoinTul(tul.poinTul)}
                                                 </Badge>
                                             );

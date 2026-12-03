@@ -43,7 +43,7 @@ class Lembur extends Model
     {
         return [
             'tanggal' => 'date:Y-m-d',
-            'jam_lembur' => 'decimal:2',
+            'jam_lembur' => 'decimal:4',
         ];
     }
 

@@ -11,7 +11,6 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import {
-    formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
     hitungTul,
@@ -193,7 +192,7 @@ function ApprovalIzinRow({
                             variant="outline"
                             className="border-orange-200 bg-orange-100 text-[11px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                         >
-                            Lembur {formatDurasiLembur(izin.jam_lembur)} &middot;{' '}
+                            OT{' '}
                             {formatPoinTul(
                                 hitungTul(
                                     izin.jam_lembur,
@@ -367,7 +366,7 @@ export default function IzinLemburPage() {
                 lemburId: l.id,
                 jadwalShiftId: null as number | null,
                 tanggal: l.tanggal,
-                label: `${formatTanggal(l.tanggal)} · ${l.shift?.nama_shift ?? ''}${l.pos_kerja ? ` · Pos OT: ${l.pos_kerja.nama_pos}` : ''} · OT ${formatDurasiLembur(l.jam_lembur)} (${formatPoinTul(tul.poinTul)})`,
+                label: `${formatTanggal(l.tanggal)} · ${l.shift?.nama_shift ?? ''}${l.pos_kerja ? ` · Pos OT: ${l.pos_kerja.nama_pos}` : ''} · OT ${formatPoinTul(tul.poinTul)}`,
             };
         });
 
@@ -379,7 +378,7 @@ export default function IzinLemburPage() {
                 lemburId: null as number | null,
                 jadwalShiftId: j.id,
                 tanggal: j.tanggal,
-                label: `${formatTanggal(j.tanggal)} · ${j.shift?.nama_shift ?? ''}${j.pos_kerja ? ` · ${j.pos_kerja.nama_pos}` : ''} · Lembur ${formatDurasiLembur(tul.jamLembur)} (${formatPoinTul(tul.poinTul)})`,
+                label: `${formatTanggal(j.tanggal)} · ${j.shift?.nama_shift ?? ''}${j.pos_kerja ? ` · ${j.pos_kerja.nama_pos}` : ''} · OT ${formatPoinTul(tul.poinTul)}`,
             };
         });
 
@@ -692,11 +691,7 @@ export default function IzinLemburPage() {
                                                         variant="outline"
                                                         className="border-orange-200 bg-orange-100 text-xs text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                     >
-                                                        Lembur{' '}
-                                                        {formatDurasiLembur(
-                                                            izin.jam_lembur,
-                                                        )}{' '}
-                                                        &middot;{' '}
+                                                        OT{' '}
                                                         {formatPoinTul(
                                                             hitungTul(
                                                                 izin.jam_lembur,

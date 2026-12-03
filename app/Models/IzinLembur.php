@@ -52,7 +52,7 @@ class IzinLembur extends Model
     {
         return [
             'tanggal' => 'date:Y-m-d',
-            'jam_lembur' => 'decimal:2',
+            'jam_lembur' => 'decimal:4',
             'status' => StatusIzinLembur::class,
             'diproses_pada' => 'datetime',
         ];

@@ -3,6 +3,7 @@ import {
     BATAS_LEMBUR_HARIAN_HARI_KERJA,
     BATAS_LEMBUR_MINGGUAN_HARI_KERJA,
     formatAngkaId,
+    formatDurasiLembur,
     formatPoinTul,
     hitungRentangLembur,
     hitungTul,
@@ -34,18 +35,23 @@ export function LemburTulPreview({
     const libur = isHariLibur(tanggal, hariLiburDates);
     const jamEntri = parseJamLembur(jamLembur);
     const totalJamHariIni =
-        Math.round((jamOtLainHariIni + jamEntri) * 100) / 100;
+        Math.round((jamOtLainHariIni + jamEntri) * 10000) / 10000;
 
     if (totalJamHariIni <= 0) {
         return null;
     }
 
     const hasil = hitungTul(totalJamHariIni, tanggal, hariLiburDates);
+    const tulSebelumnya =
+        jamOtLainHariIni > 0
+            ? hitungTul(jamOtLainHariIni, tanggal, hariLiburDates).poinTul
+            : 0;
+    const tulEntri = Math.round((hasil.poinTul - tulSebelumnya) * 1000) / 1000;
     const rentang =
         jamEntri > 0 ? hitungRentangLembur(shift, tanggal, jamEntri) : null;
     const totalMingguIni =
         hasil.jenisHari === 'hari_kerja'
-            ? Math.round((jamKerjaMingguLain + jamEntri) * 100) / 100
+            ? Math.round((jamKerjaMingguLain + jamEntri) * 10000) / 10000
             : jamKerjaMingguLain;
     const melebihiMingguan =
         hasil.jenisHari === 'hari_kerja' &&
@@ -67,22 +73,18 @@ export function LemburTulPreview({
                 <span className="font-medium text-foreground">
                     {libur
                         ? jamOtLainHariIni > 0
-                            ? `Hari Libur / Akhir Pekan (OT lain ${formatAngkaId(jamOtLainHariIni, 2)}j + ini ${formatAngkaId(jamEntri, 2)}j = ${formatAngkaId(totalJamHariIni, 2)} jam)`
+                            ? `Hari Libur / Akhir Pekan (OT lain ${formatPoinTul(tulSebelumnya)} + ini ${formatPoinTul(tulEntri)})`
                             : 'Hari Libur / Akhir Pekan'
                         : jamOtLainHariIni > 0
-                          ? `Hari Kerja (OT lain ${formatAngkaId(jamOtLainHariIni, 2)}j + ini ${formatAngkaId(jamEntri, 2)}j = ${formatAngkaId(totalJamHariIni, 2)} jam)`
+                          ? `Hari Kerja (OT lain ${formatPoinTul(tulSebelumnya)} + ini ${formatPoinTul(tulEntri)})`
                           : 'Hari Kerja Biasa'}
                 </span>
-                <span>&middot;</span>
-                <span>
-                    {hasil.rincian
-                        .map(
-                            (r) =>
-                                `${formatAngkaId(r.jam, 2)} jam × ${formatAngkaId(r.pengali, 1)}`,
-                        )
-                        .join(' + ')}{' '}
-                    = <strong>{formatAngkaId(hasil.poinTul)} TUL</strong>
-                </span>
+                {jamEntri > 0 && (
+                    <>
+                        <span>&middot;</span>
+                        <span>Setara {formatDurasiLembur(jamEntri)}</span>
+                    </>
+                )}
             </div>
 
             {rentang && !libur && (

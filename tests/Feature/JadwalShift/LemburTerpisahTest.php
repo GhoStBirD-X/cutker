@@ -281,4 +281,37 @@ class LemburTerpisahTest extends TestCase
             'jam_lembur' => 2,
         ]);
     }
+
+    public function test_presisi_empat_desimal_menjaga_nilai_tul_dan_jam_menit_tetap_akurat(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+
+        // 2030-01-03 = Kamis (hari kerja): input 1 TUL -> 0.6667 jam (40 menit)
+        $this->actingAs($koordinator)->post(route('jadwal-shift.lembur.store'), [
+            'karyawan_id' => $karyawan->karyawan->id,
+            'tanggal' => '2030-01-03',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 0.6667,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        // 2030-01-05 = Sabtu (hari libur): input 15 TUL -> 7.3333 jam (7 jam 20 menit)
+        $this->actingAs($koordinator)->post(route('jadwal-shift.lembur.store'), [
+            'karyawan_id' => $karyawan->karyawan->id,
+            'tanggal' => '2030-01-05',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 7.3333,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['dari' => '2030-01-01', 'sampai' => '2030-01-31']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('lemburSummary.0.poin_tul_hari_kerja', 1)
+                ->where('lemburSummary.0.poin_tul_hari_libur', 15)
+                ->where('lemburSummary.0.total_poin_tul', 16)
+            );
+    }
 }

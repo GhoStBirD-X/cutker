@@ -82,13 +82,50 @@ class LemburService
     }
 
     /**
-     * Normalisasi durasi jam lembur efektif (>= 0, dibulatkan 2 desimal).
+     * Normalisasi durasi jam lembur efektif (>= 0, dibulatkan 4 desimal agar
+     * konversi TUL maupun menit tetap akurat).
      * OT hanya dihitung dari penugasan OT terpisah (tidak otomatis dari shift
      * reguler pada hari Sabtu, Minggu, atau Tanggal Merah).
      */
     public function jamLemburEfektif(float $jamLembur): float
     {
-        return max(0.0, round($jamLembur, 2));
+        return max(0.0, round($jamLembur, 4));
+    }
+
+    /**
+     * Konversi poin TUL ke durasi jam lembur (kebalikan dari `hitungTul`).
+     * Jika karyawan sudah memiliki OT lain pada hari yang sama (`$jamSebelumnya > 0`),
+     * `$poinTul` dihitung sebagai tambahan TUL di atas akumulasi hari tersebut.
+     */
+    public function tulKeJam(float $poinTul, bool $isHariLibur, float $jamSebelumnya = 0.0): float
+    {
+        $tulTambahan = max(0.0, $poinTul);
+
+        if ($tulTambahan <= 0.0) {
+            return 0.0;
+        }
+
+        $jamAwal = max(0.0, round($jamSebelumnya, 4));
+        $tulAwal = $jamAwal > 0.0 ? $this->hitungTul($jamAwal, $isHariLibur)['poin_tul'] : 0.0;
+        $totalTul = $tulAwal + $tulTambahan;
+
+        if ($isHariLibur) {
+            if ($totalTul <= 14.0) {
+                $totalJam = $totalTul / 2.0;
+            } elseif ($totalTul <= 17.0) {
+                $totalJam = 7.0 + ($totalTul - 14.0) / 3.0;
+            } else {
+                $totalJam = 8.0 + ($totalTul - 17.0) / 4.0;
+            }
+        } else {
+            if ($totalTul <= 1.5) {
+                $totalJam = $totalTul / 1.5;
+            } else {
+                $totalJam = 1.0 + ($totalTul - 1.5) / 2.0;
+            }
+        }
+
+        return max(0.0, round($totalJam - $jamAwal, 4));
     }
 
     /**
@@ -107,7 +144,7 @@ class LemburService
      */
     public function hitungTul(float $jamLembur, bool $isHariLibur): array
     {
-        $jam = max(0.0, round($jamLembur, 2));
+        $jam = max(0.0, round($jamLembur, 4));
         $rincian = [];
         $totalPoin = 0.0;
 
@@ -115,10 +152,10 @@ class LemburService
             if ($isHariLibur) {
                 $jamPertama = min($jam, 7.0);
                 if ($jamPertama > 0.0) {
-                    $poin = round($jamPertama * 2.0, 4);
+                    $poin = round($jamPertama * 2.0, 3);
                     $rincian[] = [
                         'tahap' => 'Jam ke-1 s/d ke-7',
-                        'jam' => round($jamPertama, 2),
+                        'jam' => round($jamPertama, 4),
                         'pengali' => 2.0,
                         'poin' => $poin,
                     ];
@@ -127,10 +164,10 @@ class LemburService
 
                 $jamDelapan = max(0.0, min($jam - 7.0, 1.0));
                 if ($jamDelapan > 0.0) {
-                    $poin = round($jamDelapan * 3.0, 4);
+                    $poin = round($jamDelapan * 3.0, 3);
                     $rincian[] = [
                         'tahap' => 'Jam ke-8',
-                        'jam' => round($jamDelapan, 2),
+                        'jam' => round($jamDelapan, 4),
                         'pengali' => 3.0,
                         'poin' => $poin,
                     ];
@@ -139,10 +176,10 @@ class LemburService
 
                 $jamSembilanPlus = max(0.0, $jam - 8.0);
                 if ($jamSembilanPlus > 0.0) {
-                    $poin = round($jamSembilanPlus * 4.0, 4);
+                    $poin = round($jamSembilanPlus * 4.0, 3);
                     $rincian[] = [
                         'tahap' => 'Jam ke-9 dst.',
-                        'jam' => round($jamSembilanPlus, 2),
+                        'jam' => round($jamSembilanPlus, 4),
                         'pengali' => 4.0,
                         'poin' => $poin,
                     ];
@@ -151,10 +188,10 @@ class LemburService
             } else {
                 $jamPertama = min($jam, 1.0);
                 if ($jamPertama > 0.0) {
-                    $poin = round($jamPertama * 1.5, 4);
+                    $poin = round($jamPertama * 1.5, 3);
                     $rincian[] = [
                         'tahap' => 'Jam ke-1',
-                        'jam' => round($jamPertama, 2),
+                        'jam' => round($jamPertama, 4),
                         'pengali' => 1.5,
                         'poin' => $poin,
                     ];
@@ -163,10 +200,10 @@ class LemburService
 
                 $jamBerikutnya = max(0.0, $jam - 1.0);
                 if ($jamBerikutnya > 0.0) {
-                    $poin = round($jamBerikutnya * 2.0, 4);
+                    $poin = round($jamBerikutnya * 2.0, 3);
                     $rincian[] = [
                         'tahap' => 'Jam ke-2 dst.',
-                        'jam' => round($jamBerikutnya, 2),
+                        'jam' => round($jamBerikutnya, 4),
                         'pengali' => 2.0,
                         'poin' => $poin,
                     ];
@@ -178,7 +215,7 @@ class LemburService
         return [
             'jenis_hari' => $isHariLibur ? 'libur' : 'hari_kerja',
             'jam_lembur' => $jam,
-            'poin_tul' => round($totalPoin, 4),
+            'poin_tul' => round($totalPoin, 3),
             'rincian' => $rincian,
             'melebihi_batas_harian' => ! $isHariLibur && $jam > self::BATAS_HARIAN_HARI_KERJA,
             'berhak_makan' => $jam >= self::BATAS_HAK_MAKAN,
@@ -250,7 +287,7 @@ class LemburService
             ->where('jam_lembur', '>', 0)
             ->sum('jam_lembur');
 
-        return round($dariLemburs + $dariLegacy, 2);
+        return round($dariLemburs + $dariLegacy, 4);
     }
 
     /**
@@ -299,7 +336,7 @@ class LemburService
             }
         }
 
-        return round($total, 2);
+        return round($total, 4);
     }
 
     /**
@@ -449,11 +486,11 @@ class LemburService
             'nama' => $karyawan->nama,
             'departemen' => $karyawan->departemen->nama_departemen,
             'total_jam_lembur' => round($totalJam, 2),
-            'total_poin_tul' => round($totalPoin, 4),
+            'total_poin_tul' => round($totalPoin, 3),
             'jam_hari_kerja' => round($jamHariKerja, 2),
-            'poin_tul_hari_kerja' => round($poinHariKerja, 4),
+            'poin_tul_hari_kerja' => round($poinHariKerja, 3),
             'jam_hari_libur' => round($jamHariLibur, 2),
-            'poin_tul_hari_libur' => round($poinHariLibur, 4),
+            'poin_tul_hari_libur' => round($poinHariLibur, 3),
             'jumlah_hari_lembur' => $jumlahHariLembur,
             'jumlah_berhak_makan' => $jumlahBerhakMakan,
             'melebihi_batas_harian' => $melebihiBatasHarian,

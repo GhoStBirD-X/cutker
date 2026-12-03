@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { formatDate } from '@/lib/format';
-import { formatAngkaId, formatPoinTul } from '@/lib/lembur';
+import { formatPoinTul } from '@/lib/lembur';
 import { dashboard } from '@/routes';
 import { index as laporanIndex } from '@/routes/laporan';
 import {
@@ -338,32 +338,20 @@ export default function LaporanIndex() {
                                         </Badge>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                                        {ringkasan.jam_hari_kerja > 0 && (
+                                        {ringkasan.poin_tul_hari_kerja > 0 && (
                                             <span>
                                                 Hari kerja:{' '}
-                                                {formatAngkaId(
-                                                    ringkasan.jam_hari_kerja,
-                                                    2,
-                                                )}{' '}
-                                                jam (
                                                 {formatPoinTul(
                                                     ringkasan.poin_tul_hari_kerja,
                                                 )}
-                                                )
                                             </span>
                                         )}
-                                        {ringkasan.jam_hari_libur > 0 && (
+                                        {ringkasan.poin_tul_hari_libur > 0 && (
                                             <span>
                                                 Hari libur/akhir pekan:{' '}
-                                                {formatAngkaId(
-                                                    ringkasan.jam_hari_libur,
-                                                    2,
-                                                )}{' '}
-                                                jam (
                                                 {formatPoinTul(
                                                     ringkasan.poin_tul_hari_libur,
                                                 )}
-                                                )
                                             </span>
                                         )}
                                     </div>
@@ -406,18 +394,11 @@ export default function LaporanIndex() {
                                         </div>
                                     )}
                                 </div>
-                                <div className="flex shrink-0 flex-row items-baseline gap-3 sm:flex-col sm:items-end sm:gap-0.5">
+                                <div className="flex shrink-0 items-center sm:items-end">
                                     <div className="text-base font-semibold text-orange-700 dark:text-orange-300">
                                         {formatPoinTul(
                                             ringkasan.total_poin_tul,
                                         )}
-                                    </div>
-                                    <div className="text-xs text-muted-foreground">
-                                        {formatAngkaId(
-                                            ringkasan.total_jam_lembur,
-                                            2,
-                                        )}{' '}
-                                        jam aktual
                                     </div>
                                 </div>
                             </div>

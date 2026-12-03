@@ -18,8 +18,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import {
-    formatDurasiLembur,
     formatJamShift,
+    formatPoinTul,
     isJamJumatAktif,
 } from '@/lib/lembur';
 import type { JadwalShift, Lembur, PosKerja, Shift } from '@/types';
@@ -39,6 +39,7 @@ type Props = {
     posKerjas: PosKerja[];
     tanggalLabel: string;
     lemburKaryawanHariIni?: Lembur[];
+    tulByLemburId?: Map<number, number>;
     onTambahOtUntukKaryawan?: (jadwal: JadwalShift) => void;
     onEditLembur?: (lembur: Lembur) => void;
 };
@@ -50,6 +51,7 @@ export function JadwalShiftEditDialog({
     posKerjas,
     tanggalLabel,
     lemburKaryawanHariIni = [],
+    tulByLemburId,
     onTambahOtUntukKaryawan,
     onEditLembur,
 }: Props) {
@@ -272,9 +274,10 @@ export function JadwalShiftEditDialog({
                                                     className="mr-1.5 h-4 border-orange-300 bg-orange-100 px-1 text-[10px] text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
                                                 >
                                                     OT{' '}
-                                                    {formatDurasiLembur(
-                                                        l.jam_lembur,
-                                                        true,
+                                                    {formatPoinTul(
+                                                        tulByLemburId?.get(
+                                                            l.id,
+                                                        ) ?? 0,
                                                     )}
                                                 </Badge>
                                                 <span className="font-medium">

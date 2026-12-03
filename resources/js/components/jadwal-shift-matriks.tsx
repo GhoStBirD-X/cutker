@@ -16,8 +16,8 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useMatriksDrag } from '@/hooks/use-matriks-drag';
 import {
-    formatDurasiLembur,
     formatJamShift,
+    formatPoinTul,
     isJamJumatAktif,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
@@ -62,6 +62,7 @@ type Props = {
     selectedDate: string;
     jumlahPerShift: Map<number, number>;
     jadwalHariIniByKaryawan: Map<number, JadwalShift>;
+    tulByLemburId: Map<number, number>;
     hanyaPosTerisi: boolean;
     adaJadwalHariIni: boolean;
     bisaKelola: boolean;
@@ -100,6 +101,7 @@ export function JadwalShiftMatriks({
     selectedDate,
     jumlahPerShift,
     jadwalHariIniByKaryawan,
+    tulByLemburId,
     hanyaPosTerisi,
     adaJadwalHariIni,
     bisaKelola,
@@ -773,6 +775,10 @@ export function JadwalShiftMatriks({
                                                                             null) !==
                                                                             (lembur.pos_kerja_id ??
                                                                                 null);
+                                                                    const poinTul =
+                                                                        tulByLemburId.get(
+                                                                            lembur.id,
+                                                                        ) ?? 0;
 
                                                                     return (
                                                                         <div
@@ -792,7 +798,7 @@ export function JadwalShiftMatriks({
                                                                                                               lembur.id,
                                                                                                       },
                                                                                                   label: `OT · ${lembur.karyawan?.nama ?? 'Karyawan'}`,
-                                                                                                  sublabel: `${formatDurasiLembur(lembur.jam_lembur, true)}${lembur.karyawan?.nip ? ` · ${lembur.karyawan.nip}` : ''}`,
+                                                                                                  sublabel: `${formatPoinTul(poinTul)}${lembur.karyawan?.nip ? ` · ${lembur.karyawan.nip}` : ''}`,
                                                                                               },
                                                                                           )
                                                                                     : undefined
@@ -817,9 +823,8 @@ export function JadwalShiftMatriks({
                                                                                                 className="h-4 shrink-0 border-orange-400 bg-orange-200/80 px-1 text-[9px] font-bold text-orange-950 dark:border-orange-700 dark:bg-orange-900 dark:text-orange-100"
                                                                                             >
                                                                                                 OT{' '}
-                                                                                                {formatDurasiLembur(
-                                                                                                    lembur.jam_lembur,
-                                                                                                    true,
+                                                                                                {formatPoinTul(
+                                                                                                    poinTul,
                                                                                                 )}
                                                                                             </Badge>
                                                                                             <span className="truncate font-medium text-orange-950 dark:text-orange-100">

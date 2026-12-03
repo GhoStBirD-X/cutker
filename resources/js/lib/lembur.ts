@@ -9,6 +9,23 @@ export const BATAS_HAK_MAKAN_LEMBUR = 4; // PP 35/2021 Ps. 29 ayat (1) huruf c
 export const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
 
 export const PRESET_JAM_LEMBUR = [0.5, 1, 1.5, 2, 3, 4, 8] as const;
+export const PRESET_TUL_HARI_KERJA = [1.5, 2.5, 3.5, 5.5, 7.5] as const;
+export const PRESET_TUL_HARI_LIBUR = [8, 14, 17, 21, 25] as const;
+export const PRESET_MENIT_LEMBUR = [0, 15, 30, 45] as const;
+export const PRESET_DURASI_HARI_KERJA = [
+    { jam: 1, menit: 0 },
+    { jam: 1, menit: 30 },
+    { jam: 2, menit: 0 },
+    { jam: 3, menit: 0 },
+    { jam: 4, menit: 0 },
+] as const;
+export const PRESET_DURASI_HARI_LIBUR = [
+    { jam: 4, menit: 0 },
+    { jam: 7, menit: 0 },
+    { jam: 8, menit: 0 },
+    { jam: 9, menit: 0 },
+    { jam: 10, menit: 0 },
+] as const;
 
 export type RincianTul = {
     tahap: string;
@@ -49,7 +66,7 @@ export function parseJamLembur(jam: string | number | null | undefined): number 
         return 0;
     }
 
-    return Math.round(num * 100) / 100;
+    return Math.round(num * 10000) / 10000;
 }
 
 export function jamKeMenit(jam: string | number | null | undefined): number {
@@ -62,12 +79,32 @@ export function jamKeMenit(jam: string | number | null | undefined): number {
     return Math.round(jamVal * 60);
 }
 
+export function jamKeJamMenit(jam: string | number | null | undefined): {
+    jam: number;
+    menit: number;
+} {
+    const totalMenit = jamKeMenit(jam);
+
+    return {
+        jam: Math.floor(totalMenit / 60),
+        menit: totalMenit % 60,
+    };
+}
+
+export function jamMenitKeJam(jam: number, menit: number): number {
+    const jamAman = Math.max(0, Math.floor(jam));
+    const menitAman = Math.max(0, Math.min(59, Math.floor(menit)));
+    const total = jamAman + menitAman / 60;
+
+    return Math.min(LEMBUR_MAX_JAM, Math.round(total * 10000) / 10000);
+}
+
 export function formatJamValue(jam: number): string {
     if (jam <= 0) {
         return '';
     }
 
-    return Number(jam.toFixed(2)).toString();
+    return Number(jam.toFixed(4)).toString();
 }
 
 export function formatMenitPanjang(menit: number): string {
@@ -291,10 +328,10 @@ export function hitungTul(
             const jam1sd7 = Math.min(jam, 7);
 
             if (jam1sd7 > 0) {
-                const poin = roundDecimal(jam1sd7 * 2);
+                const poin = roundDecimal(jam1sd7 * 2, 3);
                 rincian.push({
                     tahap: 'Jam ke-1 s/d ke-7',
-                    jam: roundDecimal(jam1sd7, 2),
+                    jam: roundDecimal(jam1sd7, 4),
                     pengali: 2,
                     poin,
                 });
@@ -304,10 +341,10 @@ export function hitungTul(
             const jam8 = Math.max(0, Math.min(jam - 7, 1));
 
             if (jam8 > 0) {
-                const poin = roundDecimal(jam8 * 3);
+                const poin = roundDecimal(jam8 * 3, 3);
                 rincian.push({
                     tahap: 'Jam ke-8',
-                    jam: roundDecimal(jam8, 2),
+                    jam: roundDecimal(jam8, 4),
                     pengali: 3,
                     poin,
                 });
@@ -317,10 +354,10 @@ export function hitungTul(
             const jam9Plus = Math.max(0, jam - 8);
 
             if (jam9Plus > 0) {
-                const poin = roundDecimal(jam9Plus * 4);
+                const poin = roundDecimal(jam9Plus * 4, 3);
                 rincian.push({
                     tahap: 'Jam ke-9 dst.',
-                    jam: roundDecimal(jam9Plus, 2),
+                    jam: roundDecimal(jam9Plus, 4),
                     pengali: 4,
                     poin,
                 });
@@ -330,10 +367,10 @@ export function hitungTul(
             const jam1 = Math.min(jam, 1);
 
             if (jam1 > 0) {
-                const poin = roundDecimal(jam1 * 1.5);
+                const poin = roundDecimal(jam1 * 1.5, 3);
                 rincian.push({
                     tahap: 'Jam ke-1',
-                    jam: roundDecimal(jam1, 2),
+                    jam: roundDecimal(jam1, 4),
                     pengali: 1.5,
                     poin,
                 });
@@ -343,10 +380,10 @@ export function hitungTul(
             const jam2Plus = Math.max(0, jam - 1);
 
             if (jam2Plus > 0) {
-                const poin = roundDecimal(jam2Plus * 2);
+                const poin = roundDecimal(jam2Plus * 2, 3);
                 rincian.push({
                     tahap: 'Jam ke-2 dst.',
-                    jam: roundDecimal(jam2Plus, 2),
+                    jam: roundDecimal(jam2Plus, 4),
                     pengali: 2,
                     poin,
                 });
@@ -358,11 +395,129 @@ export function hitungTul(
     return {
         jenisHari: libur ? 'libur' : 'hari_kerja',
         jamLembur: jam,
-        poinTul: roundDecimal(totalPoin),
+        poinTul: roundDecimal(totalPoin, 3),
         rincian,
         melebihiBatasHarian: !libur && jam > BATAS_LEMBUR_HARIAN_HARI_KERJA,
         berhakMakan: jam >= BATAS_HAK_MAKAN_LEMBUR,
     };
+}
+
+/**
+ * Konversi nilai TUL ke durasi jam lembur (kebalikan dari `hitungTul`).
+ * Bila karyawan sudah memiliki OT lain pada hari yang sama (`jamSebelumnya > 0`),
+ * `poinTul` diperlakukan sebagai tambahan TUL di atas akumulasi hari tersebut.
+ */
+export function tulKeJam(
+    poinTul: string | number | null | undefined,
+    tanggal: string,
+    hariLiburDates?: ReadonlySet<string> | readonly string[],
+    jamSebelumnya = 0,
+): number {
+    const tulTambahan = parseJamLembur(poinTul);
+
+    if (tulTambahan <= 0) {
+        return 0;
+    }
+
+    const libur = isHariLibur(tanggal, hariLiburDates);
+    const jamAwal = Math.max(0, roundDecimal(jamSebelumnya, 4));
+    const tulAwal =
+        jamAwal > 0
+            ? hitungTul(jamAwal, tanggal, hariLiburDates).poinTul
+            : 0;
+    const totalTul = tulAwal + tulTambahan;
+
+    let totalJam: number;
+
+    if (libur) {
+        if (totalTul <= 14) {
+            totalJam = totalTul / 2;
+        } else if (totalTul <= 17) {
+            totalJam = 7 + (totalTul - 14) / 3;
+        } else {
+            totalJam = 8 + (totalTul - 17) / 4;
+        }
+    } else if (totalTul <= 1.5) {
+        totalJam = totalTul / 1.5;
+    } else {
+        totalJam = 1 + (totalTul - 1.5) / 2;
+    }
+
+    return Math.min(
+        LEMBUR_MAX_JAM,
+        Math.max(0, roundDecimal(totalJam - jamAwal, 4)),
+    );
+}
+
+/**
+ * Batas maksimum poin TUL untuk satu entri (mengikuti batas 12 jam per entri).
+ */
+export function maxTulEntri(
+    tanggal: string,
+    hariLiburDates?: ReadonlySet<string> | readonly string[],
+    jamSebelumnya = 0,
+): number {
+    const jamAwal = Math.max(0, roundDecimal(jamSebelumnya, 4));
+    const tulAwal =
+        jamAwal > 0
+            ? hitungTul(jamAwal, tanggal, hariLiburDates).poinTul
+            : 0;
+    const tulMaks = hitungTul(
+        jamAwal + LEMBUR_MAX_JAM,
+        tanggal,
+        hariLiburDates,
+    ).poinTul;
+
+    return roundDecimal(Math.max(0, tulMaks - tulAwal), 3);
+}
+
+/**
+ * Hitung kontribusi poin TUL per entri OT pada tanggal yang sama secara kumulatif
+ * per karyawan, sehingga jumlah label TUL setiap kartu selalu tepat sama dengan
+ * total TUL harian karyawan tersebut.
+ */
+export function hitungTulPerLembur(
+    lemburs: ReadonlyArray<{
+        id: number;
+        karyawan_id: number;
+        jam_lembur: string | number;
+    }>,
+    tanggal: string,
+    hariLiburDates?: ReadonlySet<string> | readonly string[],
+): Map<number, number> {
+    const hasil = new Map<number, number>();
+    const byKaryawan = new Map<
+        number,
+        Array<{ id: number; jam_lembur: string | number }>
+    >();
+
+    for (const lembur of lemburs) {
+        const list = byKaryawan.get(lembur.karyawan_id) ?? [];
+        list.push(lembur);
+        byKaryawan.set(lembur.karyawan_id, list);
+    }
+
+    for (const list of byKaryawan.values()) {
+        const terurut = [...list].sort((a, b) => a.id - b.id);
+        let kumulatifJam = 0;
+        let tulSebelumnya = 0;
+
+        for (const item of terurut) {
+            kumulatifJam = roundDecimal(
+                kumulatifJam + parseJamLembur(item.jam_lembur),
+                4,
+            );
+            const tulSesudah = hitungTul(
+                kumulatifJam,
+                tanggal,
+                hariLiburDates,
+            ).poinTul;
+            hasil.set(item.id, roundDecimal(tulSesudah - tulSebelumnya, 3));
+            tulSebelumnya = tulSesudah;
+        }
+    }
+
+    return hasil;
 }
 
 /**

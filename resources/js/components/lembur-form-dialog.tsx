@@ -18,7 +18,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatJamShift, isHariLibur, isJamJumatAktif } from '@/lib/lembur';
+import {
+    formatJamShift,
+    formatPoinTul,
+    hitungTul,
+    isHariLibur,
+    isJamJumatAktif,
+} from '@/lib/lembur';
 import type {
     Departemen,
     JadwalShift,
@@ -363,15 +369,21 @@ export function LemburFormDialog({
                                                 {otSudahAda.length > 0 && (
                                                     <span className="rounded bg-orange-100 px-1.5 py-0.5 font-medium text-orange-800 dark:bg-orange-950 dark:text-orange-300">
                                                         Sudah OT (
-                                                        {otSudahAda.reduce(
-                                                            (s, l) =>
-                                                                s +
-                                                                Number(
-                                                                    l.jam_lembur,
+                                                        {formatPoinTul(
+                                                            hitungTul(
+                                                                otSudahAda.reduce(
+                                                                    (s, l) =>
+                                                                        s +
+                                                                        Number(
+                                                                            l.jam_lembur,
+                                                                        ),
+                                                                    0,
                                                                 ),
-                                                            0,
+                                                                previewTanggal,
+                                                                hariLiburDates,
+                                                            ).poinTul,
                                                         )}
-                                                        j)
+                                                        )
                                                     </span>
                                                 )}
                                             </div>
@@ -430,11 +442,16 @@ export function LemburFormDialog({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="ot_jam_lembur">Durasi OT (jam)</Label>
+                        <Label htmlFor="ot_jam_lembur">
+                            Nilai OT (TUL / Jam &amp; Menit)
+                        </Label>
                         <LemburStepper
                             id="ot_jam_lembur"
                             value={data.jam_lembur}
                             onChange={(val) => setData('jam_lembur', val)}
+                            tanggal={previewTanggal}
+                            hariLiburDates={hariLiburDates}
+                            jamOtLainHariIni={previewOtLainHariIni}
                         />
                         <LemburTulPreview
                             jamLembur={data.jam_lembur}
