@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatDurasiLembur } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
 import type {
@@ -22,7 +23,10 @@ export type PosRow = {
     total: number;
 };
 
-type KaryawanOption = Pick<Karyawan, 'id' | 'nip' | 'nama' | 'departemen_id'>;
+type KaryawanOption = Pick<
+    Karyawan,
+    'id' | 'nip' | 'nama' | 'simbol' | 'departemen_id'
+>;
 
 type DragPayload =
     | { type: 'jadwal'; jadwalId: number }
@@ -230,6 +234,11 @@ export function JadwalShiftMatriks({
                                     <div className="min-w-0 leading-tight">
                                         <div className="truncate font-medium">
                                             {k.nama}
+                                            {k.simbol && (
+                                                <span className="ml-1 font-semibold text-primary">
+                                                    {k.simbol}
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="truncate font-mono text-[11px] text-muted-foreground">
                                             {k.nip}
@@ -457,6 +466,17 @@ export function JadwalShiftMatriks({
                                                                                                     .karyawan
                                                                                                     ?.nama
                                                                                             }
+                                                                                            {jadwal
+                                                                                                .karyawan
+                                                                                                ?.simbol && (
+                                                                                                <span className="ml-1 font-semibold text-primary">
+                                                                                                    {
+                                                                                                        jadwal
+                                                                                                            .karyawan
+                                                                                                            .simbol
+                                                                                                    }
+                                                                                                </span>
+                                                                                            )}
                                                                                         </div>
                                                                                         {jadwal
                                                                                             .karyawan
@@ -516,20 +536,22 @@ export function JadwalShiftMatriks({
                                                                                             pending
                                                                                         </Badge>
                                                                                     )}
-                                                                                    {jadwal.jam_lembur && (
-                                                                                        <Badge
-                                                                                            variant="outline"
-                                                                                            className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
-                                                                                        >
-                                                                                            +
-                                                                                            {
-                                                                                                jadwal.jam_lembur
-                                                                                            }
-
-                                                                                            j
-                                                                                            lembur
-                                                                                        </Badge>
-                                                                                    )}
+                                                                                    {jadwal.jam_lembur &&
+                                                                                        Number(
+                                                                                            jadwal.jam_lembur,
+                                                                                        ) >
+                                                                                            0 && (
+                                                                                            <Badge
+                                                                                                variant="outline"
+                                                                                                className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
+                                                                                            >
+                                                                                                OT{' '}
+                                                                                                {formatDurasiLembur(
+                                                                                                    jadwal.jam_lembur,
+                                                                                                    true,
+                                                                                                )}
+                                                                                            </Badge>
+                                                                                        )}
                                                                                 </div>
                                                                             )}
                                                                         </div>

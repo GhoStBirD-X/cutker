@@ -11,6 +11,7 @@ import {
     LayoutGrid,
     ListChecks,
     MapPin,
+    TimerOff,
     UserCheck,
     UserPen,
     Wallet,
@@ -42,6 +43,7 @@ import { create as inputCutiKaryawanCreate } from '@/routes/cuti/input-karyawan'
 import { index as kompensasiIndex } from '@/routes/cuti/kompensasi';
 import { index as konfirmasiKontrakIndex } from '@/routes/cuti/konfirmasi-kontrak';
 import { index as cutiMassalIndex } from '@/routes/cuti/massal';
+import { index as izinLemburIndex } from '@/routes/izin-lembur';
 import { index as jadwalShiftIndex } from '@/routes/jadwal-shift';
 import {
     index as laporanIndex,
@@ -81,6 +83,11 @@ function buildNavGroups(roles: Role[]): NavGroup[] {
                 title: 'Jadwal Shift',
                 href: jadwalShiftIndex(),
                 icon: CalendarDays,
+            },
+            {
+                title: 'Izin Lembur',
+                href: izinLemburIndex(),
+                icon: TimerOff,
             },
             ...(!isHrdAdmin && roles.includes('koordinator_shift')
                 ? [

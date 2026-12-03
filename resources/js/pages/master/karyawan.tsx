@@ -70,6 +70,7 @@ type ImportKredensial = {
 const emptyForm = {
     nip: '',
     nama: '',
+    simbol: '',
     email: '',
     no_hp: '',
     jenis_kelamin: 'laki_laki',
@@ -236,6 +237,7 @@ export default function MasterKaryawan() {
         setData({
             nip: karyawan.nip,
             nama: karyawan.nama,
+            simbol: karyawan.simbol ?? '',
             email: karyawan.email,
             no_hp: karyawan.no_hp ?? '',
             jenis_kelamin: karyawan.jenis_kelamin,
@@ -579,6 +581,21 @@ export default function MasterKaryawan() {
                                 <InputError message={errors.nama} />
                             </div>
                             <div className="grid gap-2">
+                                <Label htmlFor="simbol">
+                                    Simbol / Tanda (opsional)
+                                </Label>
+                                <Input
+                                    id="simbol"
+                                    placeholder="Mis. *, ★, (trainee)"
+                                    maxLength={30}
+                                    value={data.simbol}
+                                    onChange={(e) =>
+                                        setData('simbol', e.target.value)
+                                    }
+                                />
+                                <InputError message={errors.simbol} />
+                            </div>
+                            <div className="grid gap-2">
                                 <Label htmlFor="email">Email</Label>
                                 <Input
                                     id="email"
@@ -858,6 +875,11 @@ export default function MasterKaryawan() {
                                 <div>
                                     <div className="flex flex-wrap items-center gap-2 font-medium">
                                         {karyawan.nama}
+                                        {karyawan.simbol && (
+                                            <span className="font-semibold text-primary">
+                                                {karyawan.simbol}
+                                            </span>
+                                        )}
                                         {karyawan.user?.roles.map((role) => (
                                             <Badge
                                                 key={role.name}

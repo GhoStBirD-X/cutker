@@ -1,4 +1,4 @@
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
     ChevronDown,
@@ -9,6 +9,7 @@ import {
     MapPin,
     Printer,
     Table2,
+    TimerOff,
     Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +22,7 @@ import type { PosRow } from '@/components/jadwal-shift-matriks';
 import { JadwalShiftPrintSheet } from '@/components/jadwal-shift-print-sheet';
 import { JadwalShiftSelDialog } from '@/components/jadwal-shift-sel-dialog';
 import { JadwalShiftTemplateDialog } from '@/components/jadwal-shift-template-dialog';
+import { LemburStepper } from '@/components/lembur-stepper';
 import { PosKerjaManageDialog } from '@/components/pos-kerja-manage-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,8 +36,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatDurasiLembur } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
+import { index as izinLemburIndex } from '@/routes/izin-lembur';
 import { index as jadwalShiftIndex } from '@/routes/jadwal-shift';
 import type {
     Auth,
@@ -53,7 +57,11 @@ type PageProps = {
     shifts: Shift[];
     posKerjas: PosKerja[];
     templates: TemplateJadwalShift[];
-    karyawans: Pick<Karyawan, 'id' | 'nip' | 'nama' | 'departemen_id'>[];
+    izinLemburPendingCount: number;
+    karyawans: Pick<
+        Karyawan,
+        'id' | 'nip' | 'nama' | 'simbol' | 'departemen_id'
+    >[];
     departemens: Departemen[];
     filters: { bulan: number; tahun: number; departemen_id: number | null };
     departemenTerkunci: boolean;
@@ -121,6 +129,7 @@ export default function JadwalShiftCalendar() {
         shifts,
         posKerjas,
         templates,
+        izinLemburPendingCount,
         karyawans,
         departemens,
         filters,
@@ -798,6 +807,25 @@ export default function JadwalShiftCalendar() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
+                                    asChild
+                                >
+                                    <Link href={izinLemburIndex()}>
+                                        <TimerOff className="size-4" />
+                                        Izin Lembur
+                                        {izinLemburPendingCount > 0 && (
+                                            <Badge
+                                                variant="destructive"
+                                                className="ml-0.5 h-4 px-1.5 text-[10px]"
+                                            >
+                                                {izinLemburPendingCount}
+                                            </Badge>
+                                        )}
+                                    </Link>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => setTemplateDialogOpen(true)}
                                 >
                                     <Copy className="size-4" />
@@ -1049,6 +1077,13 @@ export default function JadwalShiftCalendar() {
                                                             <div className="min-w-0 leading-tight">
                                                                 <div className="truncate font-medium">
                                                                     {k.nama}
+                                                                    {k.simbol && (
+                                                                        <span className="ml-1 font-semibold text-primary">
+                                                                            {
+                                                                                k.simbol
+                                                                            }
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                                 <div className="truncate text-xs text-muted-foreground">
                                                                     {k.nip}
@@ -1106,6 +1141,9 @@ export default function JadwalShiftCalendar() {
                     >
                         {tanggalBulanIni.map((tanggal) => {
                             const items = jadwalPerTanggal.get(tanggal) ?? [];
+                            const lemburItems = items.filter(
+                                (j) => j.jam_lembur && Number(j.jam_lembur) > 0,
+                            );
                             const isSelected = tanggal === selectedDate;
                             const isToday = tanggal === tanggalHariIni();
                             const tgl = parseTanggalLocal(tanggal);
@@ -1124,6 +1162,9 @@ export default function JadwalShiftCalendar() {
                                         !isSelected &&
                                             isToday &&
                                             'border-primary/60',
+                                        !isSelected &&
+                                            lemburItems.length > 0 &&
+                                            'border-orange-300 dark:border-orange-800',
                                     )}
                                 >
                                     <span className="text-[10px] font-medium uppercase opacity-80">
@@ -1143,6 +1184,20 @@ export default function JadwalShiftCalendar() {
                                     >
                                         {items.length || '-'} jadwal
                                     </span>
+                                    {lemburItems.length > 0 && (
+                                        <span
+                                            className={cn(
+                                                'rounded px-1 text-[9px] font-semibold',
+                                                isSelected
+                                                    ? 'bg-orange-400/90 text-orange-950'
+                                                    : 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300',
+                                            )}
+                                        >
+                                            {bisaLihatSemuaDepartemen
+                                                ? `OT ${lemburItems.length}`
+                                                : `OT ${formatDurasiLembur(lemburItems[0].jam_lembur, true)}`}
+                                        </span>
+                                    )}
                                 </button>
                             );
                         })}
@@ -1174,57 +1229,93 @@ export default function JadwalShiftCalendar() {
                                 {jadwalTanggalTerpilih.map((jadwal) => (
                                     <div
                                         key={jadwal.id}
-                                        className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm"
+                                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
                                     >
-                                        <span className="font-medium">
-                                            {jadwal.karyawan?.nama}
-                                        </span>
-                                        {jadwal.karyawan?.nip && (
-                                            <span className="font-mono text-xs text-muted-foreground">
-                                                {jadwal.karyawan.nip}
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">
+                                                {jadwal.karyawan?.nama}
+                                                {jadwal.karyawan?.simbol && (
+                                                    <span className="ml-1 font-semibold text-primary">
+                                                        {jadwal.karyawan.simbol}
+                                                    </span>
+                                                )}
                                             </span>
-                                        )}
-                                        <Badge
-                                            className={cn(
-                                                jadwal.shift &&
-                                                    SHIFT_BADGE_CLASS[
-                                                        jadwal.shift.nama_shift
-                                                    ],
+                                            {jadwal.karyawan?.nip && (
+                                                <span className="font-mono text-xs text-muted-foreground">
+                                                    {jadwal.karyawan.nip}
+                                                </span>
                                             )}
-                                            variant="outline"
-                                        >
-                                            {jadwal.shift?.nama_shift} &middot;{' '}
-                                            {jadwal.shift?.jam_mulai}-
-                                            {jadwal.shift?.jam_selesai}
-                                        </Badge>
-                                        {jadwal.pos_kerja && (
                                             <Badge
+                                                className={cn(
+                                                    jadwal.shift &&
+                                                        SHIFT_BADGE_CLASS[
+                                                            jadwal.shift
+                                                                .nama_shift
+                                                        ],
+                                                )}
                                                 variant="outline"
-                                                className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
                                             >
-                                                <MapPin className="size-3" />
-                                                {jadwal.pos_kerja.nama_pos}
+                                                {jadwal.shift?.nama_shift}{' '}
+                                                &middot;{' '}
+                                                {jadwal.shift?.jam_mulai}-
+                                                {jadwal.shift?.jam_selesai}
                                             </Badge>
-                                        )}
-                                        {jadwal.cuti_pending && (
-                                            <Badge
-                                                variant="outline"
-                                                className="border-yellow-300 bg-yellow-100 text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
-                                            >
-                                                Cuti pending
-                                            </Badge>
-                                        )}
-                                        {jadwal.jam_lembur && (
-                                            <Badge
-                                                variant="outline"
-                                                className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
-                                            >
-                                                {jadwal.jam_lembur} jam lembur
-                                                {jadwal.catatan_lembur
-                                                    ? ` · ${jadwal.catatan_lembur}`
-                                                    : ''}
-                                            </Badge>
-                                        )}
+                                            {jadwal.pos_kerja && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                >
+                                                    <MapPin className="size-3" />
+                                                    {jadwal.pos_kerja.nama_pos}
+                                                </Badge>
+                                            )}
+                                            {jadwal.cuti_pending && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-yellow-300 bg-yellow-100 text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
+                                                >
+                                                    Cuti pending
+                                                </Badge>
+                                            )}
+                                            {jadwal.jam_lembur &&
+                                                Number(jadwal.jam_lembur) >
+                                                    0 && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
+                                                    >
+                                                        Lembur{' '}
+                                                        {formatDurasiLembur(
+                                                            jadwal.jam_lembur,
+                                                        )}
+                                                        {jadwal.catatan_lembur
+                                                            ? ` · ${jadwal.catatan_lembur}`
+                                                            : ''}
+                                                    </Badge>
+                                                )}
+                                        </div>
+                                        {jadwal.jam_lembur &&
+                                            Number(jadwal.jam_lembur) > 0 && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    asChild
+                                                >
+                                                    <Link
+                                                        href={izinLemburIndex.url(
+                                                            {
+                                                                query: {
+                                                                    jadwal_shift_id:
+                                                                        jadwal.id,
+                                                                },
+                                                            },
+                                                        )}
+                                                    >
+                                                        <TimerOff className="size-3.5" />
+                                                        Izin Tidak Lembur
+                                                    </Link>
+                                                </Button>
+                                            )}
                                     </div>
                                 ))}
                             </CardContent>
@@ -1478,6 +1569,16 @@ export default function JadwalShiftCalendar() {
                                                                 jadwal.karyawan
                                                                     ?.nama
                                                             }
+                                                            {jadwal.karyawan
+                                                                ?.simbol && (
+                                                                <span className="ml-1 font-semibold text-primary">
+                                                                    {
+                                                                        jadwal
+                                                                            .karyawan
+                                                                            .simbol
+                                                                    }
+                                                                </span>
+                                                            )}
                                                         </span>
                                                         {jadwal.karyawan
                                                             ?.nip && (
@@ -1537,20 +1638,23 @@ export default function JadwalShiftCalendar() {
                                                                 Cuti pending
                                                             </Badge>
                                                         )}
-                                                        {jadwal.jam_lembur && (
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
-                                                            >
-                                                                {
-                                                                    jadwal.jam_lembur
-                                                                }{' '}
-                                                                jam lembur
-                                                                {jadwal.catatan_lembur
-                                                                    ? ` · ${jadwal.catatan_lembur}`
-                                                                    : ''}
-                                                            </Badge>
-                                                        )}
+                                                        {jadwal.jam_lembur &&
+                                                            Number(
+                                                                jadwal.jam_lembur,
+                                                            ) > 0 && (
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-orange-200 bg-orange-100 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
+                                                                >
+                                                                    Lembur{' '}
+                                                                    {formatDurasiLembur(
+                                                                        jadwal.jam_lembur,
+                                                                    )}
+                                                                    {jadwal.catatan_lembur
+                                                                        ? ` · ${jadwal.catatan_lembur}`
+                                                                        : ''}
+                                                                </Badge>
+                                                            )}
                                                     </div>
                                                     {bisaKelola && (
                                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1633,28 +1737,24 @@ export default function JadwalShiftCalendar() {
 
                                                 {editingLemburId ===
                                                     jadwal.id && (
-                                                    <div className="mt-2 grid grid-cols-1 gap-2 rounded-md border bg-muted/30 p-3 sm:grid-cols-[100px_1fr_auto_auto]">
+                                                    <div className="mt-2 grid grid-cols-1 gap-2 rounded-md border bg-muted/30 p-3 sm:grid-cols-[minmax(260px,auto)_1fr_auto_auto]">
                                                         <div className="grid gap-1">
                                                             <Label
                                                                 htmlFor={`jam-lembur-${jadwal.id}`}
                                                                 className="text-xs"
                                                             >
-                                                                Jam Lembur
+                                                                Durasi Lembur
+                                                                (kelipatan 45
+                                                                menit)
                                                             </Label>
-                                                            <Input
+                                                            <LemburStepper
                                                                 id={`jam-lembur-${jadwal.id}`}
-                                                                type="number"
-                                                                step="0.5"
-                                                                min={0}
-                                                                max={12}
+                                                                compact
                                                                 value={
                                                                     lemburJam
                                                                 }
-                                                                onChange={(e) =>
-                                                                    setLemburJam(
-                                                                        e.target
-                                                                            .value,
-                                                                    )
+                                                                onChange={
+                                                                    setLemburJam
                                                                 }
                                                             />
                                                             <InputError

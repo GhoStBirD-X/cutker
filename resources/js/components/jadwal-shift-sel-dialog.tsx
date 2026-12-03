@@ -23,7 +23,10 @@ import type {
     Shift,
 } from '@/types';
 
-type KaryawanOption = Pick<Karyawan, 'id' | 'nip' | 'nama' | 'departemen_id'>;
+type KaryawanOption = Pick<
+    Karyawan,
+    'id' | 'nip' | 'nama' | 'simbol' | 'departemen_id'
+>;
 
 type Props = {
     open: boolean;
@@ -313,6 +316,11 @@ export function JadwalShiftSelDialog({
                                             <div className="min-w-0 leading-tight">
                                                 <div className="truncate font-medium">
                                                     {k.nama}
+                                                    {k.simbol && (
+                                                        <span className="ml-1 font-semibold text-primary">
+                                                            {k.simbol}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="truncate text-xs text-muted-foreground">
                                                     {k.nip}

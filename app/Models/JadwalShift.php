@@ -46,7 +46,7 @@ class JadwalShift extends Model
             // "2026-09-16T00:00:00.000000Z") yang tidak akan pernah cocok
             // dengan string tanggal "YYYY-MM-DD" yang dipakai di kalender.
             'tanggal' => 'date:Y-m-d',
-            'jam_lembur' => 'decimal:1',
+            'jam_lembur' => 'decimal:2',
         ];
     }
 

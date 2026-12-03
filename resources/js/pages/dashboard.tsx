@@ -5,23 +5,36 @@ import {
     ArrowRight,
     Building2,
     CalendarClock,
+    CalendarDays,
     CalendarPlus,
     ClipboardCheck,
     FileClock,
     ListChecks,
+    MapPin,
+    TimerOff,
 } from 'lucide-react';
 import { SaldoCutiMeter } from '@/components/saldo-cuti-meter';
 import { StatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
+import { formatDurasiLembur } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { index as approvalIndex } from '@/routes/approval';
 import { show as cutiShow } from '@/routes/cuti';
 import { index as kompensasiIndex } from '@/routes/cuti/kompensasi';
 import { index as konfirmasiKontrakIndex } from '@/routes/cuti/konfirmasi-kontrak';
-import type { Auth, PengajuanCuti, RiwayatSaldoCuti, SaldoCuti } from '@/types';
+import { index as izinLemburIndex } from '@/routes/izin-lembur';
+import { index as jadwalShiftIndex } from '@/routes/jadwal-shift';
+import type {
+    Auth,
+    JadwalShift,
+    PengajuanCuti,
+    RiwayatSaldoCuti,
+    SaldoCuti,
+} from '@/types';
 
 type RingkasanPabrik = {
     total_karyawan_aktif: number;
@@ -35,7 +48,10 @@ type PageProps = {
     riwayatCuti?: PengajuanCuti[];
     resumeCuti?: RiwayatSaldoCuti[];
     menungguKonfirmasiKontrak?: boolean;
+    jadwalShiftTerdekat?: JadwalShift[];
+    jadwalLemburMendatang?: JadwalShift[];
     approvalPendingCount?: number;
+    izinLemburPendingCount?: number;
     ringkasanPabrik?: RingkasanPabrik;
     konfirmasiKontrakPendingCount?: number;
     kompensasiCutiPendingCount?: number;
@@ -48,7 +64,10 @@ export default function Dashboard() {
         riwayatCuti,
         resumeCuti,
         menungguKonfirmasiKontrak,
+        jadwalShiftTerdekat,
+        jadwalLemburMendatang,
         approvalPendingCount,
+        izinLemburPendingCount,
         ringkasanPabrik,
         konfirmasiKontrakPendingCount,
         kompensasiCutiPendingCount,
@@ -56,6 +75,7 @@ export default function Dashboard() {
 
     const adaTindakan =
         typeof approvalPendingCount === 'number' ||
+        typeof izinLemburPendingCount === 'number' ||
         typeof konfirmasiKontrakPendingCount === 'number' ||
         typeof kompensasiCutiPendingCount === 'number';
 
@@ -105,6 +125,14 @@ export default function Dashboard() {
                                     count={approvalPendingCount}
                                 />
                             )}
+                            {typeof izinLemburPendingCount === 'number' && (
+                                <TindakanCard
+                                    href={izinLemburIndex()}
+                                    icon={TimerOff}
+                                    label="Izin Lembur Menunggu Persetujuan"
+                                    count={izinLemburPendingCount}
+                                />
+                            )}
                             {typeof konfirmasiKontrakPendingCount ===
                                 'number' && (
                                 <TindakanCard
@@ -123,6 +151,145 @@ export default function Dashboard() {
                                 />
                             )}
                         </div>
+                    </section>
+                )}
+
+                {jadwalLemburMendatang && jadwalLemburMendatang.length > 0 && (
+                    <Card className="border-orange-300 bg-orange-50/80 dark:border-orange-900 dark:bg-orange-950/30">
+                        <CardHeader className="pb-2">
+                            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-orange-900 dark:text-orange-200">
+                                <TimerOff className="size-4 text-orange-600 dark:text-orange-400" />
+                                Perintah Lembur Anda
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-2 text-sm">
+                            {jadwalLemburMendatang.map((jadwal) => (
+                                <div
+                                    key={jadwal.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-200 bg-background/80 px-3 py-2 dark:border-orange-900/70"
+                                >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-medium">
+                                            {formatDate(jadwal.tanggal)}
+                                        </span>
+                                        {jadwal.shift && (
+                                            <Badge
+                                                variant="outline"
+                                                className="text-xs"
+                                            >
+                                                {jadwal.shift.nama_shift} (
+                                                {jadwal.shift.jam_mulai}-
+                                                {jadwal.shift.jam_selesai})
+                                            </Badge>
+                                        )}
+                                        {jadwal.pos_kerja && (
+                                            <Badge
+                                                variant="outline"
+                                                className="gap-1 text-xs"
+                                            >
+                                                <MapPin className="size-3" />
+                                                {jadwal.pos_kerja.nama_pos}
+                                            </Badge>
+                                        )}
+                                        <Badge
+                                            variant="outline"
+                                            className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+                                        >
+                                            Lembur{' '}
+                                            {formatDurasiLembur(
+                                                jadwal.jam_lembur,
+                                            )}
+                                            {jadwal.catatan_lembur
+                                                ? ` · ${jadwal.catatan_lembur}`
+                                                : ''}
+                                        </Badge>
+                                    </div>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 text-xs"
+                                        asChild
+                                    >
+                                        <Link
+                                            href={izinLemburIndex.url({
+                                                query: {
+                                                    jadwal_shift_id: jadwal.id,
+                                                },
+                                            })}
+                                        >
+                                            Izin Tidak Lembur
+                                        </Link>
+                                    </Button>
+                                </div>
+                            ))}
+                        </CardContent>
+                    </Card>
+                )}
+
+                {jadwalShiftTerdekat && jadwalShiftTerdekat.length > 0 && (
+                    <section>
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                                <CalendarDays className="size-4" />
+                                Jadwal Shift Terdekat Anda
+                            </h2>
+                            <Link
+                                href={jadwalShiftIndex()}
+                                className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                            >
+                                Lihat jadwal lengkap
+                                <ArrowRight className="size-3" />
+                            </Link>
+                        </div>
+                        <Card className="gap-0 overflow-hidden py-0">
+                            <CardContent className="divide-y p-0">
+                                {jadwalShiftTerdekat.map((jadwal) => (
+                                    <div
+                                        key={jadwal.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
+                                    >
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">
+                                                {formatDate(jadwal.tanggal)}
+                                            </span>
+                                            {jadwal.shift && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="text-xs"
+                                                >
+                                                    {jadwal.shift.nama_shift}{' '}
+                                                    &middot;{' '}
+                                                    {jadwal.shift.jam_mulai}-
+                                                    {jadwal.shift.jam_selesai}
+                                                </Badge>
+                                            )}
+                                            {jadwal.pos_kerja && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 border-emerald-200 bg-emerald-100 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                >
+                                                    <MapPin className="size-3" />
+                                                    {jadwal.pos_kerja.nama_pos}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {jadwal.jam_lembur &&
+                                            Number(jadwal.jam_lembur) > 0 && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-orange-200 bg-orange-100 text-xs text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
+                                                >
+                                                    OT{' '}
+                                                    {formatDurasiLembur(
+                                                        jadwal.jam_lembur,
+                                                        true,
+                                                    )}
+                                                </Badge>
+                                            )}
+                                    </div>
+                                ))}
+                            </CardContent>
+                        </Card>
                     </section>
                 )}
 

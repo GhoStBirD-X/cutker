@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\JadwalShift\IzinLemburController;
 use App\Http\Controllers\JadwalShift\JadwalShiftController;
 use App\Http\Controllers\JadwalShift\TemplateJadwalShiftController;
 use Illuminate\Support\Facades\Route;
@@ -18,5 +19,15 @@ Route::middleware(['auth', 'verified'])->prefix('jadwal-shift')->name('jadwal-sh
         Route::patch('/{jadwalShift}/lembur', [JadwalShiftController::class, 'updateLembur'])->name('update-lembur');
         Route::patch('/{jadwalShift}/pos-kerja', [JadwalShiftController::class, 'updatePosKerja'])->name('update-pos-kerja');
         Route::delete('/{jadwalShift}', [JadwalShiftController::class, 'destroy'])->name('destroy');
+    });
+});
+
+Route::middleware(['auth', 'verified'])->prefix('izin-lembur')->name('izin-lembur.')->group(function () {
+    Route::get('/', [IzinLemburController::class, 'index'])->name('index');
+    Route::post('/', [IzinLemburController::class, 'store'])->name('store');
+
+    Route::middleware('role:hrd|admin|koordinator_shift')->group(function () {
+        Route::post('/{izinLembur}/approve', [IzinLemburController::class, 'approve'])->name('approve');
+        Route::post('/{izinLembur}/reject', [IzinLemburController::class, 'reject'])->name('reject');
     });
 });

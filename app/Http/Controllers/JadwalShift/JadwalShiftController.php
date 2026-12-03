@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\JadwalShift;
 
+use App\Enums\StatusIzinLembur;
 use App\Enums\StatusPengajuan;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\JadwalShift\StoreJadwalShiftRequest;
@@ -9,6 +10,7 @@ use App\Http\Requests\JadwalShift\UpdateJadwalShiftRequest;
 use App\Http\Requests\JadwalShift\UpdateLemburRequest;
 use App\Http\Requests\JadwalShift\UpdatePosKerjaRequest;
 use App\Models\Departemen;
+use App\Models\IzinLembur;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
 use App\Models\PengajuanCuti;
@@ -88,8 +90,8 @@ class JadwalShiftController extends Controller
         // jadi tidak perlu daftar ini.
         $karyawans = match (true) {
             ! $bisaKelola => collect(),
-            $bisaLihatSemua => Karyawan::query()->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'departemen_id']),
-            $bisaLihatDepartemen => Karyawan::query()->where('departemen_id', $karyawan->departemen_id)->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'departemen_id']),
+            $bisaLihatSemua => Karyawan::query()->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
+            $bisaLihatDepartemen => Karyawan::query()->where('departemen_id', $karyawan->departemen_id)->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
             default => collect(),
         };
 
@@ -100,11 +102,16 @@ class JadwalShiftController extends Controller
                 ->get(['id', 'nama', 'keterangan', 'created_at'])
             : collect();
 
+        $izinLemburPendingCount = $bisaKelola
+            ? IzinLembur::query()->where('status', StatusIzinLembur::Pending)->count()
+            : 0;
+
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
             'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
             'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
             'templates' => $templates,
+            'izinLemburPendingCount' => $izinLemburPendingCount,
             'karyawans' => $karyawans,
             'departemens' => Departemen::all(),
             'filters' => ['bulan' => $bulan, 'tahun' => $tahun, 'departemen_id' => $departemenId],
@@ -170,13 +177,24 @@ class JadwalShiftController extends Controller
         $this->authorize('update', $jadwalShift);
 
         $data = $request->validated();
+        $jamLembur = isset($data['jam_lembur']) && (float) $data['jam_lembur'] > 0
+            ? $data['jam_lembur']
+            : null;
 
-        $jadwalShift->update([
-            'shift_id' => $data['shift_id'],
-            'pos_kerja_id' => $data['pos_kerja_id'] ?? null,
-            'jam_lembur' => $data['jam_lembur'] ?? null,
-            'catatan_lembur' => $data['catatan_lembur'] ?? null,
-        ]);
+        DB::transaction(function () use ($jadwalShift, $data, $jamLembur): void {
+            $jadwalShift->update([
+                'shift_id' => $data['shift_id'],
+                'pos_kerja_id' => $data['pos_kerja_id'] ?? null,
+                'jam_lembur' => $jamLembur,
+                'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
+            ]);
+
+            if (array_key_exists('simbol', $data)) {
+                $jadwalShift->karyawan->update([
+                    'simbol' => $data['simbol'] !== null && trim($data['simbol']) !== '' ? trim($data['simbol']) : null,
+                ]);
+            }
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Jadwal shift berhasil diperbarui.']);
 
@@ -187,7 +205,15 @@ class JadwalShiftController extends Controller
     {
         $this->authorize('update', $jadwalShift);
 
-        $jadwalShift->update($request->validated());
+        $data = $request->validated();
+        $jamLembur = isset($data['jam_lembur']) && (float) $data['jam_lembur'] > 0
+            ? $data['jam_lembur']
+            : null;
+
+        $jadwalShift->update([
+            'jam_lembur' => $jamLembur,
+            'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
+        ]);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Jam lembur berhasil disimpan.']);
 

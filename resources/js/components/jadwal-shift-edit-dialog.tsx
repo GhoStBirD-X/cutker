@@ -3,6 +3,7 @@ import { useState } from 'react';
 import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/JadwalShiftController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
+import { LemburStepper } from '@/components/lembur-stepper';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -16,6 +17,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import type { JadwalShift, PosKerja, Shift } from '@/types';
+
+const SIMBOL_PRESETS = [
+    { simbol: '*', label: '* (Senior)' },
+    { simbol: '★', label: '★ (Leader/Pic)' },
+    { simbol: '(trainee)', label: '(trainee)' },
+    { simbol: '(2/2DP)', label: '(2/2DP)' },
+    { simbol: '(3/2DP)', label: '(3/2DP)' },
+];
 
 type Props = {
     jadwal: JadwalShift | null;
@@ -39,6 +48,7 @@ export function JadwalShiftEditDialog({
         pos_kerja_id: jadwal?.pos_kerja_id ? String(jadwal.pos_kerja_id) : '',
         jam_lembur: jadwal?.jam_lembur ?? '',
         catatan_lembur: jadwal?.catatan_lembur ?? '',
+        simbol: jadwal?.karyawan?.simbol ?? '',
     });
 
     const [lastJadwalId, setLastJadwalId] = useState<number | null>(null);
@@ -53,6 +63,7 @@ export function JadwalShiftEditDialog({
                 : '',
             jam_lembur: jadwal.jam_lembur ?? '',
             catatan_lembur: jadwal.catatan_lembur ?? '',
+            simbol: jadwal.karyawan?.simbol ?? '',
         });
     }
 
@@ -155,37 +166,80 @@ export function JadwalShiftEditDialog({
                         <InputError message={errors.pos_kerja_id} />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[120px_1fr]">
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_jam_lembur">Jam Lembur</Label>
-                            <Input
-                                id="edit_jam_lembur"
-                                type="number"
-                                step="0.5"
-                                min={0}
-                                max={12}
-                                placeholder="0"
-                                value={data.jam_lembur}
-                                onChange={(e) =>
-                                    setData('jam_lembur', e.target.value)
-                                }
-                            />
-                            <InputError message={errors.jam_lembur} />
+                    <div className="grid gap-2">
+                        <Label htmlFor="edit_simbol">
+                            Simbol / Tanda Pengenal Karyawan
+                        </Label>
+                        <Input
+                            id="edit_simbol"
+                            placeholder="Mis. * (Senior), ★, (trainee), (2/2DP)"
+                            maxLength={30}
+                            value={data.simbol}
+                            onChange={(e) => setData('simbol', e.target.value)}
+                        />
+                        <div className="flex flex-wrap gap-1">
+                            {SIMBOL_PRESETS.map((preset) => (
+                                <Button
+                                    key={preset.simbol}
+                                    type="button"
+                                    size="sm"
+                                    variant={
+                                        data.simbol === preset.simbol
+                                            ? 'default'
+                                            : 'outline'
+                                    }
+                                    className="h-6 px-2 text-[11px]"
+                                    onClick={() =>
+                                        setData('simbol', preset.simbol)
+                                    }
+                                >
+                                    {preset.label}
+                                </Button>
+                            ))}
+                            {data.simbol !== '' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-6 px-2 text-[11px] text-muted-foreground"
+                                    onClick={() => setData('simbol', '')}
+                                >
+                                    Kosongkan
+                                </Button>
+                            )}
                         </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_catatan_lembur">
-                                Catatan Lembur
-                            </Label>
-                            <Input
-                                id="edit_catatan_lembur"
-                                placeholder="Opsional"
-                                value={data.catatan_lembur}
-                                onChange={(e) =>
-                                    setData('catatan_lembur', e.target.value)
-                                }
-                            />
-                            <InputError message={errors.catatan_lembur} />
-                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                            Simbol tersimpan di profil karyawan dan tampil
+                            otomatis di semua jadwal &amp; cetakan.
+                        </p>
+                        <InputError message={errors.simbol} />
+                    </div>
+
+                    <div className="grid gap-2">
+                        <Label htmlFor="edit_jam_lembur">
+                            Durasi Lembur (kelipatan 45 menit)
+                        </Label>
+                        <LemburStepper
+                            id="edit_jam_lembur"
+                            value={data.jam_lembur}
+                            onChange={(val) => setData('jam_lembur', val)}
+                        />
+                        <InputError message={errors.jam_lembur} />
+                    </div>
+
+                    <div className="grid gap-2">
+                        <Label htmlFor="edit_catatan_lembur">
+                            Catatan Lembur (opsional)
+                        </Label>
+                        <Input
+                            id="edit_catatan_lembur"
+                            placeholder="Opsional"
+                            value={data.catatan_lembur}
+                            onChange={(e) =>
+                                setData('catatan_lembur', e.target.value)
+                            }
+                        />
+                        <InputError message={errors.catatan_lembur} />
                     </div>
 
                     <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">

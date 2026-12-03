@@ -221,6 +221,33 @@ export type AppNotification = {
     created_at: string;
 };
 
+export type StatusIzinLembur = 'pending' | 'disetujui' | 'ditolak';
+
+export type IzinLembur = {
+    id: number;
+    jadwal_shift_id: number;
+    karyawan_id: number;
+    tanggal: string;
+    shift_id: number;
+    pos_kerja_id: number | null;
+    jam_lembur: string;
+    catatan_lembur: string | null;
+    alasan: string;
+    pengganti_usulan_id: number | null;
+    pengganti_id: number | null;
+    status: StatusIzinLembur;
+    diproses_oleh_id: number | null;
+    diproses_pada: string | null;
+    catatan_approval: string | null;
+    created_at: string;
+    karyawan?: Karyawan;
+    shift?: Shift;
+    pos_kerja?: PosKerja | null;
+    pengganti_usulan?: Karyawan | null;
+    pengganti?: Karyawan | null;
+    diproses_oleh?: Karyawan | null;
+};
+
 export type TemplateJadwalShift = {
     id: number;
     nama: string;

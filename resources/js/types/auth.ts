@@ -5,6 +5,7 @@ export type Karyawan = {
     id: number;
     nip: string;
     nama: string;
+    simbol: string | null;
     email: string;
     no_hp: string | null;
     jenis_kelamin: JenisKelamin;

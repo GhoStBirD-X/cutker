@@ -1,4 +1,5 @@
 import logoFull from '@/images/logo-kkp-full.png';
+import { formatDurasiLembur, jamKeMenit } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
 import type { Departemen, JadwalShift, PosKerja, Shift } from '@/types';
@@ -23,9 +24,10 @@ export function JadwalShiftPrintSheet({
     shifts,
     rows,
 }: Props) {
-    // Nomor urut per shift (1, 2, 3, ...) seperti kolom "No" pada daftar shift pabrik.
     const nomorPerShift = new Map<number, number>();
     const nomorJadwal = new Map<number, number>();
+    let totalPersonelLembur = 0;
+    let totalMenitLembur = 0;
 
     for (const row of rows) {
         for (const shift of shifts) {
@@ -35,6 +37,13 @@ export function JadwalShiftPrintSheet({
                 const nextNo = (nomorPerShift.get(shift.id) ?? 0) + 1;
                 nomorPerShift.set(shift.id, nextNo);
                 nomorJadwal.set(jadwal.id, nextNo);
+
+                const menit = jamKeMenit(jadwal.jam_lembur);
+
+                if (menit > 0) {
+                    totalPersonelLembur += 1;
+                    totalMenitLembur += menit;
+                }
             }
         }
     }
@@ -137,12 +146,19 @@ export function JadwalShiftPrintSheet({
                                         const jadwal = (row.byShift.get(
                                             shift.id,
                                         ) ?? [])[slotIdx];
+                                        const adaLembur =
+                                            jadwal &&
+                                            jamKeMenit(jadwal.jam_lembur) > 0;
 
                                         return (
                                             <td
                                                 key={`${row.key}-${slotIdx}-${shift.id}`}
                                                 colSpan={3}
-                                                className="border border-black p-0 align-middle"
+                                                className={cn(
+                                                    'border border-black p-0 align-middle',
+                                                    adaLembur &&
+                                                        'bg-yellow-200/80',
+                                                )}
                                             >
                                                 <div className="grid grid-cols-[24px_1fr_54px]">
                                                     <span className="border-r border-black px-1 py-0.5 text-center">
@@ -155,11 +171,21 @@ export function JadwalShiftPrintSheet({
                                                     <span className="truncate border-r border-black px-1 py-0.5">
                                                         {jadwal?.karyawan
                                                             ?.nama ?? ''}
+                                                        {jadwal?.karyawan
+                                                            ?.simbol
+                                                            ? ` ${jadwal.karyawan.simbol}`
+                                                            : ''}
+                                                        {adaLembur && (
+                                                            <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
+                                                                OT{' '}
+                                                                {formatDurasiLembur(
+                                                                    jadwal.jam_lembur,
+                                                                    true,
+                                                                )}
+                                                            </strong>
+                                                        )}
                                                         {jadwal?.cuti_pending
                                                             ? ' [Cuti?]'
-                                                            : ''}
-                                                        {jadwal?.jam_lembur
-                                                            ? ` (+${jadwal.jam_lembur}j)`
                                                             : ''}
                                                     </span>
                                                     <span className="px-1 py-0.5 text-center font-mono">
@@ -184,6 +210,45 @@ export function JadwalShiftPrintSheet({
                     })}
                 </tbody>
             </table>
+
+            <div className="mt-2 flex items-start justify-between gap-4 text-[10px]">
+                <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                        <span className="inline-block h-3 w-5 border border-black bg-yellow-200/80" />
+                        <span>
+                            <strong>Tanda Lembur (OT):</strong>{' '}
+                            {totalPersonelLembur} personel
+                            {totalMenitLembur > 0
+                                ? ` (total ${formatDurasiLembur(totalMenitLembur / 60)})`
+                                : ''}
+                        </span>
+                    </div>
+                    <div className="text-[9px] text-neutral-700">
+                        Keterangan simbol di samping nama mengikuti tanda
+                        pengenal karyawan (mis. * = Senior).
+                    </div>
+                </div>
+                <div className="grid grid-cols-3 gap-6 text-center text-[10px]">
+                    <div>
+                        <div>Dibuat</div>
+                        <div className="mt-8 border-t border-black px-4 pt-0.5">
+                            Koordinator Shift
+                        </div>
+                    </div>
+                    <div>
+                        <div>Disetujui</div>
+                        <div className="mt-8 border-t border-black px-4 pt-0.5">
+                            Section Head
+                        </div>
+                    </div>
+                    <div>
+                        <div>Mengetahui</div>
+                        <div className="mt-8 border-t border-black px-4 pt-0.5">
+                            HRD / Manager
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }

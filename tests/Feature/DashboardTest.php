@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Enums\JenisKelamin;
 use App\Enums\StatusApproval;
+use App\Enums\StatusIzinLembur;
 use App\Models\Approval;
+use App\Models\IzinLembur;
+use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\PengajuanCuti;
 use App\Models\SaldoCuti;
@@ -101,5 +104,58 @@ class DashboardTest extends TestCase
         $response->assertInertia(fn (Assert $page) => $page
             ->where('approvalPendingCount', 1)
         );
+    }
+
+    public function test_karyawan_dashboard_includes_upcoming_shifts_and_overtime(): void
+    {
+        $karyawan = $this->karyawanUser('karyawan')->karyawan;
+
+        $jadwalBiasa = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => today()->toDateString(),
+            'jam_lembur' => null,
+        ]);
+        $jadwalLembur = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => today()->addDay()->toDateString(),
+            'jam_lembur' => 1.5,
+        ]);
+
+        $this->actingAs($karyawan->user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('jadwalShiftTerdekat', 2)
+                ->where('jadwalShiftTerdekat.0.id', $jadwalBiasa->id)
+                ->has('jadwalLemburMendatang', 1)
+                ->where('jadwalLemburMendatang.0.id', $jadwalLembur->id)
+            );
+    }
+
+    public function test_koordinator_dashboard_includes_pending_izin_lembur_count(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $pengaju = $this->karyawanUser('karyawan');
+        $jadwal = JadwalShift::factory()->create([
+            'karyawan_id' => $pengaju->karyawan->id,
+            'jam_lembur' => 0.75,
+        ]);
+
+        IzinLembur::query()->create([
+            'jadwal_shift_id' => $jadwal->id,
+            'karyawan_id' => $pengaju->karyawan->id,
+            'tanggal' => $jadwal->tanggal->toDateString(),
+            'shift_id' => $jadwal->shift_id,
+            'jam_lembur' => 0.75,
+            'alasan' => 'Hajat',
+            'status' => StatusIzinLembur::Pending,
+        ]);
+
+        $this->actingAs($koordinator)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('izinLemburPendingCount', 1)
+            );
     }
 }

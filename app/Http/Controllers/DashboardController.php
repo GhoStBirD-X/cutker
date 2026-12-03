@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Enums\StatusApproval;
+use App\Enums\StatusIzinLembur;
 use App\Enums\StatusKaryawan;
 use App\Enums\StatusKompensasiCuti;
 use App\Enums\StatusKonfirmasiKontrak;
 use App\Enums\StatusPengajuan;
 use App\Models\Approval;
+use App\Models\IzinLembur;
+use App\Models\JadwalShift;
 use App\Models\Karyawan;
 use App\Models\KompensasiCuti;
 use App\Models\KonfirmasiKontrakCuti;
@@ -53,6 +56,30 @@ class DashboardController extends Controller
                 ->where('karyawan_id', $karyawan->id)
                 ->where('status', StatusKonfirmasiKontrak::Menunggu)
                 ->exists();
+
+            $data['jadwalShiftTerdekat'] = JadwalShift::query()
+                ->with(['shift', 'posKerja'])
+                ->where('karyawan_id', $karyawan->id)
+                ->whereDate('tanggal', '>=', today()->toDateString())
+                ->orderBy('tanggal')
+                ->limit(5)
+                ->get();
+
+            $data['jadwalLemburMendatang'] = JadwalShift::query()
+                ->with(['shift', 'posKerja'])
+                ->where('karyawan_id', $karyawan->id)
+                ->whereDate('tanggal', '>=', today()->toDateString())
+                ->whereNotNull('jam_lembur')
+                ->where('jam_lembur', '>', 0)
+                ->orderBy('tanggal')
+                ->limit(5)
+                ->get();
+        }
+
+        if ($user->hasAnyRole(['koordinator_shift', 'hrd', 'admin'])) {
+            $data['izinLemburPendingCount'] = IzinLembur::query()
+                ->where('status', StatusIzinLembur::Pending)
+                ->count();
         }
 
         if ($user->hasAnyRole(['kepala_bagian', 'hrd', 'manager'])) {

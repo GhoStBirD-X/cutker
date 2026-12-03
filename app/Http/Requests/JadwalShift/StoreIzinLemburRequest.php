@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Http\Requests\JadwalShift;
+
+use App\Enums\StatusIzinLembur;
+use App\Models\IzinLembur;
+use App\Models\JadwalShift;
+use Closure;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreIzinLemburRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return $this->user()?->karyawan !== null;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string|Closure>
+     */
+    public function rules(): array
+    {
+        $karyawanId = $this->user()->karyawan->id;
+
+        return [
+            'jadwal_shift_id' => [
+                'required',
+                'integer',
+                'exists:jadwal_shifts,id',
+                function (string $attribute, mixed $value, Closure $fail) use ($karyawanId): void {
+                    $jadwal = JadwalShift::query()->find($value);
+
+                    if (! $jadwal || $jadwal->karyawan_id !== $karyawanId) {
+                        $fail('Jadwal shift yang dipilih bukan milik Anda.');
+
+                        return;
+                    }
+
+                    if ($jadwal->jam_lembur === null || (float) $jadwal->jam_lembur <= 0) {
+                        $fail('Jadwal shift ini tidak memiliki perintah lembur.');
+
+                        return;
+                    }
+
+                    $sudahAda = IzinLembur::query()
+                        ->where('jadwal_shift_id', $jadwal->id)
+                        ->whereIn('status', [StatusIzinLembur::Pending, StatusIzinLembur::Disetujui])
+                        ->exists();
+
+                    if ($sudahAda) {
+                        $fail('Izin tidak masuk lembur untuk jadwal ini sudah pernah diajukan.');
+                    }
+                },
+            ],
+            'alasan' => ['required', 'string', 'max:500'],
+            'pengganti_usulan_id' => [
+                'nullable',
+                'integer',
+                'exists:karyawans,id',
+                function (string $attribute, mixed $value, Closure $fail) use ($karyawanId): void {
+                    if ($value !== null && (int) $value === $karyawanId) {
+                        $fail('Pengganti tidak boleh diri Anda sendiri.');
+                    }
+                },
+            ],
+        ];
+    }
+}

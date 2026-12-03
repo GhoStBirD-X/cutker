@@ -187,7 +187,7 @@ class JadwalShiftManagementTest extends TestCase
         $jadwal = JadwalShift::factory()->create(['karyawan_id' => $karyawan->karyawan->id]);
 
         $response = $this->actingAs($hrd)->patch(route('jadwal-shift.update-lembur', $jadwal), [
-            'jam_lembur' => 2.5,
+            'jam_lembur' => 2.25,
             'catatan_lembur' => 'Lembur tutup buku bulanan',
         ]);
 
@@ -195,7 +195,7 @@ class JadwalShiftManagementTest extends TestCase
         $response->assertSessionDoesntHaveErrors();
         $this->assertDatabaseHas('jadwal_shifts', [
             'id' => $jadwal->id,
-            'jam_lembur' => 2.5,
+            'jam_lembur' => 2.25,
             'catatan_lembur' => 'Lembur tutup buku bulanan',
         ]);
     }
@@ -511,8 +511,9 @@ class JadwalShiftManagementTest extends TestCase
             ->patch(route('jadwal-shift.update', $jadwal), [
                 'shift_id' => $shiftSiang->id,
                 'pos_kerja_id' => $posBaru->id,
-                'jam_lembur' => 2.5,
+                'jam_lembur' => 0.75,
                 'catatan_lembur' => 'Kejar target produksi',
+                'simbol' => '*',
             ])
             ->assertRedirect()
             ->assertSessionDoesntHaveErrors();
@@ -521,9 +522,44 @@ class JadwalShiftManagementTest extends TestCase
             'id' => $jadwal->id,
             'shift_id' => $shiftSiang->id,
             'pos_kerja_id' => $posBaru->id,
-            'jam_lembur' => 2.5,
+            'jam_lembur' => 0.75,
             'catatan_lembur' => 'Kejar target produksi',
         ]);
+        $this->assertDatabaseHas('karyawans', [
+            'id' => $karyawan->karyawan->id,
+            'simbol' => '*',
+        ]);
+    }
+
+    public function test_jam_lembur_not_multiple_of_45_minutes_is_rejected(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $jadwal = JadwalShift::factory()->create(['karyawan_id' => $karyawan->karyawan->id]);
+
+        // 1 jam (60 menit) dan 0.5 jam (30 menit) bukan kelipatan 45 menit
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 1])
+            ->assertSessionHasErrors('jam_lembur');
+
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 0.5])
+            ->assertSessionHasErrors('jam_lembur');
+
+        // 45 menit (0.75 jam) dan 1 jam 30 menit (1.5 jam) diterima
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 0.75])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 0.75]);
+
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 1.5])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 1.5]);
     }
 
     public function test_index_orders_pos_kerjas_by_urutan_and_shifts_by_jam_mulai(): void
