@@ -1848,8 +1848,7 @@ export default function JadwalShiftCalendar() {
                                                                     className="text-xs"
                                                                 >
                                                                     Durasi Lembur
-                                                                    (kelipatan 45
-                                                                    menit)
+                                                                    (jam)
                                                                 </Label>
                                                                 <LemburStepper
                                                                     id={`jam-lembur-${jadwal.id}`}

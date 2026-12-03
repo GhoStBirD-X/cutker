@@ -532,35 +532,26 @@ class JadwalShiftManagementTest extends TestCase
         ]);
     }
 
-    public function test_jam_lembur_not_multiple_of_45_minutes_is_rejected(): void
+    public function test_jam_lembur_menerima_durasi_jam_bebas_termasuk_pecahan_desimal(): void
     {
         $koordinator = $this->karyawanUser('koordinator_shift');
         $karyawan = $this->karyawanUser('karyawan');
         $jadwal = JadwalShift::factory()->create(['karyawan_id' => $karyawan->karyawan->id]);
 
-        // 1 jam (60 menit) dan 0.5 jam (30 menit) bukan kelipatan 45 menit
+        // Durasi bebas dalam satuan jam (tidak dibatasi kelipatan 45 menit maupun 0,5 jam)
+        foreach ([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2.5, 4] as $jam) {
+            $this->actingAs($koordinator)
+                ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => $jam])
+                ->assertRedirect()
+                ->assertSessionDoesntHaveErrors();
+
+            $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => $jam]);
+        }
+
+        // Nilai negatif ditolak
         $this->actingAs($koordinator)
-            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 1])
+            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => -0.5])
             ->assertSessionHasErrors('jam_lembur');
-
-        $this->actingAs($koordinator)
-            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 0.5])
-            ->assertSessionHasErrors('jam_lembur');
-
-        // 45 menit (0.75 jam) dan 1 jam 30 menit (1.5 jam) diterima
-        $this->actingAs($koordinator)
-            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 0.75])
-            ->assertRedirect()
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 0.75]);
-
-        $this->actingAs($koordinator)
-            ->patch(route('jadwal-shift.update-lembur', $jadwal), ['jam_lembur' => 1.5])
-            ->assertRedirect()
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 1.5]);
     }
 
     public function test_index_orders_pos_kerjas_by_urutan_and_shifts_by_jam_mulai(): void

@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\JadwalShift;
 
-use App\Rules\Kelipatan45Menit;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -19,7 +18,7 @@ class UpdateLemburRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'jam_lembur' => ['nullable', 'numeric', 'min:0', 'max:12', new Kelipatan45Menit],
+            'jam_lembur' => ['nullable', 'numeric', 'min:0', 'max:12'],
             'catatan_lembur' => ['nullable', 'string', 'max:255'],
         ];
     }

@@ -19,6 +19,15 @@ class LemburServiceTest extends TestCase
 
     public function test_hitung_tul_hari_kerja_sesuai_pp_35_2021_pasal_31_ayat_1(): void
     {
+        // 0.5 jam: 0.5 x 1.5 = 0.75
+        $this->assertSame(0.75, $this->service->hitungTul(0.5, false)['poin_tul']);
+
+        // 1 jam: 1 x 1.5 = 1.5
+        $this->assertSame(1.5, $this->service->hitungTul(1.0, false)['poin_tul']);
+
+        // 1.25 jam (pecahan bukan kelipatan 0.5): 1 x 1.5 + 0.25 x 2 = 2.0
+        $this->assertSame(2.0, $this->service->hitungTul(1.25, false)['poin_tul']);
+
         // 45 menit (0.75 jam): 0.75 x 1.5 = 1.125
         $hasil45 = $this->service->hitungTul(0.75, false);
         $this->assertSame('hari_kerja', $hasil45['jenis_hari']);

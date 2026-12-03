@@ -227,7 +227,7 @@ export function JadwalShiftEditDialog({
 
                     <div className="grid gap-2">
                         <Label htmlFor="edit_jam_lembur">
-                            Durasi Lembur (kelipatan 45 menit)
+                            Durasi Lembur (jam)
                         </Label>
                         <LemburStepper
                             id="edit_jam_lembur"

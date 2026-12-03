@@ -1,11 +1,13 @@
 import type { Shift } from '@/types';
 
-export const LEMBUR_STEP_MENIT = 45;
-export const LEMBUR_MAX_MENIT = 12 * 60; // 720 menit = 12 jam (16 x 45 menit)
+export const LEMBUR_STEP_JAM = 0.5;
+export const LEMBUR_MAX_JAM = 12;
 
 export const BATAS_LEMBUR_HARIAN_HARI_KERJA = 4; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_LEMBUR_MINGGUAN_HARI_KERJA = 18; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_HAK_MAKAN_LEMBUR = 4; // PP 35/2021 Ps. 29 ayat (1) huruf c
+
+export const PRESET_JAM_LEMBUR = [0.5, 1, 1.5, 2, 3, 4, 8] as const;
 
 export type RincianTul = {
     tahap: string;
@@ -30,47 +32,38 @@ export type RentangLembur = {
     pakaiJamJumat: boolean;
 };
 
-/**
- * Daftar seluruh opsi durasi lembur kelipatan 45 menit dari 45 menit s/d 12 jam.
- */
-export const OPSI_LEMBUR_45_MENIT: {
-    menit: number;
-    jamValue: string;
-    label: string;
-    shortLabel: string;
-}[] = Array.from({ length: LEMBUR_MAX_MENIT / LEMBUR_STEP_MENIT }, (_, idx) => {
-    const menit = (idx + 1) * LEMBUR_STEP_MENIT;
-    const jam = menit / 60;
-    const jamValue = Number(jam.toFixed(2)).toString();
-
-    return {
-        menit,
-        jamValue,
-        label: formatMenitPanjang(menit),
-        shortLabel: formatMenitRingkas(menit),
-    };
-});
-
-export function jamKeMenit(jam: string | number | null | undefined): number {
+export function parseJamLembur(jam: string | number | null | undefined): number {
     if (jam === null || jam === undefined || jam === '') {
         return 0;
     }
 
-    const num = Number(jam);
+    const normalized =
+        typeof jam === 'string' ? jam.trim().replace(',', '.') : jam;
+    const num = Number(normalized);
 
     if (Number.isNaN(num) || num <= 0) {
         return 0;
     }
 
-    return Math.round(num * 60);
+    return Math.round(num * 100) / 100;
 }
 
-export function menitKeJamValue(menit: number): string {
-    if (menit <= 0) {
+export function jamKeMenit(jam: string | number | null | undefined): number {
+    const jamVal = parseJamLembur(jam);
+
+    if (jamVal <= 0) {
+        return 0;
+    }
+
+    return Math.round(jamVal * 60);
+}
+
+export function formatJamValue(jam: number): string {
+    if (jam <= 0) {
         return '';
     }
 
-    return Number((menit / 60).toFixed(2)).toString();
+    return Number(jam.toFixed(2)).toString();
 }
 
 export function formatMenitPanjang(menit: number): string {
@@ -271,8 +264,7 @@ export function hitungTul(
     tanggal: string,
     hariLiburDates?: ReadonlySet<string> | readonly string[],
 ): HasilHitungTul {
-    const menit = jamKeMenit(jamLembur);
-    const jam = roundDecimal(menit / 60, 2);
+    const jam = parseJamLembur(jamLembur);
     const libur = isHariLibur(tanggal, hariLiburDates);
     const rincian: RincianTul[] = [];
     let totalPoin = 0;
