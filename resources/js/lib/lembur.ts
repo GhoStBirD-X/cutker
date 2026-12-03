@@ -7,6 +7,7 @@ export const BATAS_LEMBUR_HARIAN_HARI_KERJA = 4; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_LEMBUR_MINGGUAN_HARI_KERJA = 18; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_HAK_MAKAN_LEMBUR = 4; // PP 35/2021 Ps. 29 ayat (1) huruf c
 export const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
+export const JAM_SHIFT_HARI_LIBUR = 8; // 1 shift penuh di Sabtu/Minggu/Tanggal Merah = 8 jam = 17 TUL
 
 export const PRESET_JAM_LEMBUR = [0.5, 1, 1.5, 2, 3, 4, 8] as const;
 
@@ -267,9 +268,15 @@ function roundDecimal(val: number, digits = 4): number {
     return Math.round(val * factor) / factor;
 }
 
+export type HasilHitungTulJadwal = HasilHitungTul & {
+    jamTambahan: number;
+    otomatisShiftLibur: boolean;
+};
+
 /**
- * Hitung poin TUL (Tarif Upah Lembur) sesuai PP No. 35 Tahun 2021 Pasal 31
- * untuk pola 5 hari kerja / 40 jam seminggu.
+ * Hitung poin TUL (Tarif Upah Lembur):
+ * - Hari kerja biasa: Jam ke-1 = 1,5x, Jam ke-2 dst. = 2x
+ * - Sabtu/Minggu/Tanggal Merah: Jam ke-1 s/d ke-7 = 2x, Jam ke-8 = 3x (8 jam = 17 TUL), Jam ke-9 dst. = 4x
  */
 export function hitungTul(
     jamLembur: string | number | null | undefined,
@@ -283,39 +290,39 @@ export function hitungTul(
 
     if (jam > 0) {
         if (libur) {
-            const jam1sd8 = Math.min(jam, 8);
+            const jam1sd7 = Math.min(jam, 7);
 
-            if (jam1sd8 > 0) {
-                const poin = roundDecimal(jam1sd8 * 2);
+            if (jam1sd7 > 0) {
+                const poin = roundDecimal(jam1sd7 * 2);
                 rincian.push({
-                    tahap: 'Jam ke-1 s/d ke-8',
-                    jam: roundDecimal(jam1sd8, 2),
+                    tahap: 'Jam ke-1 s/d ke-7',
+                    jam: roundDecimal(jam1sd7, 2),
                     pengali: 2,
                     poin,
                 });
                 totalPoin += poin;
             }
 
-            const jam9 = Math.max(0, Math.min(jam - 8, 1));
+            const jam8 = Math.max(0, Math.min(jam - 7, 1));
 
-            if (jam9 > 0) {
-                const poin = roundDecimal(jam9 * 3);
+            if (jam8 > 0) {
+                const poin = roundDecimal(jam8 * 3);
                 rincian.push({
-                    tahap: 'Jam ke-9',
-                    jam: roundDecimal(jam9, 2),
+                    tahap: 'Jam ke-8',
+                    jam: roundDecimal(jam8, 2),
                     pengali: 3,
                     poin,
                 });
                 totalPoin += poin;
             }
 
-            const jam10Plus = Math.max(0, jam - 9);
+            const jam9Plus = Math.max(0, jam - 8);
 
-            if (jam10Plus > 0) {
-                const poin = roundDecimal(jam10Plus * 4);
+            if (jam9Plus > 0) {
+                const poin = roundDecimal(jam9Plus * 4);
                 rincian.push({
-                    tahap: 'Jam ke-10 s/d ke-12',
-                    jam: roundDecimal(jam10Plus, 2),
+                    tahap: 'Jam ke-9 dst.',
+                    jam: roundDecimal(jam9Plus, 2),
                     pengali: 4,
                     poin,
                 });
@@ -358,6 +365,40 @@ export function hitungTul(
         melebihiBatasHarian: !libur && jam > BATAS_LEMBUR_HARIAN_HARI_KERJA,
         berhakMakan: jam >= BATAS_HAK_MAKAN_LEMBUR,
     };
+}
+
+/**
+ * Hitung poin TUL untuk sebuah jadwal shift:
+ * Pada Sabtu, Minggu, atau Tanggal Merah, jadwal shift otomatis dihitung
+ * 1 shift penuh (8 jam = 17 TUL), ditambah kolom jam_lembur jika diisi.
+ */
+export function hitungTulJadwal(
+    jamLemburTambahan: string | number | null | undefined,
+    tanggal: string,
+    hariLiburDates?: ReadonlySet<string> | readonly string[],
+): HasilHitungTulJadwal {
+    const libur = isHariLibur(tanggal, hariLiburDates);
+    const tambahan = parseJamLembur(jamLemburTambahan);
+    const jamEfektif = libur
+        ? roundDecimal(JAM_SHIFT_HARI_LIBUR + tambahan, 2)
+        : tambahan;
+
+    return {
+        ...hitungTul(jamEfektif, tanggal, hariLiburDates),
+        jamTambahan: tambahan,
+        otomatisShiftLibur: libur,
+    };
+}
+
+export function adaLemburJadwal(
+    jamLemburTambahan: string | number | null | undefined,
+    tanggal: string,
+    hariLiburDates?: ReadonlySet<string> | readonly string[],
+): boolean {
+    return (
+        isHariLibur(tanggal, hariLiburDates) ||
+        parseJamLembur(jamLemburTambahan) > 0
+    );
 }
 
 export function formatAngkaId(nilai: number, maxFractionDigits = 3): string {

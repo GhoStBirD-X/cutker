@@ -31,12 +31,14 @@ class LaporanCutiTest extends TestCase
         $karyawan = $this->karyawanUser('karyawan');
         $shift = Shift::factory()->create();
 
+        // 2030-01-05 = Sabtu (cukup dijadwalkan shift tanpa isi jam_lembur -> otomatis 8 jam = 17 TUL)
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
             'tanggal' => '2030-01-05',
-            'jam_lembur' => 2,
+            'jam_lembur' => null,
         ]);
+        // 2030-01-10 = Kamis (hari kerja: 1 x 1.5 + 0.5 x 2 = 2.5 TUL)
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
@@ -50,7 +52,7 @@ class LaporanCutiTest extends TestCase
             'tanggal' => '2030-02-01',
             'jam_lembur' => 5,
         ]);
-        // Tidak lembur, tidak boleh muncul di ringkasan.
+        // Hari kerja tanpa lembur (2030-01-15 = Selasa), tidak boleh terhitung lembur.
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
@@ -63,17 +65,15 @@ class LaporanCutiTest extends TestCase
             'sampai' => '2030-01-31',
         ]));
 
-        // 2030-01-05 = Sabtu (hari libur: 2 jam x 2 = 4.0 TUL)
-        // 2030-01-10 = Kamis (hari kerja: 1 x 1.5 + 0.5 x 2 = 2.5 TUL)
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
             ->where('lemburSummary.0.karyawan_id', $karyawan->karyawan->id)
-            ->where('lemburSummary.0.total_jam_lembur', 3.5)
-            ->where('lemburSummary.0.total_poin_tul', 6.5)
+            ->where('lemburSummary.0.total_jam_lembur', 9.5)
+            ->where('lemburSummary.0.total_poin_tul', 19.5)
             ->where('lemburSummary.0.jam_hari_kerja', 1.5)
             ->where('lemburSummary.0.poin_tul_hari_kerja', 2.5)
-            ->where('lemburSummary.0.jam_hari_libur', 2)
-            ->where('lemburSummary.0.poin_tul_hari_libur', 4)
+            ->where('lemburSummary.0.jam_hari_libur', 8)
+            ->where('lemburSummary.0.poin_tul_hari_libur', 17)
             ->where('lemburSummary.0.jumlah_hari_lembur', 2)
             ->has('lemburSummary', 1)
         );
@@ -85,18 +85,25 @@ class LaporanCutiTest extends TestCase
         $karyawan = $this->karyawanUser('karyawan');
         $shift = Shift::factory()->create();
 
-        // 2030-01-01 = Selasa, tapi didaftarkan sebagai hari libur nasional
+        // 2030-01-01 = Selasa, tapi didaftarkan sebagai tanggal merah (otomatis 8 jam = 17 TUL)
         HariLibur::factory()->create([
             'tanggal' => '2030-01-01',
             'keterangan' => 'Tahun Baru',
         ]);
 
-        // Hari libur 9 jam: 8x2 + 1x3 = 19 TUL (berhak makan, tidak melanggar batas hari kerja)
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
             'tanggal' => '2030-01-01',
-            'jam_lembur' => 9,
+            'jam_lembur' => null,
+        ]);
+
+        // 2030-01-06 = Minggu dengan tambahan lembur 2 jam -> total 10 jam = 7x2 + 1x3 + 2x4 = 25 TUL
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-06',
+            'jam_lembur' => 2,
         ]);
 
         // Minggu kedua (Senin 2030-01-07 s/d Kamis 2030-01-10): 4 x 5.25 jam = 21 jam (> 4j/hari & > 18j/minggu)
@@ -117,13 +124,13 @@ class LaporanCutiTest extends TestCase
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
-            ->where('lemburSummary.0.total_jam_lembur', 30)
-            ->where('lemburSummary.0.total_poin_tul', 59)
-            ->where('lemburSummary.0.jam_hari_libur', 9)
-            ->where('lemburSummary.0.poin_tul_hari_libur', 19)
+            ->where('lemburSummary.0.total_jam_lembur', 39)
+            ->where('lemburSummary.0.total_poin_tul', 82)
+            ->where('lemburSummary.0.jam_hari_libur', 18)
+            ->where('lemburSummary.0.poin_tul_hari_libur', 42)
             ->where('lemburSummary.0.jam_hari_kerja', 21)
             ->where('lemburSummary.0.poin_tul_hari_kerja', 40)
-            ->where('lemburSummary.0.jumlah_berhak_makan', 5)
+            ->where('lemburSummary.0.jumlah_berhak_makan', 6)
             ->where('lemburSummary.0.melebihi_batas_harian', true)
             ->where('lemburSummary.0.melebihi_batas_mingguan', true)
         );

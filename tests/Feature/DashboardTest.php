@@ -132,6 +132,26 @@ class DashboardTest extends TestCase
             );
     }
 
+    public function test_karyawan_dashboard_treats_weekend_shift_as_upcoming_overtime_automatically(): void
+    {
+        $karyawan = $this->karyawanUser('karyawan')->karyawan;
+        $sabtuDepan = today()->next('Saturday')->toDateString();
+
+        $jadwalSabtu = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => $sabtuDepan,
+            'jam_lembur' => null,
+        ]);
+
+        $this->actingAs($karyawan->user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('jadwalLemburMendatang', 1)
+                ->where('jadwalLemburMendatang.0.id', $jadwalSabtu->id)
+            );
+    }
+
     public function test_koordinator_dashboard_includes_pending_izin_lembur_count(): void
     {
         $koordinator = $this->karyawanUser('koordinator_shift');

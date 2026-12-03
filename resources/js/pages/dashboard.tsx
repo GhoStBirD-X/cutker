@@ -24,7 +24,7 @@ import {
     formatJamShift,
     formatPoinTul,
     hitungRentangLembur,
-    hitungTul,
+    hitungTulJadwal,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -203,17 +203,17 @@ export default function Dashboard() {
                                             </Badge>
                                         )}
                                         {(() => {
-                                            const tul = hitungTul(
+                                            const tul = hitungTulJadwal(
                                                 jadwal.jam_lembur,
                                                 jadwal.tanggal,
                                                 hariLiburDates,
                                             );
                                             const rentang =
-                                                tul.jenisHari === 'hari_kerja'
+                                                tul.jamTambahan > 0
                                                     ? hitungRentangLembur(
                                                           jadwal.shift,
                                                           jadwal.tanggal,
-                                                          jadwal.jam_lembur,
+                                                          tul.jamTambahan,
                                                       )
                                                     : null;
 
@@ -224,7 +224,7 @@ export default function Dashboard() {
                                                 >
                                                     Lembur{' '}
                                                     {formatDurasiLembur(
-                                                        jadwal.jam_lembur,
+                                                        tul.jamLembur,
                                                     )}{' '}
                                                     &middot;{' '}
                                                     {formatPoinTul(tul.poinTul)}
@@ -309,27 +309,32 @@ export default function Dashboard() {
                                                 </Badge>
                                             )}
                                         </div>
-                                        {jadwal.jam_lembur &&
-                                            Number(jadwal.jam_lembur) > 0 && (
+                                        {(() => {
+                                            const tul = hitungTulJadwal(
+                                                jadwal.jam_lembur,
+                                                jadwal.tanggal,
+                                                hariLiburDates,
+                                            );
+
+                                            if (tul.jamLembur <= 0) {
+                                                return null;
+                                            }
+
+                                            return (
                                                 <Badge
                                                     variant="outline"
                                                     className="border-orange-200 bg-orange-100 text-xs text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                 >
                                                     OT{' '}
                                                     {formatDurasiLembur(
-                                                        jadwal.jam_lembur,
+                                                        tul.jamLembur,
                                                         true,
                                                     )}{' '}
                                                     &middot;{' '}
-                                                    {formatPoinTul(
-                                                        hitungTul(
-                                                            jadwal.jam_lembur,
-                                                            jadwal.tanggal,
-                                                            hariLiburDates,
-                                                        ).poinTul,
-                                                    )}
+                                                    {formatPoinTul(tul.poinTul)}
                                                 </Badge>
-                                            )}
+                                            );
+                                        })()}
                                     </div>
                                 ))}
                             </CardContent>

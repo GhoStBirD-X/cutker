@@ -15,6 +15,7 @@ import {
     formatJamShift,
     formatPoinTul,
     hitungTul,
+    hitungTulJadwal,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -476,29 +477,38 @@ export default function IzinLemburPage() {
                                             <option value="">
                                                 Pilih tanggal lembur...
                                             </option>
-                                            {jadwalLemburSaya.map((j) => (
-                                                <option key={j.id} value={j.id}>
-                                                    {formatTanggal(j.tanggal)}{' '}
-                                                    &middot;{' '}
-                                                    {j.shift?.nama_shift}
-                                                    {j.pos_kerja
-                                                        ? ` · ${j.pos_kerja.nama_pos}`
-                                                        : ''}{' '}
-                                                    &middot; Lembur{' '}
-                                                    {formatDurasiLembur(
-                                                        j.jam_lembur,
-                                                    )}{' '}
-                                                    (
-                                                    {formatPoinTul(
-                                                        hitungTul(
-                                                            j.jam_lembur,
+                                            {jadwalLemburSaya.map((j) => {
+                                                const tul = hitungTulJadwal(
+                                                    j.jam_lembur,
+                                                    j.tanggal,
+                                                    hariLiburDates,
+                                                );
+
+                                                return (
+                                                    <option
+                                                        key={j.id}
+                                                        value={j.id}
+                                                    >
+                                                        {formatTanggal(
                                                             j.tanggal,
-                                                            hariLiburDates,
-                                                        ).poinTul,
-                                                    )}
-                                                    )
-                                                </option>
-                                            ))}
+                                                        )}{' '}
+                                                        &middot;{' '}
+                                                        {j.shift?.nama_shift}
+                                                        {j.pos_kerja
+                                                            ? ` · ${j.pos_kerja.nama_pos}`
+                                                            : ''}{' '}
+                                                        &middot; Lembur{' '}
+                                                        {formatDurasiLembur(
+                                                            tul.jamLembur,
+                                                        )}{' '}
+                                                        (
+                                                        {formatPoinTul(
+                                                            tul.poinTul,
+                                                        )}
+                                                        )
+                                                    </option>
+                                                );
+                                            })}
                                         </NativeSelect>
                                         <InputError
                                             message={errors.jadwal_shift_id}

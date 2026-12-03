@@ -5,14 +5,18 @@ import {
     formatAngkaId,
     formatPoinTul,
     hitungRentangLembur,
-    hitungTul,
+    hitungTulJadwal,
+    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import type { Shift } from '@/types';
 
 type Props = {
     jamLembur: string;
     tanggal: string;
-    shift?: Pick<Shift, 'nama_shift' | 'jam_mulai' | 'jam_selesai' | 'jam_selesai_jumat'> | null;
+    shift?: Pick<
+        Shift,
+        'nama_shift' | 'jam_mulai' | 'jam_selesai' | 'jam_selesai_jumat'
+    > | null;
     hariLiburDates?: ReadonlySet<string> | readonly string[];
     jamKerjaMingguLain?: number;
 };
@@ -24,13 +28,16 @@ export function LemburTulPreview({
     hariLiburDates,
     jamKerjaMingguLain = 0,
 }: Props) {
-    const hasil = hitungTul(jamLembur, tanggal, hariLiburDates);
+    const hasil = hitungTulJadwal(jamLembur, tanggal, hariLiburDates);
 
     if (hasil.jamLembur <= 0) {
         return null;
     }
 
-    const rentang = hitungRentangLembur(shift, tanggal, jamLembur);
+    const rentang =
+        hasil.jamTambahan > 0
+            ? hitungRentangLembur(shift, tanggal, hasil.jamTambahan)
+            : null;
     const totalMingguIni =
         hasil.jenisHari === 'hari_kerja'
             ? Math.round((jamKerjaMingguLain + hasil.jamLembur) * 100) / 100
@@ -53,8 +60,10 @@ export function LemburTulPreview({
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                 <span className="font-medium text-foreground">
-                    {hasil.jenisHari === 'libur'
-                        ? 'Hari Libur / Istirahat Mingguan (5 HK)'
+                    {hasil.otomatisShiftLibur
+                        ? hasil.jamTambahan > 0
+                            ? `Hari Libur / Akhir Pekan (${JAM_SHIFT_HARI_LIBUR}j shift + ${formatAngkaId(hasil.jamTambahan, 2)}j tambahan = ${formatAngkaId(hasil.jamLembur, 2)} jam)`
+                            : `Hari Libur / Akhir Pekan (otomatis 1 shift = ${JAM_SHIFT_HARI_LIBUR} jam)`
                         : 'Hari Kerja Biasa'}
                 </span>
                 <span>&middot;</span>
@@ -69,14 +78,16 @@ export function LemburTulPreview({
                 </span>
             </div>
 
-            {rentang && hasil.jenisHari === 'hari_kerja' && (
+            {rentang && (
                 <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                     <Clock className="size-3 shrink-0" />
                     <span>
                         Istirahat {rentang.istirahatMenit} mnt (
                         {rentang.istirahatMulai}–{rentang.istirahatSelesai}
-                        {rentang.pakaiJamJumat ? ", Jum'atan" : ''}) &rarr;
-                        Lembur:{' '}
+                        {rentang.pakaiJamJumat ? ", Jum'atan" : ''}) &rarr;{' '}
+                        {hasil.otomatisShiftLibur
+                            ? 'Lembur tambahan:'
+                            : 'Lembur:'}{' '}
                         <strong className="text-foreground">
                             {rentang.mulai} – {rentang.selesai}
                             {rentang.lewatHari ? ' (+1 hari)' : ''}

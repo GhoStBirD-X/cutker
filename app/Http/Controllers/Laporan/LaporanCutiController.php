@@ -102,8 +102,6 @@ class LaporanCutiController extends Controller
 
         $jadwals = JadwalShift::query()
             ->with('karyawan.departemen')
-            ->whereNotNull('jam_lembur')
-            ->where('jam_lembur', '>', 0)
             ->when($filters['departemen_id'], fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $filters['departemen_id'])))
             ->when($filters['karyawan_id'], fn ($query) => $query->where('karyawan_id', $filters['karyawan_id']))
             ->when($filters['dari'], fn ($query) => $query->whereDate('tanggal', '>=', $filters['dari']))
@@ -119,7 +117,17 @@ class LaporanCutiController extends Controller
             $jadwals->max('tanggal'),
         );
 
-        return $jadwals
+        $jadwalLembur = $jadwals->filter(function (JadwalShift $jadwal) use ($tanggalLibur): bool {
+            $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal, $tanggalLibur);
+
+            return $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur) > 0.0;
+        });
+
+        if ($jadwalLembur->isEmpty()) {
+            return collect();
+        }
+
+        return $jadwalLembur
             ->groupBy('karyawan_id')
             ->map(fn (Collection $items): array => $this->lemburService->ringkasUntukKaryawan($items, $tanggalLibur))
             ->sortBy('nama')

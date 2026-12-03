@@ -55,34 +55,43 @@ class LemburServiceTest extends TestCase
         $this->assertTrue($hasil270['berhak_makan']);
     }
 
-    public function test_hitung_tul_hari_libur_lima_hari_kerja_sesuai_pp_35_2021_pasal_31_ayat_3(): void
+    public function test_hitung_tul_hari_libur_sabtu_minggu_tanggal_merah_17_tul_untuk_8_jam(): void
     {
-        // 3 jam: 3 x 2 = 6.0
-        $hasil3 = $this->service->hitungTul(3.0, true);
-        $this->assertSame('libur', $hasil3['jenis_hari']);
-        $this->assertSame(6.0, $hasil3['poin_tul']);
-        $this->assertFalse($hasil3['melebihi_batas_harian']);
-        $this->assertFalse($hasil3['berhak_makan']);
+        // 4 jam: 4 x 2 = 8.0
+        $hasil4 = $this->service->hitungTul(4.0, true);
+        $this->assertSame('libur', $hasil4['jenis_hari']);
+        $this->assertSame(8.0, $hasil4['poin_tul']);
+        $this->assertFalse($hasil4['melebihi_batas_harian']);
+        $this->assertTrue($hasil4['berhak_makan']);
 
-        // 8.25 jam: 8 x 2 + 0.25 x 3 = 16.75
-        $hasil825 = $this->service->hitungTul(8.25, true);
-        $this->assertSame(16.75, $hasil825['poin_tul']);
-        $this->assertFalse($hasil825['melebihi_batas_harian']);
-        $this->assertTrue($hasil825['berhak_makan']);
+        // 7 jam: 7 x 2 = 14.0
+        $this->assertSame(14.0, $this->service->hitungTul(7.0, true)['poin_tul']);
 
-        // 9 jam: 8 x 2 + 1 x 3 = 19.0
-        $hasil9 = $this->service->hitungTul(9.0, true);
-        $this->assertSame(19.0, $hasil9['poin_tul']);
+        // 8 jam (1 shift penuh Sabtu/Minggu/Tanggal Merah): 7 x 2 + 1 x 3 = 17.0 TUL
+        $hasil8 = $this->service->hitungTul(8.0, true);
+        $this->assertSame(17.0, $hasil8['poin_tul']);
+        $this->assertFalse($hasil8['melebihi_batas_harian']);
+        $this->assertTrue($hasil8['berhak_makan']);
 
-        // 9.75 jam: 8 x 2 + 1 x 3 + 0.75 x 4 = 22.0
-        $hasil975 = $this->service->hitungTul(9.75, true);
-        $this->assertSame(22.0, $hasil975['poin_tul']);
+        // 9 jam (8 jam shift + 1 jam tambahan): 7 x 2 + 1 x 3 + 1 x 4 = 21.0 TUL
+        $this->assertSame(21.0, $this->service->hitungTul(9.0, true)['poin_tul']);
 
-        // 12 jam: 8 x 2 + 1 x 3 + 3 x 4 = 31.0
+        // 10 jam (8 jam shift + 2 jam tambahan): 7 x 2 + 1 x 3 + 2 x 4 = 25.0 TUL
+        $this->assertSame(25.0, $this->service->hitungTul(10.0, true)['poin_tul']);
+
+        // 12 jam (8 jam shift + 4 jam tambahan): 7 x 2 + 1 x 3 + 4 x 4 = 33.0 TUL
         $hasil12 = $this->service->hitungTul(12.0, true);
-        $this->assertSame(31.0, $hasil12['poin_tul']);
+        $this->assertSame(33.0, $hasil12['poin_tul']);
         $this->assertFalse($hasil12['melebihi_batas_harian']);
         $this->assertTrue($hasil12['berhak_makan']);
+    }
+
+    public function test_jam_lembur_efektif_otomatis_8_jam_pada_hari_libur_sabtu_minggu_tanggal_merah(): void
+    {
+        $this->assertSame(8.0, $this->service->jamLemburEfektif(0.0, true));
+        $this->assertSame(10.0, $this->service->jamLemburEfektif(2.0, true));
+        $this->assertSame(0.0, $this->service->jamLemburEfektif(0.0, false));
+        $this->assertSame(1.5, $this->service->jamLemburEfektif(1.5, false));
     }
 
     public function test_rentang_lembur_memberi_jeda_istirahat_15_menit_setelah_selesai_shift_dan_16_30_hari_jumat(): void

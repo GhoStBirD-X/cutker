@@ -10,16 +10,16 @@ use Illuminate\Support\Collection;
 
 /**
  * Perhitungan Tarif Upah Lembur (TUL) berdasarkan PP Nomor 35 Tahun 2021
- * (peraturan pelaksana UU Cipta Kerja) untuk sistem waktu kerja 5 hari kerja
- * dan 40 jam seminggu:
+ * (peraturan pelaksana UU Cipta Kerja) dan ketentuan pabrik:
  *
  * - Hari kerja biasa (Pasal 31 ayat 1):
  *   - Jam ke-1: 1,5x TUL
  *   - Jam ke-2 dst.: 2x TUL
- * - Hari istirahat mingguan (Sabtu/Minggu) atau hari libur resmi (Pasal 31 ayat 3):
- *   - Jam ke-1 s/d ke-8: 2x TUL
- *   - Jam ke-9: 3x TUL
- *   - Jam ke-10 s/d ke-12: 4x TUL
+ * - Hari istirahat mingguan (Sabtu/Minggu) atau hari libur resmi / tanggal merah:
+ *   - Cukup dijadwalkan masuk shift otomatis terhitung 1 shift penuh = 8 jam = 17 TUL
+ *   - Jam ke-1 s/d ke-7: 2x TUL (7 x 2 = 14)
+ *   - Jam ke-8: 3x TUL (1 x 3 = 3 -> total 8 jam = 17 TUL)
+ *   - Jam ke-9 dst.: 4x TUL (jika ada tambahan lembur di atas 8 jam)
  * - Batas waktu lembur hari kerja (Pasal 26 ayat 1): maks. 4 jam/hari dan 18 jam/minggu.
  * - Hak makan & minuman >= 1.400 kkal (Pasal 29 ayat 1 huruf c): lembur >= 4 jam.
  */
@@ -32,6 +32,8 @@ class LemburService
     public const BATAS_HAK_MAKAN = 4.0;
 
     public const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
+
+    public const JAM_SHIFT_HARI_LIBUR = 8.0;
 
     /**
      * Ambil daftar string tanggal "Y-m-d" hari libur terdaftar pada rentang tanggal.
@@ -77,8 +79,26 @@ class LemburService
     }
 
     /**
-     * Hitung poin TUL (faktor pengali kumulatif) dan rincian per lapisan sesuai
-     * PP No. 35 Tahun 2021 Pasal 31 untuk pola 5 hari kerja / 40 jam seminggu.
+     * Hitung total jam lembur efektif untuk sebuah jadwal shift:
+     * - Pada Sabtu, Minggu, atau Tanggal Merah: masuk 1 shift otomatis terhitung
+     *   8 jam (17 TUL), ditambah kolom jam_lembur jika ada lembur ekstra.
+     * - Pada hari kerja biasa: hanya sesuai kolom jam_lembur.
+     */
+    public function jamLemburEfektif(float $jamLemburTambahan, bool $isHariLibur): float
+    {
+        $tambahan = max(0.0, round($jamLemburTambahan, 2));
+
+        if ($isHariLibur) {
+            return round(self::JAM_SHIFT_HARI_LIBUR + $tambahan, 2);
+        }
+
+        return $tambahan;
+    }
+
+    /**
+     * Hitung poin TUL (faktor pengali kumulatif) dan rincian per lapisan:
+     * - Hari kerja biasa: Jam ke-1 = 1,5x, Jam ke-2 dst. = 2x
+     * - Sabtu/Minggu/Tanggal Merah: Jam ke-1 s/d ke-7 = 2x, Jam ke-8 = 3x (8 jam = 17 TUL), Jam ke-9 dst. = 4x
      *
      * @return array{
      *     jenis_hari: 'hari_kerja'|'libur',
@@ -97,13 +117,13 @@ class LemburService
 
         if ($jam > 0.0) {
             if ($isHariLibur) {
-                // PP 35/2021 Pasal 31 ayat (3) — sistem 5 hari kerja:
-                // Jam 1-8: 2x, Jam 9: 3x, Jam 10-12: 4x
-                $jamPertama = min($jam, 8.0);
+                // Hari istirahat mingguan / tanggal merah:
+                // Jam 1-7: 2x (14 TUL), Jam 8: 3x (17 TUL untuk 1 shift 8 jam), Jam 9 dst.: 4x
+                $jamPertama = min($jam, 7.0);
                 if ($jamPertama > 0.0) {
                     $poin = round($jamPertama * 2.0, 4);
                     $rincian[] = [
-                        'tahap' => 'Jam ke-1 s/d ke-8',
+                        'tahap' => 'Jam ke-1 s/d ke-7',
                         'jam' => round($jamPertama, 2),
                         'pengali' => 2.0,
                         'poin' => $poin,
@@ -111,24 +131,24 @@ class LemburService
                     $totalPoin += $poin;
                 }
 
-                $jamSembilan = max(0.0, min($jam - 8.0, 1.0));
-                if ($jamSembilan > 0.0) {
-                    $poin = round($jamSembilan * 3.0, 4);
+                $jamDelapan = max(0.0, min($jam - 7.0, 1.0));
+                if ($jamDelapan > 0.0) {
+                    $poin = round($jamDelapan * 3.0, 4);
                     $rincian[] = [
-                        'tahap' => 'Jam ke-9',
-                        'jam' => round($jamSembilan, 2),
+                        'tahap' => 'Jam ke-8',
+                        'jam' => round($jamDelapan, 2),
                         'pengali' => 3.0,
                         'poin' => $poin,
                     ];
                     $totalPoin += $poin;
                 }
 
-                $jamSepuluhPlus = max(0.0, $jam - 9.0);
-                if ($jamSepuluhPlus > 0.0) {
-                    $poin = round($jamSepuluhPlus * 4.0, 4);
+                $jamSembilanPlus = max(0.0, $jam - 8.0);
+                if ($jamSembilanPlus > 0.0) {
+                    $poin = round($jamSembilanPlus * 4.0, 4);
                     $rincian[] = [
-                        'tahap' => 'Jam ke-10 s/d ke-12',
-                        'jam' => round($jamSepuluhPlus, 2),
+                        'tahap' => 'Jam ke-9 dst.',
+                        'jam' => round($jamSembilanPlus, 2),
                         'pengali' => 4.0,
                         'poin' => $poin,
                     ];
@@ -334,14 +354,14 @@ class LemburService
         $jamKerjaPerMinggu = [];
 
         foreach ($items as $jadwal) {
-            $jam = (float) ($jadwal->jam_lembur ?? 0);
+            $isLibur = $this->isHariLibur($jadwal->tanggal, $tanggalLiburTerdaftar);
+            $jam = $this->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
 
             if ($jam <= 0.0) {
                 continue;
             }
 
             $jumlahHariLembur++;
-            $isLibur = $this->isHariLibur($jadwal->tanggal, $tanggalLiburTerdaftar);
             $hasil = $this->hitungTul($jam, $isLibur);
 
             $totalJam += $hasil['jam_lembur'];

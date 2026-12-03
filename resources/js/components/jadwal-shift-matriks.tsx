@@ -16,7 +16,7 @@ import {
     formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungTul,
+    hitungTulJadwal,
     isJamJumatAktif,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
@@ -528,45 +528,54 @@ export function JadwalShiftMatriks({
                                                                                     </div>
                                                                                 )}
                                                                             </div>
-                                                                            {(jadwal.cuti_pending ||
-                                                                                jadwal.jam_lembur) && (
-                                                                                <div className="mt-1 flex flex-wrap gap-1">
-                                                                                    {jadwal.cuti_pending && (
-                                                                                        <Badge
-                                                                                            variant="outline"
-                                                                                            className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
-                                                                                        >
-                                                                                            Cuti
-                                                                                            pending
-                                                                                        </Badge>
-                                                                                    )}
-                                                                                    {jadwal.jam_lembur &&
-                                                                                        Number(
-                                                                                            jadwal.jam_lembur,
-                                                                                        ) >
-                                                                                            0 && (
+                                                                            {(() => {
+                                                                                const tul =
+                                                                                    hitungTulJadwal(
+                                                                                        jadwal.jam_lembur,
+                                                                                        jadwal.tanggal,
+                                                                                        hariLiburDates,
+                                                                                    );
+                                                                                const adaLembur =
+                                                                                    tul.jamLembur >
+                                                                                    0;
+
+                                                                                if (
+                                                                                    !jadwal.cuti_pending &&
+                                                                                    !adaLembur
+                                                                                ) {
+                                                                                    return null;
+                                                                                }
+
+                                                                                return (
+                                                                                    <div className="mt-1 flex flex-wrap gap-1">
+                                                                                        {jadwal.cuti_pending && (
+                                                                                            <Badge
+                                                                                                variant="outline"
+                                                                                                className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
+                                                                                            >
+                                                                                                Cuti
+                                                                                                pending
+                                                                                            </Badge>
+                                                                                        )}
+                                                                                        {adaLembur && (
                                                                                             <Badge
                                                                                                 variant="outline"
                                                                                                 className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                                                                                             >
                                                                                                 OT{' '}
                                                                                                 {formatDurasiLembur(
-                                                                                                    jadwal.jam_lembur,
+                                                                                                    tul.jamLembur,
                                                                                                     true,
                                                                                                 )}{' '}
                                                                                                 &middot;{' '}
                                                                                                 {formatPoinTul(
-                                                                                                    hitungTul(
-                                                                                                        jadwal.jam_lembur,
-                                                                                                        jadwal.tanggal,
-                                                                                                        hariLiburDates,
-                                                                                                    )
-                                                                                                        .poinTul,
+                                                                                                    tul.poinTul,
                                                                                                 )}
                                                                                             </Badge>
                                                                                         )}
-                                                                                </div>
-                                                                            )}
+                                                                                    </div>
+                                                                                );
+                                                                            })()}
                                                                         </div>
                                                                     );
                                                                 },

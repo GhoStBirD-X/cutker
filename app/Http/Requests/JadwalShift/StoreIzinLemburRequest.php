@@ -5,6 +5,7 @@ namespace App\Http\Requests\JadwalShift;
 use App\Enums\StatusIzinLembur;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
+use App\Services\LemburService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,7 +30,7 @@ class StoreIzinLemburRequest extends FormRequest
                 'integer',
                 'exists:jadwal_shifts,id',
                 function (string $attribute, mixed $value, Closure $fail) use ($karyawanId): void {
-                    $jadwal = JadwalShift::query()->find($value);
+                    $jadwal = JadwalShift::query()->whereKey((int) $value)->first();
 
                     if (! $jadwal || $jadwal->karyawan_id !== $karyawanId) {
                         $fail('Jadwal shift yang dipilih bukan milik Anda.');
@@ -37,7 +38,11 @@ class StoreIzinLemburRequest extends FormRequest
                         return;
                     }
 
-                    if ($jadwal->jam_lembur === null || (float) $jadwal->jam_lembur <= 0) {
+                    $lemburService = app(LemburService::class);
+                    $isLibur = $lemburService->isHariLibur($jadwal->tanggal);
+                    $jamEfektif = $lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
+
+                    if ($jamEfektif <= 0.0) {
                         $fail('Jadwal shift ini tidak memiliki perintah lembur.');
 
                         return;

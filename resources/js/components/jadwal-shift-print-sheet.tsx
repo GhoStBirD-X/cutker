@@ -3,7 +3,7 @@ import {
     formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungTul,
+    hitungTulJadwal,
     isJamJumatAktif,
     jamKeMenit,
 } from '@/lib/lembur';
@@ -50,16 +50,17 @@ export function JadwalShiftPrintSheet({
                 nomorPerShift.set(shift.id, nextNo);
                 nomorJadwal.set(jadwal.id, nextNo);
 
-                const menit = jamKeMenit(jadwal.jam_lembur);
+                const tul = hitungTulJadwal(
+                    jadwal.jam_lembur,
+                    jadwal.tanggal,
+                    hariLiburDates,
+                );
+                const menit = jamKeMenit(tul.jamLembur);
 
                 if (menit > 0) {
                     totalPersonelLembur += 1;
                     totalMenitLembur += menit;
-                    totalPoinTul += hitungTul(
-                        jadwal.jam_lembur,
-                        jadwal.tanggal,
-                        hariLiburDates,
-                    ).poinTul;
+                    totalPoinTul += tul.poinTul;
                 }
             }
         }
@@ -172,9 +173,15 @@ export function JadwalShiftPrintSheet({
                                         const jadwal = (row.byShift.get(
                                             shift.id,
                                         ) ?? [])[slotIdx];
+                                        const tul = jadwal
+                                            ? hitungTulJadwal(
+                                                  jadwal.jam_lembur,
+                                                  jadwal.tanggal,
+                                                  hariLiburDates,
+                                              )
+                                            : null;
                                         const adaLembur =
-                                            jadwal &&
-                                            jamKeMenit(jadwal.jam_lembur) > 0;
+                                            tul !== null && tul.jamLembur > 0;
 
                                         return (
                                             <td
@@ -201,20 +208,16 @@ export function JadwalShiftPrintSheet({
                                                             ?.simbol
                                                             ? ` ${jadwal.karyawan.simbol}`
                                                             : ''}
-                                                        {adaLembur && (
+                                                        {adaLembur && tul && (
                                                             <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
                                                                 OT{' '}
                                                                 {formatDurasiLembur(
-                                                                    jadwal.jam_lembur,
+                                                                    tul.jamLembur,
                                                                     true,
                                                                 )}{' '}
                                                                 (
                                                                 {formatPoinTul(
-                                                                    hitungTul(
-                                                                        jadwal.jam_lembur,
-                                                                        jadwal.tanggal,
-                                                                        hariLiburDates,
-                                                                    ).poinTul,
+                                                                    tul.poinTul,
                                                                 )}
                                                                 )
                                                             </strong>

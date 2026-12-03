@@ -17,7 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatJamShift, isJamJumatAktif } from '@/lib/lembur';
+import { formatJamShift, isHariLibur, isJamJumatAktif } from '@/lib/lembur';
 import type { JadwalShift, PosKerja, Shift } from '@/types';
 
 const SIMBOL_PRESETS = [
@@ -227,7 +227,10 @@ export function JadwalShiftEditDialog({
 
                     <div className="grid gap-2">
                         <Label htmlFor="edit_jam_lembur">
-                            Durasi Lembur (jam)
+                            {jadwal &&
+                            isHariLibur(jadwal.tanggal, hariLiburDates)
+                                ? 'Tambahan Lembur di Atas 8 Jam (jam, opsional)'
+                                : 'Durasi Lembur (jam)'}
                         </Label>
                         <LemburStepper
                             id="edit_jam_lembur"

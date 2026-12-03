@@ -60,31 +60,33 @@ class DashboardController extends Controller
                 ->where('status', StatusKonfirmasiKontrak::Menunggu)
                 ->exists();
 
-            $data['jadwalShiftTerdekat'] = JadwalShift::query()
+            $jadwalMendatangSemua = JadwalShift::query()
                 ->with(['shift', 'posKerja'])
                 ->where('karyawan_id', $karyawan->id)
                 ->whereDate('tanggal', '>=', today()->toDateString())
                 ->orderBy('tanggal')
-                ->limit(5)
+                ->limit(60)
                 ->get();
 
-            $data['jadwalLemburMendatang'] = JadwalShift::query()
-                ->with(['shift', 'posKerja'])
-                ->where('karyawan_id', $karyawan->id)
-                ->whereDate('tanggal', '>=', today()->toDateString())
-                ->whereNotNull('jam_lembur')
-                ->where('jam_lembur', '>', 0)
-                ->orderBy('tanggal')
-                ->limit(5)
-                ->get();
-
-            $semuaTanggal = $data['jadwalShiftTerdekat']->pluck('tanggal')
-                ->merge($data['jadwalLemburMendatang']->pluck('tanggal'))
-                ->filter();
-
-            $data['hariLiburDates'] = $semuaTanggal->isNotEmpty()
-                ? $this->lemburService->tanggalLiburDalamRentang($semuaTanggal->min(), $semuaTanggal->max())
+            $hariLiburDates = $jadwalMendatangSemua->isNotEmpty()
+                ? $this->lemburService->tanggalLiburDalamRentang(
+                    $jadwalMendatangSemua->min('tanggal'),
+                    $jadwalMendatangSemua->max('tanggal'),
+                )
                 : [];
+
+            $data['jadwalShiftTerdekat'] = $jadwalMendatangSemua->take(5)->values();
+
+            $data['jadwalLemburMendatang'] = $jadwalMendatangSemua
+                ->filter(function (JadwalShift $jadwal) use ($hariLiburDates): bool {
+                    $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal, $hariLiburDates);
+
+                    return $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur) > 0.0;
+                })
+                ->take(5)
+                ->values();
+
+            $data['hariLiburDates'] = $hariLiburDates;
         }
 
         if ($user->hasAnyRole(['koordinator_shift', 'hrd', 'admin'])) {
