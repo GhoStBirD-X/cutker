@@ -17,12 +17,15 @@ use App\Models\KonfirmasiKontrakCuti;
 use App\Models\PengajuanCuti;
 use App\Models\SaldoCuti;
 use App\Services\ApprovalService;
+use App\Services\LemburService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
+    public function __construct(public LemburService $lemburService) {}
+
     public function index(Request $request): Response
     {
         $user = $request->user();
@@ -74,6 +77,14 @@ class DashboardController extends Controller
                 ->orderBy('tanggal')
                 ->limit(5)
                 ->get();
+
+            $semuaTanggal = $data['jadwalShiftTerdekat']->pluck('tanggal')
+                ->merge($data['jadwalLemburMendatang']->pluck('tanggal'))
+                ->filter();
+
+            $data['hariLiburDates'] = $semuaTanggal->isNotEmpty()
+                ? $this->lemburService->tanggalLiburDalamRentang($semuaTanggal->min(), $semuaTanggal->max())
+                : [];
         }
 
         if ($user->hasAnyRole(['koordinator_shift', 'hrd', 'admin'])) {

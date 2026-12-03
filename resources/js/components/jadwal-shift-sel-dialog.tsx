@@ -15,6 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatJamShift, isJamJumatAktif } from '@/lib/lembur';
 import type {
     Departemen,
     JadwalShift,
@@ -181,7 +182,7 @@ export function JadwalShiftSelDialog({
                     </DialogTitle>
                     <DialogDescription>
                         {shift
-                            ? `Jam kerja ${shift.jam_mulai}-${shift.jam_selesai}. `
+                            ? `Jam kerja ${formatJamShift(shift, selectedDate)}${isJamJumatAktif(shift, selectedDate) ? " (khusus Jum'at)" : ''}. `
                             : ''}
                         Pilih karyawan yang ditempatkan pada sel ini (karyawan
                         yang sudah terjadwal di tanggal sama akan dipindahkan).

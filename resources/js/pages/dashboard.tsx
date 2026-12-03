@@ -19,7 +19,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
-import { formatDurasiLembur } from '@/lib/lembur';
+import {
+    formatDurasiLembur,
+    formatJamShift,
+    formatPoinTul,
+    hitungRentangLembur,
+    hitungTul,
+} from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { index as approvalIndex } from '@/routes/approval';
@@ -50,6 +56,7 @@ type PageProps = {
     menungguKonfirmasiKontrak?: boolean;
     jadwalShiftTerdekat?: JadwalShift[];
     jadwalLemburMendatang?: JadwalShift[];
+    hariLiburDates?: string[];
     approvalPendingCount?: number;
     izinLemburPendingCount?: number;
     ringkasanPabrik?: RingkasanPabrik;
@@ -66,6 +73,7 @@ export default function Dashboard() {
         menungguKonfirmasiKontrak,
         jadwalShiftTerdekat,
         jadwalLemburMendatang,
+        hariLiburDates = [],
         approvalPendingCount,
         izinLemburPendingCount,
         ringkasanPabrik,
@@ -178,8 +186,11 @@ export default function Dashboard() {
                                                 className="text-xs"
                                             >
                                                 {jadwal.shift.nama_shift} (
-                                                {jadwal.shift.jam_mulai}-
-                                                {jadwal.shift.jam_selesai})
+                                                {formatJamShift(
+                                                    jadwal.shift,
+                                                    jadwal.tanggal,
+                                                )}
+                                                )
                                             </Badge>
                                         )}
                                         {jadwal.pos_kerja && (
@@ -191,18 +202,41 @@ export default function Dashboard() {
                                                 {jadwal.pos_kerja.nama_pos}
                                             </Badge>
                                         )}
-                                        <Badge
-                                            variant="outline"
-                                            className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
-                                        >
-                                            Lembur{' '}
-                                            {formatDurasiLembur(
+                                        {(() => {
+                                            const tul = hitungTul(
                                                 jadwal.jam_lembur,
-                                            )}
-                                            {jadwal.catatan_lembur
-                                                ? ` · ${jadwal.catatan_lembur}`
-                                                : ''}
-                                        </Badge>
+                                                jadwal.tanggal,
+                                                hariLiburDates,
+                                            );
+                                            const rentang =
+                                                tul.jenisHari === 'hari_kerja'
+                                                    ? hitungRentangLembur(
+                                                          jadwal.shift,
+                                                          jadwal.tanggal,
+                                                          jadwal.jam_lembur,
+                                                      )
+                                                    : null;
+
+                                            return (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+                                                >
+                                                    Lembur{' '}
+                                                    {formatDurasiLembur(
+                                                        jadwal.jam_lembur,
+                                                    )}{' '}
+                                                    &middot;{' '}
+                                                    {formatPoinTul(tul.poinTul)}
+                                                    {rentang
+                                                        ? ` (${rentang.mulai}–${rentang.selesai})`
+                                                        : ''}
+                                                    {jadwal.catatan_lembur
+                                                        ? ` · ${jadwal.catatan_lembur}`
+                                                        : ''}
+                                                </Badge>
+                                            );
+                                        })()}
                                     </div>
                                     <Button
                                         size="sm"
@@ -259,8 +293,10 @@ export default function Dashboard() {
                                                 >
                                                     {jadwal.shift.nama_shift}{' '}
                                                     &middot;{' '}
-                                                    {jadwal.shift.jam_mulai}-
-                                                    {jadwal.shift.jam_selesai}
+                                                    {formatJamShift(
+                                                        jadwal.shift,
+                                                        jadwal.tanggal,
+                                                    )}
                                                 </Badge>
                                             )}
                                             {jadwal.pos_kerja && (
@@ -283,6 +319,14 @@ export default function Dashboard() {
                                                     {formatDurasiLembur(
                                                         jadwal.jam_lembur,
                                                         true,
+                                                    )}{' '}
+                                                    &middot;{' '}
+                                                    {formatPoinTul(
+                                                        hitungTul(
+                                                            jadwal.jam_lembur,
+                                                            jadwal.tanggal,
+                                                            hariLiburDates,
+                                                        ).poinTul,
                                                     )}
                                                 </Badge>
                                             )}

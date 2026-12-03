@@ -3,6 +3,7 @@
 namespace Tests\Feature\Laporan;
 
 use App\Models\AlasanCuti;
+use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\PengajuanCuti;
@@ -62,11 +63,69 @@ class LaporanCutiTest extends TestCase
             'sampai' => '2030-01-31',
         ]));
 
+        // 2030-01-05 = Sabtu (hari libur: 2 jam x 2 = 4.0 TUL)
+        // 2030-01-10 = Kamis (hari kerja: 1 x 1.5 + 0.5 x 2 = 2.5 TUL)
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
             ->where('lemburSummary.0.karyawan_id', $karyawan->karyawan->id)
             ->where('lemburSummary.0.total_jam_lembur', 3.5)
+            ->where('lemburSummary.0.total_poin_tul', 6.5)
+            ->where('lemburSummary.0.jam_hari_kerja', 1.5)
+            ->where('lemburSummary.0.poin_tul_hari_kerja', 2.5)
+            ->where('lemburSummary.0.jam_hari_libur', 2)
+            ->where('lemburSummary.0.poin_tul_hari_libur', 4)
+            ->where('lemburSummary.0.jumlah_hari_lembur', 2)
             ->has('lemburSummary', 1)
+        );
+    }
+
+    public function test_lembur_summary_treats_registered_hari_libur_as_holiday_tul_and_flags_pp_35_limits(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+
+        // 2030-01-01 = Selasa, tapi didaftarkan sebagai hari libur nasional
+        HariLibur::factory()->create([
+            'tanggal' => '2030-01-01',
+            'keterangan' => 'Tahun Baru',
+        ]);
+
+        // Hari libur 9 jam: 8x2 + 1x3 = 19 TUL (berhak makan, tidak melanggar batas hari kerja)
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-01',
+            'jam_lembur' => 9,
+        ]);
+
+        // Minggu kedua (Senin 2030-01-07 s/d Kamis 2030-01-10): 4 x 5.25 jam = 21 jam (> 4j/hari & > 18j/minggu)
+        // Setiap hari 5.25 jam hari kerja = 1*1.5 + 4.25*2 = 10.0 TUL -> 4 hari = 40.0 TUL
+        foreach (['2030-01-07', '2030-01-08', '2030-01-09', '2030-01-10'] as $tgl) {
+            JadwalShift::factory()->create([
+                'karyawan_id' => $karyawan->karyawan->id,
+                'shift_id' => $shift->id,
+                'tanggal' => $tgl,
+                'jam_lembur' => 5.25,
+            ]);
+        }
+
+        $response = $this->actingAs($hrd)->get(route('laporan.index', [
+            'dari' => '2030-01-01',
+            'sampai' => '2030-01-31',
+        ]));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->where('lemburSummary.0.total_jam_lembur', 30)
+            ->where('lemburSummary.0.total_poin_tul', 59)
+            ->where('lemburSummary.0.jam_hari_libur', 9)
+            ->where('lemburSummary.0.poin_tul_hari_libur', 19)
+            ->where('lemburSummary.0.jam_hari_kerja', 21)
+            ->where('lemburSummary.0.poin_tul_hari_kerja', 40)
+            ->where('lemburSummary.0.jumlah_berhak_makan', 5)
+            ->where('lemburSummary.0.melebihi_batas_harian', true)
+            ->where('lemburSummary.0.melebihi_batas_mingguan', true)
         );
     }
 

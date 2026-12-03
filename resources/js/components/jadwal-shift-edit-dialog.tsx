@@ -4,6 +4,7 @@ import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/Ja
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { LemburStepper } from '@/components/lembur-stepper';
+import { LemburTulPreview } from '@/components/lembur-tul-preview';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -16,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatJamShift, isJamJumatAktif } from '@/lib/lembur';
 import type { JadwalShift, PosKerja, Shift } from '@/types';
 
 const SIMBOL_PRESETS = [
@@ -32,6 +34,8 @@ type Props = {
     shifts: Shift[];
     posKerjas: PosKerja[];
     tanggalLabel: string;
+    hariLiburDates?: ReadonlySet<string> | readonly string[];
+    jamKerjaMingguLain?: number;
 };
 
 export function JadwalShiftEditDialog({
@@ -40,6 +44,8 @@ export function JadwalShiftEditDialog({
     shifts,
     posKerjas,
     tanggalLabel,
+    hariLiburDates,
+    jamKerjaMingguLain = 0,
 }: Props) {
     const open = jadwal !== null;
 
@@ -139,8 +145,12 @@ export function JadwalShiftEditDialog({
                         >
                             {shifts.map((s) => (
                                 <option key={s.id} value={s.id}>
-                                    {s.nama_shift} ({s.jam_mulai}-
-                                    {s.jam_selesai})
+                                    {s.nama_shift} (
+                                    {formatJamShift(s, jadwal?.tanggal)}
+                                    {isJamJumatAktif(s, jadwal?.tanggal)
+                                        ? " · Jum'at"
+                                        : ''}
+                                    )
                                 </option>
                             ))}
                         </NativeSelect>
@@ -224,6 +234,19 @@ export function JadwalShiftEditDialog({
                             value={data.jam_lembur}
                             onChange={(val) => setData('jam_lembur', val)}
                         />
+                        {jadwal && (
+                            <LemburTulPreview
+                                jamLembur={data.jam_lembur}
+                                tanggal={jadwal.tanggal}
+                                shift={
+                                    shifts.find(
+                                        (s) => String(s.id) === data.shift_id,
+                                    ) ?? jadwal.shift
+                                }
+                                hariLiburDates={hariLiburDates}
+                                jamKerjaMingguLain={jamKerjaMingguLain}
+                            />
+                        )}
                         <InputError message={errors.jam_lembur} />
                     </div>
 

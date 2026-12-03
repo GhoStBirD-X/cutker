@@ -1,5 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { BarChart3, Download } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, Download, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import { Pagination } from '@/components/pagination';
 import { StatusBadge } from '@/components/status-badge';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { formatDate } from '@/lib/format';
+import { formatAngkaId, formatPoinTul } from '@/lib/lembur';
 import { dashboard } from '@/routes';
 import { index as laporanIndex } from '@/routes/laporan';
 import {
@@ -29,6 +30,15 @@ type LemburSummary = {
     nama: string;
     departemen: string;
     total_jam_lembur: number;
+    total_poin_tul: number;
+    jam_hari_kerja: number;
+    poin_tul_hari_kerja: number;
+    jam_hari_libur: number;
+    poin_tul_hari_libur: number;
+    jumlah_hari_lembur: number;
+    jumlah_berhak_makan: number;
+    melebihi_batas_harian: boolean;
+    melebihi_batas_mingguan: boolean;
 };
 
 type PageProps = {
@@ -278,9 +288,23 @@ export default function LaporanIndex() {
                     perPage={pengajuans.per_page}
                 />
 
-                <h2 className="text-sm font-semibold text-muted-foreground">
-                    Ringkasan Lembur
-                </h2>
+                <div className="space-y-2">
+                    <h2 className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+                        <Calculator className="size-4" />
+                        Ringkasan Lembur &amp; Poin TUL (PP No. 35 Tahun 2021)
+                    </h2>
+                    <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                        Acuan <strong>5 hari kerja / 40 jam seminggu</strong>{' '}
+                        (PP 35/2021 Ps. 26, 29, 31): Hari kerja jam ke-1 ={' '}
+                        <strong>1,5&times;</strong>, jam ke-2 dst. ={' '}
+                        <strong>2&times;</strong> (batas 4 jam/hari &amp; 18
+                        jam/minggu); Hari libur/akhir pekan jam 1&ndash;8 ={' '}
+                        <strong>2&times;</strong>, jam ke-9 ={' '}
+                        <strong>3&times;</strong>, jam 10&ndash;12 ={' '}
+                        <strong>4&times;</strong>. Khusus Jum&apos;at Shift 1
+                        selesai pukul <strong>16:30</strong> (Jum&apos;atan).
+                    </div>
+                </div>
 
                 <Card className="gap-0 overflow-hidden py-0">
                     <CardContent className="divide-y p-0">
@@ -292,18 +316,106 @@ export default function LaporanIndex() {
                         {lemburSummary.map((ringkasan) => (
                             <div
                                 key={ringkasan.karyawan_id}
-                                className="flex flex-col gap-1 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
+                                className="flex flex-col gap-2 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
                             >
-                                <div>
-                                    <div className="font-medium">
-                                        {ringkasan.nama}
+                                <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-medium">
+                                            {ringkasan.nama}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            &middot; {ringkasan.departemen}
+                                        </span>
+                                        <Badge
+                                            variant="secondary"
+                                            className="text-[11px]"
+                                        >
+                                            {ringkasan.jumlah_hari_lembur} hari
+                                            lembur
+                                        </Badge>
                                     </div>
-                                    <div className="text-muted-foreground">
-                                        {ringkasan.departemen}
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                        {ringkasan.jam_hari_kerja > 0 && (
+                                            <span>
+                                                Hari kerja:{' '}
+                                                {formatAngkaId(
+                                                    ringkasan.jam_hari_kerja,
+                                                    2,
+                                                )}{' '}
+                                                jam (
+                                                {formatPoinTul(
+                                                    ringkasan.poin_tul_hari_kerja,
+                                                )}
+                                                )
+                                            </span>
+                                        )}
+                                        {ringkasan.jam_hari_libur > 0 && (
+                                            <span>
+                                                Hari libur/akhir pekan:{' '}
+                                                {formatAngkaId(
+                                                    ringkasan.jam_hari_libur,
+                                                    2,
+                                                )}{' '}
+                                                jam (
+                                                {formatPoinTul(
+                                                    ringkasan.poin_tul_hari_libur,
+                                                )}
+                                                )
+                                            </span>
+                                        )}
                                     </div>
+                                    {(ringkasan.jumlah_berhak_makan > 0 ||
+                                        ringkasan.melebihi_batas_harian ||
+                                        ringkasan.melebihi_batas_mingguan) && (
+                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                            {ringkasan.jumlah_berhak_makan >
+                                                0 && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 border-emerald-200 bg-emerald-50 text-[11px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                >
+                                                    <Utensils className="size-3" />
+                                                    Hak makan &ge; 4j:{' '}
+                                                    {
+                                                        ringkasan.jumlah_berhak_makan
+                                                    }
+                                                    &times;
+                                                </Badge>
+                                            )}
+                                            {ringkasan.melebihi_batas_harian && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 border-amber-300 bg-amber-100 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                                                >
+                                                    <AlertTriangle className="size-3" />
+                                                    Ada lembur &gt; 4 jam/hari
+                                                </Badge>
+                                            )}
+                                            {ringkasan.melebihi_batas_mingguan && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 border-amber-300 bg-amber-100 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                                                >
+                                                    <AlertTriangle className="size-3" />
+                                                    Ada minggu &gt; 18 jam/minggu
+                                                </Badge>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
-                                <div className="font-medium">
-                                    {ringkasan.total_jam_lembur} jam
+                                <div className="flex shrink-0 flex-row items-baseline gap-3 sm:flex-col sm:items-end sm:gap-0.5">
+                                    <div className="text-base font-semibold text-orange-700 dark:text-orange-300">
+                                        {formatPoinTul(
+                                            ringkasan.total_poin_tul,
+                                        )}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {formatAngkaId(
+                                            ringkasan.total_jam_lembur,
+                                            2,
+                                        )}{' '}
+                                        jam aktual
+                                    </div>
                                 </div>
                             </div>
                         ))}

@@ -4,7 +4,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatDurasiLembur } from '@/lib/lembur';
+import {
+    formatDurasiLembur,
+    formatJamShift,
+    formatPoinTul,
+    hitungTul,
+    isJamJumatAktif,
+} from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
 import type {
@@ -41,6 +47,8 @@ const SHIFT_HEADER_CLASS: Record<string, string> = {
 type Props = {
     shifts: Shift[];
     rows: PosRow[];
+    selectedDate: string;
+    hariLiburDates?: ReadonlySet<string> | readonly string[];
     jumlahPerShift: Map<number, number>;
     hanyaPosTerisi: boolean;
     adaJadwalHariIni: boolean;
@@ -67,6 +75,8 @@ type Props = {
 export function JadwalShiftMatriks({
     shifts,
     rows,
+    selectedDate,
+    hariLiburDates,
     jumlahPerShift,
     hanyaPosTerisi,
     adaJadwalHariIni,
@@ -286,8 +296,19 @@ export function JadwalShiftMatriks({
                                                         {shift.nama_shift}
                                                     </div>
                                                     <div className="text-[11px] font-normal opacity-80">
-                                                        {shift.jam_mulai} -{' '}
-                                                        {shift.jam_selesai}
+                                                        {formatJamShift(
+                                                            shift,
+                                                            selectedDate,
+                                                            ' - ',
+                                                        )}
+                                                        {isJamJumatAktif(
+                                                            shift,
+                                                            selectedDate,
+                                                        ) && (
+                                                            <span className="ml-1 font-medium">
+                                                                (Jum&apos;at)
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 <Badge
@@ -549,6 +570,15 @@ export function JadwalShiftMatriks({
                                                                                                 {formatDurasiLembur(
                                                                                                     jadwal.jam_lembur,
                                                                                                     true,
+                                                                                                )}{' '}
+                                                                                                &middot;{' '}
+                                                                                                {formatPoinTul(
+                                                                                                    hitungTul(
+                                                                                                        jadwal.jam_lembur,
+                                                                                                        jadwal.tanggal,
+                                                                                                        hariLiburDates,
+                                                                                                    )
+                                                                                                        .poinTul,
                                                                                                 )}
                                                                                             </Badge>
                                                                                         )}

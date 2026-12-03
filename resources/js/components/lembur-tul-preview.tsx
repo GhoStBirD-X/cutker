@@ -1,0 +1,122 @@
+import { AlertTriangle, Calculator, Clock, Utensils } from 'lucide-react';
+import {
+    BATAS_LEMBUR_HARIAN_HARI_KERJA,
+    BATAS_LEMBUR_MINGGUAN_HARI_KERJA,
+    formatAngkaId,
+    formatPoinTul,
+    hitungRentangLembur,
+    hitungTul,
+} from '@/lib/lembur';
+import type { Shift } from '@/types';
+
+type Props = {
+    jamLembur: string;
+    tanggal: string;
+    shift?: Pick<Shift, 'nama_shift' | 'jam_mulai' | 'jam_selesai' | 'jam_selesai_jumat'> | null;
+    hariLiburDates?: ReadonlySet<string> | readonly string[];
+    jamKerjaMingguLain?: number;
+};
+
+export function LemburTulPreview({
+    jamLembur,
+    tanggal,
+    shift,
+    hariLiburDates,
+    jamKerjaMingguLain = 0,
+}: Props) {
+    const hasil = hitungTul(jamLembur, tanggal, hariLiburDates);
+
+    if (hasil.jamLembur <= 0) {
+        return null;
+    }
+
+    const rentang = hitungRentangLembur(shift, tanggal, jamLembur);
+    const totalMingguIni =
+        hasil.jenisHari === 'hari_kerja'
+            ? Math.round((jamKerjaMingguLain + hasil.jamLembur) * 100) / 100
+            : jamKerjaMingguLain;
+    const melebihiMingguan =
+        hasil.jenisHari === 'hari_kerja' &&
+        totalMingguIni > BATAS_LEMBUR_MINGGUAN_HARI_KERJA;
+
+    return (
+        <div className="space-y-1.5 rounded-md border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs dark:border-orange-900/70 dark:bg-orange-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-semibold text-orange-900 dark:text-orange-200">
+                    <Calculator className="size-3.5" />
+                    Perhitungan TUL (PP 35/2021)
+                </span>
+                <span className="rounded bg-orange-200/80 px-1.5 py-0.5 font-semibold text-orange-950 dark:bg-orange-900/70 dark:text-orange-100">
+                    {formatPoinTul(hasil.poinTul)}
+                </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                <span className="font-medium text-foreground">
+                    {hasil.jenisHari === 'libur'
+                        ? 'Hari Libur / Istirahat Mingguan (5 HK)'
+                        : 'Hari Kerja Biasa'}
+                </span>
+                <span>&middot;</span>
+                <span>
+                    {hasil.rincian
+                        .map(
+                            (r) =>
+                                `${formatAngkaId(r.jam, 2)} jam × ${formatAngkaId(r.pengali, 1)}`,
+                        )
+                        .join(' + ')}{' '}
+                    = <strong>{formatAngkaId(hasil.poinTul)} TUL</strong>
+                </span>
+            </div>
+
+            {rentang && hasil.jenisHari === 'hari_kerja' && (
+                <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                    <Clock className="size-3 shrink-0" />
+                    <span>
+                        Estimasi jam lembur:{' '}
+                        <strong className="text-foreground">
+                            {rentang.mulai} – {rentang.selesai}
+                            {rentang.lewatHari ? ' (+1 hari)' : ''}
+                        </strong>
+                        {rentang.pakaiJamJumat
+                            ? " (Jumat selesai 16:30 karena Jum'atan)"
+                            : ''}
+                    </span>
+                </div>
+            )}
+
+            {hasil.berhakMakan && (
+                <div className="flex items-center gap-1 text-[11px] text-emerald-800 dark:text-emerald-300">
+                    <Utensils className="size-3 shrink-0" />
+                    <span>
+                        Lembur &ge; 4 jam: berhak makan &amp; minum min. 1.400
+                        kkal (PP 35/2021 Ps. 29).
+                    </span>
+                </div>
+            )}
+
+            {(hasil.melebihiBatasHarian || melebihiMingguan) && (
+                <div className="flex items-start gap-1.5 rounded border border-amber-300 bg-amber-100/80 px-2 py-1 text-[11px] text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                    <div className="space-y-0.5">
+                        {hasil.melebihiBatasHarian && (
+                            <div>
+                                Melebihi batas harian hari kerja PP 35/2021
+                                (maks. {BATAS_LEMBUR_HARIAN_HARI_KERJA}{' '}
+                                jam/hari). Tetap dapat disimpan.
+                            </div>
+                        )}
+                        {melebihiMingguan && (
+                            <div>
+                                Total lembur hari kerja minggu ini (
+                                {formatAngkaId(totalMingguIni, 2)} jam) melebihi
+                                batas PP 35/2021 (maks.{' '}
+                                {BATAS_LEMBUR_MINGGUAN_HARI_KERJA} jam/minggu).
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

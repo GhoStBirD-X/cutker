@@ -10,7 +10,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import { formatDurasiLembur } from '@/lib/lembur';
+import {
+    formatDurasiLembur,
+    formatJamShift,
+    formatPoinTul,
+    hitungTul,
+} from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { index as izinLemburIndex } from '@/routes/izin-lembur';
@@ -35,6 +40,7 @@ type PageProps = {
     daftarApproval: IzinLembur[];
     karyawans: KaryawanOption[];
     bisaApprove: boolean;
+    hariLiburDates?: string[];
     prefillJadwalShiftId: number | null;
 };
 
@@ -75,9 +81,11 @@ const STATUS_STYLE: Record<
 function ApprovalIzinRow({
     izin,
     karyawans,
+    hariLiburDates,
 }: {
     izin: IzinLembur;
     karyawans: KaryawanOption[];
+    hariLiburDates: readonly string[];
 }) {
     const [cariPengganti, setCariPengganti] = useState('');
     const [penggantiId, setPenggantiId] = useState(
@@ -167,8 +175,8 @@ function ApprovalIzinRow({
                         {izin.shift && (
                             <Badge variant="outline" className="text-[11px]">
                                 <Clock className="mr-1 size-3" />
-                                {izin.shift.nama_shift} ({izin.shift.jam_mulai}-
-                                {izin.shift.jam_selesai})
+                                {izin.shift.nama_shift} (
+                                {formatJamShift(izin.shift, izin.tanggal)})
                             </Badge>
                         )}
                         {izin.pos_kerja && (
@@ -181,7 +189,14 @@ function ApprovalIzinRow({
                             variant="outline"
                             className="border-orange-200 bg-orange-100 text-[11px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
                         >
-                            Lembur {formatDurasiLembur(izin.jam_lembur)}
+                            Lembur {formatDurasiLembur(izin.jam_lembur)} &middot;{' '}
+                            {formatPoinTul(
+                                hitungTul(
+                                    izin.jam_lembur,
+                                    izin.tanggal,
+                                    hariLiburDates,
+                                ).poinTul,
+                            )}
                         </Badge>
                     </div>
                 </div>
@@ -330,6 +345,7 @@ export default function IzinLemburPage() {
         daftarApproval,
         karyawans,
         bisaApprove,
+        hariLiburDates = [],
         prefillJadwalShiftId,
     } = usePage<PageProps>().props;
 
@@ -417,6 +433,7 @@ export default function IzinLemburPage() {
                                         key={izin.id}
                                         izin={izin}
                                         karyawans={karyawans}
+                                        hariLiburDates={hariLiburDates}
                                     />
                                 ))}
                             </CardContent>
@@ -470,7 +487,16 @@ export default function IzinLemburPage() {
                                                     &middot; Lembur{' '}
                                                     {formatDurasiLembur(
                                                         j.jam_lembur,
+                                                    )}{' '}
+                                                    (
+                                                    {formatPoinTul(
+                                                        hitungTul(
+                                                            j.jam_lembur,
+                                                            j.tanggal,
+                                                            hariLiburDates,
+                                                        ).poinTul,
                                                     )}
+                                                    )
                                                 </option>
                                             ))}
                                         </NativeSelect>
@@ -604,7 +630,13 @@ export default function IzinLemburPage() {
                                                             {
                                                                 izin.shift
                                                                     .nama_shift
-                                                            }
+                                                            }{' '}
+                                                            (
+                                                            {formatJamShift(
+                                                                izin.shift,
+                                                                izin.tanggal,
+                                                            )}
+                                                            )
                                                         </Badge>
                                                     )}
                                                     {izin.pos_kerja && (
@@ -625,6 +657,14 @@ export default function IzinLemburPage() {
                                                         Lembur{' '}
                                                         {formatDurasiLembur(
                                                             izin.jam_lembur,
+                                                        )}{' '}
+                                                        &middot;{' '}
+                                                        {formatPoinTul(
+                                                            hitungTul(
+                                                                izin.jam_lembur,
+                                                                izin.tanggal,
+                                                                hariLiburDates,
+                                                            ).poinTul,
                                                         )}
                                                     </Badge>
                                                 </div>

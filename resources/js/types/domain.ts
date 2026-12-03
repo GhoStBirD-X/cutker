@@ -36,6 +36,7 @@ export type Shift = {
     nama_shift: string;
     jam_mulai: string;
     jam_selesai: string;
+    jam_selesai_jumat: string | null;
 };
 
 export type PosKerja = {

@@ -17,6 +17,7 @@ use App\Models\PengajuanCuti;
 use App\Models\PosKerja;
 use App\Models\Shift;
 use App\Models\TemplateJadwalShift;
+use App\Services\LemburService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -26,6 +27,8 @@ use Inertia\Response;
 
 class JadwalShiftController extends Controller
 {
+    public function __construct(public LemburService $lemburService) {}
+
     public function index(Request $request): Response
     {
         $user = $request->user();
@@ -106,12 +109,18 @@ class JadwalShiftController extends Controller
             ? IzinLembur::query()->where('status', StatusIzinLembur::Pending)->count()
             : 0;
 
+        $hariLiburDates = $this->lemburService->tanggalLiburDalamRentang(
+            $awal->copy()->subDays(7),
+            $akhir->copy()->addDays(7),
+        );
+
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
             'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
             'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
             'templates' => $templates,
             'izinLemburPendingCount' => $izinLemburPendingCount,
+            'hariLiburDates' => $hariLiburDates,
             'karyawans' => $karyawans,
             'departemens' => Departemen::all(),
             'filters' => ['bulan' => $bulan, 'tahun' => $tahun, 'departemen_id' => $departemenId],
@@ -196,7 +205,23 @@ class JadwalShiftController extends Controller
             }
         });
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Jadwal shift berhasil diperbarui.']);
+        $peringatan = $jamLembur !== null
+            ? $this->lemburService->evaluasiPeringatanBatas(
+                $jadwalShift->karyawan_id,
+                $jadwalShift->tanggal,
+                (float) $jamLembur,
+                $jadwalShift->id,
+            )
+            : [];
+
+        if ($peringatan !== []) {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => 'Jadwal shift disimpan. Peringatan lembur: '.implode('; ', $peringatan).'.',
+            ]);
+        } else {
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'Jadwal shift berhasil diperbarui.']);
+        }
 
         return back();
     }
@@ -215,7 +240,23 @@ class JadwalShiftController extends Controller
             'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
         ]);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Jam lembur berhasil disimpan.']);
+        $peringatan = $jamLembur !== null
+            ? $this->lemburService->evaluasiPeringatanBatas(
+                $jadwalShift->karyawan_id,
+                $jadwalShift->tanggal,
+                (float) $jamLembur,
+                $jadwalShift->id,
+            )
+            : [];
+
+        if ($peringatan !== []) {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => 'Jam lembur disimpan. Peringatan: '.implode('; ', $peringatan).'.',
+            ]);
+        } else {
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'Jam lembur berhasil disimpan.']);
+        }
 
         return back();
     }

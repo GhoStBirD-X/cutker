@@ -1,5 +1,12 @@
 import logoFull from '@/images/logo-kkp-full.png';
-import { formatDurasiLembur, jamKeMenit } from '@/lib/lembur';
+import {
+    formatDurasiLembur,
+    formatJamShift,
+    formatPoinTul,
+    hitungTul,
+    isJamJumatAktif,
+    jamKeMenit,
+} from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
 import type { Departemen, JadwalShift, PosKerja, Shift } from '@/types';
@@ -12,22 +19,27 @@ type PosRow = {
 };
 
 type Props = {
+    selectedDate: string;
     tanggalLabel: string;
     departemen: Departemen | null;
     shifts: Shift[];
     rows: PosRow[];
+    hariLiburDates?: ReadonlySet<string> | readonly string[];
 };
 
 export function JadwalShiftPrintSheet({
+    selectedDate,
     tanggalLabel,
     departemen,
     shifts,
     rows,
+    hariLiburDates,
 }: Props) {
     const nomorPerShift = new Map<number, number>();
     const nomorJadwal = new Map<number, number>();
     let totalPersonelLembur = 0;
     let totalMenitLembur = 0;
+    let totalPoinTul = 0;
 
     for (const row of rows) {
         for (const shift of shifts) {
@@ -43,6 +55,11 @@ export function JadwalShiftPrintSheet({
                 if (menit > 0) {
                     totalPersonelLembur += 1;
                     totalMenitLembur += menit;
+                    totalPoinTul += hitungTul(
+                        jadwal.jam_lembur,
+                        jadwal.tanggal,
+                        hariLiburDates,
+                    ).poinTul;
                 }
             }
         }
@@ -89,7 +106,16 @@ export function JadwalShiftPrintSheet({
                                     Shift {idx + 1} ({shift.nama_shift})
                                 </div>
                                 <div className="text-[9px] font-normal">
-                                    ({shift.jam_mulai} - {shift.jam_selesai})
+                                    (
+                                    {formatJamShift(
+                                        shift,
+                                        selectedDate,
+                                        ' - ',
+                                    )}
+                                    {isJamJumatAktif(shift, selectedDate)
+                                        ? " · Jum'at"
+                                        : ''}
+                                    )
                                 </div>
                             </th>
                         ))}
@@ -181,7 +207,16 @@ export function JadwalShiftPrintSheet({
                                                                 {formatDurasiLembur(
                                                                     jadwal.jam_lembur,
                                                                     true,
+                                                                )}{' '}
+                                                                (
+                                                                {formatPoinTul(
+                                                                    hitungTul(
+                                                                        jadwal.jam_lembur,
+                                                                        jadwal.tanggal,
+                                                                        hariLiburDates,
+                                                                    ).poinTul,
                                                                 )}
+                                                                )
                                                             </strong>
                                                         )}
                                                         {jadwal?.cuti_pending
@@ -219,7 +254,7 @@ export function JadwalShiftPrintSheet({
                             <strong>Tanda Lembur (OT):</strong>{' '}
                             {totalPersonelLembur} personel
                             {totalMenitLembur > 0
-                                ? ` (total ${formatDurasiLembur(totalMenitLembur / 60)})`
+                                ? ` (total ${formatDurasiLembur(totalMenitLembur / 60)} · ${formatPoinTul(totalPoinTul)})`
                                 : ''}
                         </span>
                     </div>

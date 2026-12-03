@@ -13,6 +13,7 @@ use App\Models\Karyawan;
 use App\Models\User;
 use App\Notifications\IzinLemburDiajukan;
 use App\Notifications\IzinLemburDiproses;
+use App\Services\LemburService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,8 @@ use Inertia\Response;
 
 class IzinLemburController extends Controller
 {
+    public function __construct(public LemburService $lemburService) {}
+
     public function index(Request $request): Response
     {
         $user = $request->user();
@@ -68,12 +71,22 @@ class IzinLemburController extends Controller
             ->orderBy('nip')
             ->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']);
 
+        $semuaTanggal = $jadwalLemburSaya->pluck('tanggal')
+            ->merge($izinSaya->pluck('tanggal'))
+            ->merge($daftarApproval->pluck('tanggal'))
+            ->filter();
+
+        $hariLiburDates = $semuaTanggal->isNotEmpty()
+            ? $this->lemburService->tanggalLiburDalamRentang($semuaTanggal->min(), $semuaTanggal->max())
+            : [];
+
         return Inertia::render('jadwal-shift/izin-lembur', [
             'jadwalLemburSaya' => $jadwalLemburSaya,
             'izinSaya' => $izinSaya,
             'daftarApproval' => $daftarApproval,
             'karyawans' => $karyawans,
             'bisaApprove' => $bisaApprove,
+            'hariLiburDates' => $hariLiburDates,
             'prefillJadwalShiftId' => $request->integer('jadwal_shift_id') ?: null,
         ]);
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\JadwalShift;
 
+use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\PosKerja;
 use App\Models\Shift;
@@ -584,6 +585,115 @@ class JadwalShiftManagementTest extends TestCase
                 ->where('shifts.2.nama_shift', 'Malam')
                 ->where('posKerjas.0.nama_pos', 'Z Machining')
                 ->where('posKerjas.1.nama_pos', 'A Cleaning')
+            );
+    }
+
+    public function test_lembur_hari_kerja_di_atas_4_jam_tetap_disimpan_dengan_soft_warning_toast(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30', 'jam_selesai_jumat' => '16:30']);
+
+        // 2030-01-04 = Jumat (hari kerja biasa)
+        $jadwal = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-04',
+        ]);
+
+        // 4.5 jam (> 4 jam batas harian hari kerja PP 35/2021)
+        $response = $this->actingAs($koordinator)->patch(route('jadwal-shift.update-lembur', $jadwal), [
+            'jam_lembur' => 4.5,
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+        $response->assertInertiaFlash('toast.type', 'warning');
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 4.5]);
+    }
+
+    public function test_lembur_hari_libur_di_atas_4_jam_tidak_memicu_warning_batas_hari_kerja(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+
+        // 2030-01-05 = Sabtu (hari istirahat mingguan, maks 12 jam)
+        $jadwal = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-05',
+        ]);
+
+        $response = $this->actingAs($koordinator)->patch(route('jadwal-shift.update-lembur', $jadwal), [
+            'jam_lembur' => 9,
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+        $response->assertInertiaFlash('toast.type', 'success');
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'jam_lembur' => 9]);
+    }
+
+    public function test_lembur_mingguan_hari_kerja_di_atas_18_jam_memicu_soft_warning_toast(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+
+        // Senin-Kamis 2030-01-07..10 masing-masing 3.75 jam = 15 jam
+        foreach (['2030-01-07', '2030-01-08', '2030-01-09', '2030-01-10'] as $tgl) {
+            JadwalShift::factory()->create([
+                'karyawan_id' => $karyawan->karyawan->id,
+                'shift_id' => $shift->id,
+                'tanggal' => $tgl,
+                'jam_lembur' => 3.75,
+            ]);
+        }
+
+        // Jumat 2030-01-11 ditambah 3.75 jam -> total minggu 18.75 jam (> 18 jam/minggu), meski harian <= 4 jam
+        $jadwalJumat = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-11',
+        ]);
+
+        $response = $this->actingAs($koordinator)->patch(route('jadwal-shift.update-lembur', $jadwalJumat), [
+            'jam_lembur' => 3.75,
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+        $response->assertInertiaFlash('toast.type', 'warning');
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalJumat->id, 'jam_lembur' => 3.75]);
+    }
+
+    public function test_master_shift_supports_jam_selesai_jumat_and_index_sends_hari_libur_dates(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+
+        $this->actingAs($hrd)->post(route('master.shift.store'), [
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+            'jam_selesai_jumat' => '16:30',
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('shifts', [
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+            'jam_selesai_jumat' => '16:30',
+        ]);
+
+        HariLibur::factory()->create(['tanggal' => '2030-05-01', 'keterangan' => 'Hari Buruh']);
+
+        $this->actingAs($hrd)
+            ->get(route('jadwal-shift.index', ['bulan' => 5, 'tahun' => 2030]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('shifts.0.jam_selesai_jumat', '16:30')
+                ->where('hariLiburDates', ['2030-05-01'])
             );
     }
 }

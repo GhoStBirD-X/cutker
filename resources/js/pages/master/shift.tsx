@@ -27,6 +27,7 @@ export default function MasterShift() {
         nama_shift: '',
         jam_mulai: '',
         jam_selesai: '',
+        jam_selesai_jumat: '',
     });
 
     const startEdit = (shift: Shift) => {
@@ -35,6 +36,7 @@ export default function MasterShift() {
             nama_shift: shift.nama_shift,
             jam_mulai: shift.jam_mulai,
             jam_selesai: shift.jam_selesai,
+            jam_selesai_jumat: shift.jam_selesai_jumat ?? '',
         });
     };
 
@@ -81,11 +83,11 @@ export default function MasterShift() {
 
                 <MasterNav />
 
-                <Card className="max-w-xl">
+                <Card className="max-w-3xl">
                     <CardContent>
                         <form
                             onSubmit={submit}
-                            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_110px_110px_auto]"
+                            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_115px_115px_145px_auto]"
                         >
                             <div className="grid gap-2">
                                 <Label htmlFor="nama_shift">Nama Shift</Label>
@@ -122,6 +124,25 @@ export default function MasterShift() {
                                 />
                                 <InputError message={errors.jam_selesai} />
                             </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="jam_selesai_jumat">
+                                    Selesai Jum&apos;at
+                                </Label>
+                                <Input
+                                    id="jam_selesai_jumat"
+                                    type="time"
+                                    value={data.jam_selesai_jumat}
+                                    onChange={(e) =>
+                                        setData(
+                                            'jam_selesai_jumat',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={errors.jam_selesai_jumat}
+                                />
+                            </div>
                             <div className="flex gap-2">
                                 <Button type="submit" disabled={processing}>
                                     {editing ? 'Simpan' : 'Tambah'}
@@ -137,6 +158,11 @@ export default function MasterShift() {
                                 )}
                             </div>
                         </form>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                            Kolom <strong>Selesai Jum&apos;at</strong> bersifat
+                            opsional untuk jam pulang khusus hari Jum&apos;at
+                            (mis. Shift 1 Pagi s/d 16:30 karena Jum&apos;atan).
+                        </p>
                     </CardContent>
                 </Card>
 
@@ -161,6 +187,13 @@ export default function MasterShift() {
                                     </div>
                                     <div className="text-muted-foreground">
                                         {shift.jam_mulai} - {shift.jam_selesai}
+                                        {shift.jam_selesai_jumat && (
+                                            <span className="ml-2 text-xs text-primary">
+                                                &middot; Jum&apos;at:{' '}
+                                                {shift.jam_mulai} -{' '}
+                                                {shift.jam_selesai_jumat}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                                 <div className="flex shrink-0 flex-wrap gap-2">

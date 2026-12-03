@@ -21,6 +21,7 @@ class ShiftRequest extends FormRequest
             'nama_shift' => ['required', 'string', 'max:255'],
             'jam_mulai' => ['required', 'date_format:H:i'],
             'jam_selesai' => ['required', 'date_format:H:i'],
+            'jam_selesai_jumat' => ['nullable', 'date_format:H:i'],
         ];
     }
 }

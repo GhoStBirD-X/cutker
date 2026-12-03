@@ -10,6 +10,7 @@ use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\Karyawan;
 use App\Models\PengajuanCuti;
+use App\Services\LemburService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -23,6 +24,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class LaporanCutiController extends Controller
 {
     use HasPerPage;
+
+    public function __construct(public LemburService $lemburService) {}
 
     public function index(Request $request): Response
     {
@@ -74,43 +77,53 @@ class LaporanCutiController extends Controller
     }
 
     /**
-     * Total jam lembur per karyawan pada periode & departemen yang sama
-     * dengan filter laporan cuti (dari/sampai dicocokkan ke tanggal jadwal).
+     * Total jam lembur dan poin TUL (PP 35/2021) per karyawan pada periode &
+     * departemen yang sama dengan filter laporan cuti.
      *
-     * @return Collection<int, array{karyawan_id: int, nama: string, departemen: string, total_jam_lembur: float}>
+     * @return Collection<int, array{
+     *     karyawan_id: int,
+     *     nama: string,
+     *     departemen: string,
+     *     total_jam_lembur: float,
+     *     total_poin_tul: float,
+     *     jam_hari_kerja: float,
+     *     poin_tul_hari_kerja: float,
+     *     jam_hari_libur: float,
+     *     poin_tul_hari_libur: float,
+     *     jumlah_hari_lembur: int,
+     *     jumlah_berhak_makan: int,
+     *     melebihi_batas_harian: bool,
+     *     melebihi_batas_mingguan: bool
+     * }>
      */
     protected function lemburSummary(Request $request): Collection
     {
         $filters = $this->filters($request);
 
-        return JadwalShift::query()
+        $jadwals = JadwalShift::query()
             ->with('karyawan.departemen')
             ->whereNotNull('jam_lembur')
+            ->where('jam_lembur', '>', 0)
             ->when($filters['departemen_id'], fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $filters['departemen_id'])))
             ->when($filters['karyawan_id'], fn ($query) => $query->where('karyawan_id', $filters['karyawan_id']))
             ->when($filters['dari'], fn ($query) => $query->whereDate('tanggal', '>=', $filters['dari']))
             ->when($filters['sampai'], fn ($query) => $query->whereDate('tanggal', '<=', $filters['sampai']))
-            ->get()
+            ->get();
+
+        if ($jadwals->isEmpty()) {
+            return collect();
+        }
+
+        $tanggalLibur = $this->lemburService->tanggalLiburDalamRentang(
+            $jadwals->min('tanggal'),
+            $jadwals->max('tanggal'),
+        );
+
+        return $jadwals
             ->groupBy('karyawan_id')
-            ->map($this->ringkasLembur(...))
+            ->map(fn (Collection $items): array => $this->lemburService->ringkasUntukKaryawan($items, $tanggalLibur))
             ->sortBy('nama')
             ->values();
-    }
-
-    /**
-     * @param  Collection<int, JadwalShift>  $items
-     * @return array{karyawan_id: int, nama: string, departemen: string, total_jam_lembur: float}
-     */
-    protected function ringkasLembur(Collection $items): array
-    {
-        $karyawan = $items->firstOrFail()->karyawan;
-
-        return [
-            'karyawan_id' => $karyawan->id,
-            'nama' => $karyawan->nama,
-            'departemen' => $karyawan->departemen->nama_departemen,
-            'total_jam_lembur' => (float) $items->sum('jam_lembur'),
-        ];
     }
 
     /**
