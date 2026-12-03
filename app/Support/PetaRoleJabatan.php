@@ -23,6 +23,7 @@ class PetaRoleJabatan
     public const PETA = [
         'kepala bagian' => 'kepala_bagian',
         'koordinator shift' => 'koordinator_shift',
+        'leader' => 'koordinator_shift',
         'staff hrd' => 'hrd',
         'manager' => 'manager',
         'administrator sistem' => 'admin',

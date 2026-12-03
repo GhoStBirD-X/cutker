@@ -6,6 +6,7 @@ use App\Enums\StatusApproval;
 use App\Enums\StatusPengajuan;
 use App\Exceptions\ApprovalSudahDiprosesException;
 use App\Models\Approval;
+use App\Models\JadwalShift;
 use App\Models\Karyawan;
 use App\Models\PengajuanCuti;
 use App\Models\SaldoCuti;
@@ -248,7 +249,9 @@ class ApprovalService
     }
 
     /**
-     * Approval final (Manager): potong saldo cuti & tandai pengajuan disetujui.
+     * Approval final (Manager): potong saldo cuti, tandai pengajuan disetujui,
+     * dan hapus jadwal shift karyawan yang bertabrakan pada rentang tanggal cuti
+     * (jika ditolak atau dibatalkan sebelum final, jadwal shift tetap utuh).
      */
     protected function setujuiFinal(PengajuanCuti $pengajuan): void
     {
@@ -266,6 +269,12 @@ class ApprovalService
         ]);
 
         $pengajuan->update(['status' => StatusPengajuan::Disetujui]);
+
+        JadwalShift::query()
+            ->where('karyawan_id', $pengajuan->karyawan_id)
+            ->whereDate('tanggal', '>=', $pengajuan->tanggal_mulai->toDateString())
+            ->whereDate('tanggal', '<=', $pengajuan->tanggal_selesai->toDateString())
+            ->delete();
 
         $pengajuan->karyawan->user?->notify(new PengajuanCutiDisetujui($pengajuan));
     }

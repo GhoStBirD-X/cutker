@@ -10,7 +10,6 @@ use App\Rules\CutiBesarSetelahCutiTahunanHabis;
 use App\Rules\MasaKerjaMencukupi;
 use App\Rules\SesuaiDurasiAlasanCuti;
 use App\Rules\SesuaiGenderJenisCuti;
-use App\Rules\TidakBentrokJadwalShift;
 use App\Rules\TidakOverlapPengajuanCuti;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -103,7 +102,6 @@ class StorePengajuanCutiRequest extends FormRequest
                 'date',
                 'after_or_equal:tanggal_mulai',
                 new TidakOverlapPengajuanCuti($karyawan->id, $tanggalMulai),
-                new TidakBentrokJadwalShift($karyawan->id, $tanggalMulai),
                 new SesuaiDurasiAlasanCuti($tanggalMulai, $alasanCutiId),
             ],
             'alasan' => ['required', 'string', 'max:255'],

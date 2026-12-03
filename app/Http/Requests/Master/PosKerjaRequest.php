@@ -25,6 +25,7 @@ class PosKerjaRequest extends FormRequest
         return [
             'nama_pos' => ['required', 'string', 'max:255', Rule::unique('pos_kerjas', 'nama_pos')->ignore($posKerja)],
             'keterangan' => ['nullable', 'string', 'max:255'],
+            'urutan' => ['nullable', 'integer', 'min:0', 'max:9999'],
         ];
     }
 }

@@ -27,7 +27,7 @@ class PosKerjaController extends Controller
                     ->where('nama_pos', 'like', "%{$search}%")
                     ->orWhere('keterangan', 'like', "%{$search}%"),
             )
-            ->orderBy('nama_pos')
+            ->urut()
             ->paginate($this->resolvePerPage($request))
             ->withQueryString();
 
@@ -39,7 +39,13 @@ class PosKerjaController extends Controller
 
     public function store(PosKerjaRequest $request): RedirectResponse
     {
-        PosKerja::query()->create($request->validated());
+        $data = $request->validated();
+
+        if (! isset($data['urutan'])) {
+            $data['urutan'] = (int) PosKerja::query()->max('urutan') + 1;
+        }
+
+        PosKerja::query()->create($data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Pos kerja berhasil ditambahkan.']);
 
@@ -48,7 +54,13 @@ class PosKerjaController extends Controller
 
     public function update(PosKerjaRequest $request, PosKerja $posKerja): RedirectResponse
     {
-        $posKerja->update($request->validated());
+        $data = $request->validated();
+
+        if (! array_key_exists('urutan', $data) || $data['urutan'] === null) {
+            unset($data['urutan']);
+        }
+
+        $posKerja->update($data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Pos kerja berhasil diperbarui.']);
 

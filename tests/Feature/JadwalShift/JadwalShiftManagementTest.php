@@ -478,10 +478,76 @@ class JadwalShiftManagementTest extends TestCase
             ->assertForbidden();
 
         $this->actingAs($karyawan)
+            ->patch(route('jadwal-shift.update', $jadwal), [
+                'shift_id' => $jadwal->shift_id,
+                'pos_kerja_id' => $pos->id,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($karyawan)
             ->post(route('jadwal-shift.pos-kerja-massal'), [
                 'jadwal_shift_ids' => [$jadwal->id],
                 'pos_kerja_id' => $pos->id,
             ])
             ->assertForbidden();
+    }
+
+    public function test_koordinator_can_update_shift_pos_kerja_and_lembur_in_one_request(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $posAwal = PosKerja::factory()->create(['nama_pos' => 'Pos A', 'urutan' => 1]);
+        $posBaru = PosKerja::factory()->create(['nama_pos' => 'Pos B', 'urutan' => 2]);
+
+        $jadwal = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shiftPagi->id,
+            'pos_kerja_id' => $posAwal->id,
+        ]);
+
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update', $jadwal), [
+                'shift_id' => $shiftSiang->id,
+                'pos_kerja_id' => $posBaru->id,
+                'jam_lembur' => 2.5,
+                'catatan_lembur' => 'Kejar target produksi',
+            ])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', [
+            'id' => $jadwal->id,
+            'shift_id' => $shiftSiang->id,
+            'pos_kerja_id' => $posBaru->id,
+            'jam_lembur' => 2.5,
+            'catatan_lembur' => 'Kejar target produksi',
+        ]);
+    }
+
+    public function test_index_orders_pos_kerjas_by_urutan_and_shifts_by_jam_mulai(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+
+        PosKerja::factory()->create(['nama_pos' => 'Z Machining', 'urutan' => 1]);
+        PosKerja::factory()->create(['nama_pos' => 'A Cleaning', 'urutan' => 2]);
+
+        $this->actingAs($hrd)
+            ->get(route('jadwal-shift.index', [
+                'bulan' => now()->month,
+                'tahun' => now()->year,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('shifts.0.nama_shift', 'Pagi')
+                ->where('shifts.1.nama_shift', 'Siang')
+                ->where('shifts.2.nama_shift', 'Malam')
+                ->where('posKerjas.0.nama_pos', 'Z Machining')
+                ->where('posKerjas.1.nama_pos', 'A Cleaning')
+            );
     }
 }

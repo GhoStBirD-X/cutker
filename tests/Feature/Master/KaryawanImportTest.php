@@ -146,6 +146,26 @@ class KaryawanImportTest extends TestCase
         $response->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
 
+    public function test_import_maps_leader_jabatan_to_koordinator_shift_role(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        Departemen::factory()->create(['nama_departemen' => 'Produksi']);
+        Jabatan::factory()->create(['nama_jabatan' => 'Leader']);
+
+        $csv = "nip,nama,email,no_hp,jenis_kelamin,departemen,jabatan,tanggal_masuk,status,tipe_karyawan,tanggal_akhir_kontrak\n".
+            "20250099,Slamet Leader,slamet.leader@pabrik.test,081234567890,laki_laki,Produksi,Leader,2020-01-01,aktif,tetap,\n";
+
+        $response = $this->actingAs($hrd)->post(route('master.karyawan.import'), [
+            'file' => $this->csvFile($csv),
+        ]);
+
+        $response->assertRedirect();
+        $response->assertInertiaFlash('importKredensial.0.role', 'koordinator_shift');
+
+        $leader = User::query()->where('email', 'slamet.leader@pabrik.test')->firstOrFail();
+        $this->assertTrue($leader->hasRole('koordinator_shift'));
+    }
+
     public function test_karyawan_cannot_access_import_route(): void
     {
         $karyawan = $this->karyawanUser('karyawan');

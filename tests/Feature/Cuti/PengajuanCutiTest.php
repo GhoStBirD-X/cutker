@@ -5,6 +5,7 @@ namespace Tests\Feature\Cuti;
 use App\Enums\JenisKelamin;
 use App\Enums\StatusApproval;
 use App\Models\AlasanCuti;
+use App\Models\Approval;
 use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
@@ -796,10 +797,12 @@ class PengajuanCutiTest extends TestCase
         return PengajuanCuti::query()->where('karyawan_id', $karyawan->id)->firstOrFail();
     }
 
-    public function test_leave_request_is_rejected_when_it_conflicts_with_shift_schedule(): void
+    public function test_leave_request_is_allowed_with_shift_and_shift_stays_if_rejected_or_pending(): void
     {
+        $this->travelTo(now()->next('Monday'));
+
         $karyawan = $this->karyawanUser('karyawan')->karyawan;
-        $this->karyawanUser('kepala_bagian', ['departemen_id' => $karyawan->departemen_id]);
+        $kepalaBagian = $this->karyawanUser('kepala_bagian', ['departemen_id' => $karyawan->departemen_id]);
 
         $jenisCuti = JenisCuti::factory()->create();
         SaldoCuti::factory()->create([
@@ -811,21 +814,112 @@ class PengajuanCutiTest extends TestCase
             'sisa' => 12,
         ]);
 
-        JadwalShift::factory()->create([
+        $tanggalCuti = now()->addDays(1);
+        $jadwal = JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->id,
             'shift_id' => Shift::factory(),
-            'tanggal' => now()->addDays(7),
+            'tanggal' => $tanggalCuti,
         ]);
 
         $response = $this->actingAs($karyawan->user)->post(route('cuti.store'), [
             'jenis_cuti_id' => $jenisCuti->id,
-            'tanggal_mulai' => now()->addDays(7)->toDateString(),
-            'tanggal_selesai' => now()->addDays(8)->toDateString(),
-            'alasan' => 'Acara lain',
+            'tanggal_mulai' => $tanggalCuti->toDateString(),
+            'tanggal_selesai' => $tanggalCuti->copy()->addDay()->toDateString(),
+            'alasan' => 'Acara keluarga',
         ]);
 
-        $response->assertSessionHasErrors('tanggal_selesai');
-        $this->assertDatabaseCount('pengajuan_cutis', 0);
+        $response->assertRedirect();
+        $response->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseCount('pengajuan_cutis', 1);
+        // Selama masih pending, jadwal shift tetap ada
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id]);
+
+        // Halaman jadwal shift menampilkan indikator cuti_pending
+        $this->actingAs($karyawan->user)
+            ->get(route('jadwal-shift.index', [
+                'bulan' => $tanggalCuti->month,
+                'tahun' => $tanggalCuti->year,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('jadwals.0.id', $jadwal->id)
+                ->where('jadwals.0.cuti_pending', true)
+            );
+
+        // Jika ditolak, jadwal shift tetap bertahan
+        $approval = Approval::query()->firstOrFail();
+        $this->actingAs($kepalaBagian)
+            ->post(route('approval.reject', $approval), ['catatan' => 'Sedang padat produksi'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id]);
+    }
+
+    public function test_conflicting_shift_schedules_are_removed_only_upon_final_approval(): void
+    {
+        $this->travelTo(now()->next('Monday'));
+
+        $karyawan = $this->karyawanUser('karyawan')->karyawan;
+        $kepalaBagian = $this->karyawanUser('kepala_bagian', ['departemen_id' => $karyawan->departemen_id]);
+        $hrd = $this->karyawanUser('hrd');
+        $manager = $this->karyawanUser('manager');
+
+        $jenisCuti = JenisCuti::factory()->create();
+        SaldoCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tahun' => now()->year,
+            'kuota' => 12,
+            'terpakai' => 0,
+            'sisa' => 12,
+        ]);
+
+        $hariPertama = now()->addDays(1);
+        $hariKedua = now()->addDays(2);
+        $hariDiluar = now()->addDays(3);
+
+        $jadwalHari1 = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'shift_id' => Shift::factory(),
+            'tanggal' => $hariPertama,
+        ]);
+        $jadwalHari2 = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'shift_id' => Shift::factory(),
+            'tanggal' => $hariKedua,
+        ]);
+        $jadwalDiluar = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'shift_id' => Shift::factory(),
+            'tanggal' => $hariDiluar,
+        ]);
+
+        $this->actingAs($karyawan->user)->post(route('cuti.store'), [
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tanggal_mulai' => $hariPertama->toDateString(),
+            'tanggal_selesai' => $hariKedua->toDateString(),
+            'alasan' => 'Urusan keluarga',
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        // Approve level 1 (Kepala Bagian) -> jadwal belum dihapus
+        $approvalKb = Approval::query()->where('level', 1)->firstOrFail();
+        $this->actingAs($kepalaBagian)->post(route('approval.approve', $approvalKb))->assertRedirect();
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalHari1->id]);
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalHari2->id]);
+
+        // Approve level 2 (HRD) -> jadwal belum dihapus
+        $approvalHrd = Approval::query()->where('level', 2)->firstOrFail();
+        $this->actingAs($hrd)->post(route('approval.approve', $approvalHrd))->assertRedirect();
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalHari1->id]);
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalHari2->id]);
+
+        // Approve level 3 (Manager, final) -> jadwal pada rentang cuti otomatis terhapus, di luar rentang tetap ada
+        $approvalManager = Approval::query()->where('level', 3)->firstOrFail();
+        $this->actingAs($manager)->post(route('approval.approve', $approvalManager))->assertRedirect();
+
+        $this->assertDatabaseMissing('jadwal_shifts', ['id' => $jadwalHari1->id]);
+        $this->assertDatabaseMissing('jadwal_shifts', ['id' => $jadwalHari2->id]);
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwalDiluar->id]);
     }
 
     public function test_mendadak_request_is_stored_with_its_justification(): void

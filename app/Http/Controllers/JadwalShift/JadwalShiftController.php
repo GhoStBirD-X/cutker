@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers\JadwalShift;
 
+use App\Enums\StatusPengajuan;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\JadwalShift\StoreJadwalShiftRequest;
+use App\Http\Requests\JadwalShift\UpdateJadwalShiftRequest;
 use App\Http\Requests\JadwalShift\UpdateLemburRequest;
 use App\Http\Requests\JadwalShift\UpdatePosKerjaRequest;
 use App\Models\Departemen;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\PengajuanCuti;
 use App\Models\PosKerja;
 use App\Models\Shift;
 use Illuminate\Http\RedirectResponse;
@@ -55,6 +58,27 @@ class JadwalShiftController extends Controller
                 ->when(! $bisaLihatSemua && ! $bisaLihatDepartemen, fn ($query) => $query->where('karyawan_id', $karyawan->id))
                 ->orderBy('tanggal')
                 ->get();
+
+            if ($jadwals->isNotEmpty()) {
+                $pendingCutis = PengajuanCuti::query()
+                    ->whereIn('karyawan_id', $jadwals->pluck('karyawan_id')->unique())
+                    ->where('status', StatusPengajuan::Pending)
+                    ->whereDate('tanggal_mulai', '<=', $akhir->toDateString())
+                    ->whereDate('tanggal_selesai', '>=', $awal->toDateString())
+                    ->get(['karyawan_id', 'tanggal_mulai', 'tanggal_selesai']);
+
+                $jadwals->each(function (JadwalShift $jadwal) use ($pendingCutis): void {
+                    $tanggal = $jadwal->tanggal->toDateString();
+                    $jadwal->setAttribute(
+                        'cuti_pending',
+                        $pendingCutis->contains(
+                            fn (PengajuanCuti $cuti) => $cuti->karyawan_id === $jadwal->karyawan_id
+                                && $cuti->tanggal_mulai->toDateString() <= $tanggal
+                                && $cuti->tanggal_selesai->toDateString() >= $tanggal,
+                        ),
+                    );
+                });
+            }
         }
 
         // Daftar karyawan untuk formulir "Tambah Jadwal Shift" hanya perlu
@@ -70,8 +94,8 @@ class JadwalShiftController extends Controller
 
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
-            'shifts' => Shift::all(),
-            'posKerjas' => PosKerja::query()->orderBy('nama_pos')->get(['id', 'nama_pos', 'keterangan']),
+            'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
+            'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
             'karyawans' => $karyawans,
             'departemens' => Departemen::all(),
             'filters' => ['bulan' => $bulan, 'tahun' => $tahun, 'departemen_id' => $departemenId],
@@ -130,6 +154,24 @@ class JadwalShiftController extends Controller
             'bulan' => $awal->month,
             'tahun' => $awal->year,
         ]);
+    }
+
+    public function update(UpdateJadwalShiftRequest $request, JadwalShift $jadwalShift): RedirectResponse
+    {
+        $this->authorize('update', $jadwalShift);
+
+        $data = $request->validated();
+
+        $jadwalShift->update([
+            'shift_id' => $data['shift_id'],
+            'pos_kerja_id' => $data['pos_kerja_id'] ?? null,
+            'jam_lembur' => $data['jam_lembur'] ?? null,
+            'catatan_lembur' => $data['catatan_lembur'] ?? null,
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Jadwal shift berhasil diperbarui.']);
+
+        return back();
     }
 
     public function updateLembur(UpdateLemburRequest $request, JadwalShift $jadwalShift): RedirectResponse

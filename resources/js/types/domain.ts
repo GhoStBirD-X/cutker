@@ -42,6 +42,7 @@ export type PosKerja = {
     id: number;
     nama_pos: string;
     keterangan: string | null;
+    urutan?: number;
     jadwal_shifts_count?: number;
 };
 
@@ -228,6 +229,7 @@ export type JadwalShift = {
     tanggal: string;
     jam_lembur: string | null;
     catatan_lembur: string | null;
+    cuti_pending?: boolean;
     karyawan?: Karyawan;
     shift?: Shift;
     pos_kerja?: PosKerja | null;

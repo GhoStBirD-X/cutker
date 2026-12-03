@@ -120,8 +120,31 @@ class PosKerjaManagementTest extends TestCase
         $this->seed(PosKerjaSeeder::class);
 
         $this->assertDatabaseCount('pos_kerjas', count(PosKerjaSeeder::DAFTAR_POS_KERJA));
-        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Machining CG line BYW']);
-        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 2DP (Before Mach)']);
-        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Section Head Prod/ENG']);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Machining CG line BYW', 'urutan' => 1]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 2DP (Before Mach)', 'urutan' => 16]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Section Head Prod/ENG', 'urutan' => 39]);
+    }
+
+    public function test_store_auto_increments_urutan_and_index_orders_by_urutan(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        PosKerja::factory()->create(['nama_pos' => 'Z Pos Pertama', 'urutan' => 1]);
+        PosKerja::factory()->create(['nama_pos' => 'A Pos Kedua', 'urutan' => 2]);
+
+        $this->actingAs($hrd)->post(route('master.pos-kerja.store'), [
+            'nama_pos' => 'B Pos Ketiga',
+            'keterangan' => null,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'B Pos Ketiga', 'urutan' => 3]);
+
+        $this->actingAs($hrd)
+            ->get(route('master.pos-kerja.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('posKerjas.data.0.nama_pos', 'Z Pos Pertama')
+                ->where('posKerjas.data.1.nama_pos', 'A Pos Kedua')
+                ->where('posKerjas.data.2.nama_pos', 'B Pos Ketiga')
+            );
     }
 }

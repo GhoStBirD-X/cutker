@@ -257,8 +257,9 @@ class CutiMassalService
     /**
      * Alasan karyawan dilewati dari cuti massal, atau null jika eligible.
      * Gender dicek ulang sebagai defense-in-depth (jangan percaya ID dari
-     * client mentah-mentah); overlap & bentrok jadwal shift meniru query
-     * TidakOverlapPengajuanCuti / TidakBentrokJadwalShift.
+     * client mentah-mentah); overlap meniru query TidakOverlapPengajuanCuti
+     * dan jadwal shift tetap dicek agar karyawan yang dijadwalkan masuk saat
+     * cuti massal tidak ikut terpotong.
      */
     protected function alasanTidakEligible(Karyawan $karyawan, JenisCuti $jenisCuti, Carbon $mulai, Carbon $selesai): ?string
     {

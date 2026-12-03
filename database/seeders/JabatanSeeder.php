@@ -16,6 +16,7 @@ class JabatanSeeder extends Seeder
             'Staff Cleaning Service',
             'Kepala Bagian',
             'Koordinator Shift',
+            'Leader',
             'Staff HRD',
             'Manager',
             'Administrator Sistem',

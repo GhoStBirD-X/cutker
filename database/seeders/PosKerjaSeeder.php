@@ -57,6 +57,10 @@ class PosKerjaSeeder extends Seeder
     public function run(): void
     {
         collect(self::DAFTAR_POS_KERJA)
-            ->each(fn (string $namaPos) => PosKerja::query()->firstOrCreate(['nama_pos' => $namaPos]));
+            ->values()
+            ->each(fn (string $namaPos, int $index) => PosKerja::query()->updateOrCreate(
+                ['nama_pos' => $namaPos],
+                ['urutan' => $index + 1],
+            ));
     }
 }

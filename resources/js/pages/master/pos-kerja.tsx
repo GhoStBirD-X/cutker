@@ -29,6 +29,7 @@ export default function MasterPosKerja() {
     const { data, setData, post, put, processing, errors, reset } = useForm({
         nama_pos: '',
         keterangan: '',
+        urutan: '',
     });
 
     const startEdit = (posKerja: PosKerja) => {
@@ -36,6 +37,7 @@ export default function MasterPosKerja() {
         setData({
             nama_pos: posKerja.nama_pos,
             keterangan: posKerja.keterangan ?? '',
+            urutan: posKerja.urutan != null ? String(posKerja.urutan) : '',
         });
     };
 
@@ -84,11 +86,11 @@ export default function MasterPosKerja() {
 
                 {isHrdAdmin && <MasterNav />}
 
-                <Card className="max-w-2xl">
+                <Card className="max-w-3xl">
                     <CardContent>
                         <form
                             onSubmit={submit}
-                            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_96px_auto]"
                         >
                             <div className="grid gap-2">
                                 <Label htmlFor="nama_pos">Nama Pos Kerja</Label>
@@ -115,6 +117,21 @@ export default function MasterPosKerja() {
                                     }
                                 />
                                 <InputError message={errors.keterangan} />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="urutan">Urutan</Label>
+                                <Input
+                                    id="urutan"
+                                    type="number"
+                                    min={0}
+                                    max={9999}
+                                    placeholder="Auto"
+                                    value={data.urutan}
+                                    onChange={(e) =>
+                                        setData('urutan', e.target.value)
+                                    }
+                                />
+                                <InputError message={errors.urutan} />
                             </div>
                             <div className="flex gap-2">
                                 <Button type="submit" disabled={processing}>
@@ -155,7 +172,12 @@ export default function MasterPosKerja() {
                                 className="flex flex-col gap-3 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
                             >
                                 <div>
-                                    <div className="font-medium">
+                                    <div className="flex items-center gap-2 font-medium">
+                                        {posKerja.urutan != null && (
+                                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                                                #{posKerja.urutan}
+                                            </span>
+                                        )}
                                         {posKerja.nama_pos}
                                     </div>
                                     <div className="text-muted-foreground">
