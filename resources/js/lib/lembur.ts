@@ -7,7 +7,6 @@ export const BATAS_LEMBUR_HARIAN_HARI_KERJA = 4; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_LEMBUR_MINGGUAN_HARI_KERJA = 18; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_HAK_MAKAN_LEMBUR = 4; // PP 35/2021 Ps. 29 ayat (1) huruf c
 export const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
-export const JAM_SHIFT_HARI_LIBUR = 8; // 1 shift penuh di Sabtu/Minggu/Tanggal Merah = 8 jam = 17 TUL
 
 export const PRESET_JAM_LEMBUR = [0.5, 1, 1.5, 2, 3, 4, 8] as const;
 
@@ -270,7 +269,6 @@ function roundDecimal(val: number, digits = 4): number {
 
 export type HasilHitungTulJadwal = HasilHitungTul & {
     jamTambahan: number;
-    otomatisShiftLibur: boolean;
 };
 
 /**
@@ -368,37 +366,26 @@ export function hitungTul(
 }
 
 /**
- * Hitung poin TUL untuk sebuah jadwal shift:
- * Pada Sabtu, Minggu, atau Tanggal Merah, jadwal shift otomatis dihitung
- * 1 shift penuh (8 jam = 17 TUL), ditambah kolom jam_lembur jika diisi.
+ * Hitung poin TUL untuk nilai jam_lembur (tidak otomatis dari shift reguler
+ * pada hari Sabtu/Minggu/Tanggal Merah karena OT dikelola terpisah).
  */
 export function hitungTulJadwal(
-    jamLemburTambahan: string | number | null | undefined,
+    jamLembur: string | number | null | undefined,
     tanggal: string,
     hariLiburDates?: ReadonlySet<string> | readonly string[],
 ): HasilHitungTulJadwal {
-    const libur = isHariLibur(tanggal, hariLiburDates);
-    const tambahan = parseJamLembur(jamLemburTambahan);
-    const jamEfektif = libur
-        ? roundDecimal(JAM_SHIFT_HARI_LIBUR + tambahan, 2)
-        : tambahan;
+    const jam = parseJamLembur(jamLembur);
 
     return {
-        ...hitungTul(jamEfektif, tanggal, hariLiburDates),
-        jamTambahan: tambahan,
-        otomatisShiftLibur: libur,
+        ...hitungTul(jam, tanggal, hariLiburDates),
+        jamTambahan: jam,
     };
 }
 
 export function adaLemburJadwal(
-    jamLemburTambahan: string | number | null | undefined,
-    tanggal: string,
-    hariLiburDates?: ReadonlySet<string> | readonly string[],
+    jamLembur: string | number | null | undefined,
 ): boolean {
-    return (
-        isHariLibur(tanggal, hariLiburDates) ||
-        parseJamLembur(jamLemburTambahan) > 0
-    );
+    return parseJamLembur(jamLembur) > 0;
 }
 
 export function formatAngkaId(nilai: number, maxFractionDigits = 3): string {

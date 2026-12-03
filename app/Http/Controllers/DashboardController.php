@@ -92,11 +92,7 @@ class DashboardController extends Controller
             $data['jadwalShiftTerdekat'] = $jadwalMendatangSemua->take(5)->values();
 
             $data['jadwalLemburMendatang'] = $jadwalMendatangSemua
-                ->filter(function (JadwalShift $jadwal) use ($hariLiburDates): bool {
-                    $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal, $hariLiburDates);
-
-                    return $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur) > 0.0;
-                })
+                ->filter(fn (JadwalShift $jadwal): bool => $jadwal->jam_lembur !== null && (float) $jadwal->jam_lembur > 0.0)
                 ->take(5)
                 ->values();
 

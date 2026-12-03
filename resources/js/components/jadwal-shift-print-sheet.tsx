@@ -4,9 +4,7 @@ import {
     formatJamShift,
     formatPoinTul,
     hitungTul,
-    isHariLibur,
     isJamJumatAktif,
-    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
@@ -47,13 +45,11 @@ export function JadwalShiftPrintSheet({
     rows,
     hariLiburDates,
 }: Props) {
-    const isLibur = isHariLibur(selectedDate, hariLiburDates);
     const nomorPerShift = new Map<number, number>();
     const nomorSlot = new Map<string, number>();
 
     // Hitung total jam & poin TUL kumulatif per karyawan pada hari ini
     const jamPerKaryawan = new Map<number, number>();
-    const shiftRegulerKaryawan = new Set<number>();
 
     const slotsByRowShift = new Map<string, PrintSlot[]>();
 
@@ -85,17 +81,7 @@ export function JadwalShiftPrintSheet({
                 nomorPerShift.set(shift.id, nextNo);
                 nomorSlot.set(slot.key, nextNo);
 
-                if (slot.kind === 'jadwal') {
-                    shiftRegulerKaryawan.add(slot.jadwal.karyawan_id);
-
-                    if (isLibur) {
-                        jamPerKaryawan.set(
-                            slot.jadwal.karyawan_id,
-                            (jamPerKaryawan.get(slot.jadwal.karyawan_id) ?? 0) +
-                                JAM_SHIFT_HARI_LIBUR,
-                        );
-                    }
-                } else {
+                if (slot.kind === 'lembur') {
                     jamPerKaryawan.set(
                         slot.lembur.karyawan_id,
                         (jamPerKaryawan.get(slot.lembur.karyawan_id) ?? 0) +
@@ -230,9 +216,7 @@ export function JadwalShiftPrintSheet({
                                             `${row.key}-${shift.id}`,
                                         ) ?? [])[slotIdx];
                                         const isOtSlot =
-                                            slot?.kind === 'lembur' ||
-                                            (slot?.kind === 'jadwal' &&
-                                                isLibur);
+                                            slot?.kind === 'lembur';
 
                                         const karyawan =
                                             slot?.kind === 'jadwal'
@@ -275,17 +259,6 @@ export function JadwalShiftPrintSheet({
                                                                 )}
                                                             </strong>
                                                         )}
-                                                        {slot?.kind ===
-                                                            'jadwal' &&
-                                                            isLibur && (
-                                                                <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
-                                                                    OT{' '}
-                                                                    {
-                                                                        JAM_SHIFT_HARI_LIBUR
-                                                                    }
-                                                                    j (17 TUL)
-                                                                </strong>
-                                                            )}
                                                         {slot?.kind ===
                                                             'jadwal' &&
                                                             slot.jadwal

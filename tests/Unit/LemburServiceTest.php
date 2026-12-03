@@ -86,12 +86,12 @@ class LemburServiceTest extends TestCase
         $this->assertTrue($hasil12['berhak_makan']);
     }
 
-    public function test_jam_lembur_efektif_otomatis_8_jam_pada_hari_libur_sabtu_minggu_tanggal_merah(): void
+    public function test_jam_lembur_efektif_menggunakan_jam_input_langsung_tanpa_otomatis_8_jam(): void
     {
-        $this->assertSame(8.0, $this->service->jamLemburEfektif(0.0, true));
-        $this->assertSame(10.0, $this->service->jamLemburEfektif(2.0, true));
-        $this->assertSame(0.0, $this->service->jamLemburEfektif(0.0, false));
-        $this->assertSame(1.5, $this->service->jamLemburEfektif(1.5, false));
+        $this->assertSame(0.0, $this->service->jamLemburEfektif(0.0));
+        $this->assertSame(0.0, $this->service->jamLemburEfektif(-2.0));
+        $this->assertSame(1.5, $this->service->jamLemburEfektif(1.5));
+        $this->assertSame(8.0, $this->service->jamLemburEfektif(8.0));
     }
 
     public function test_rentang_lembur_memberi_jeda_istirahat_15_menit_setelah_selesai_shift_dan_16_30_hari_jumat(): void

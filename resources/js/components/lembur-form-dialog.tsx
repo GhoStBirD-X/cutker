@@ -139,7 +139,7 @@ export function LemburFormDialog({
                         ? String(prefillPosKerjaId)
                         : '',
                 jam_lembur: isHariLibur(selectedDate, hariLiburDates)
-                    ? '2'
+                    ? '8'
                     : '2',
                 catatan: '',
             });
@@ -430,12 +430,7 @@ export function LemburFormDialog({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="ot_jam_lembur">
-                            {isHariLibur(previewTanggal, hariLiburDates) &&
-                            previewJadwalReguler
-                                ? 'Durasi OT Tambahan di Atas 8 Jam (jam)'
-                                : 'Durasi OT (jam)'}
-                        </Label>
+                        <Label htmlFor="ot_jam_lembur">Durasi OT (jam)</Label>
                         <LemburStepper
                             id="ot_jam_lembur"
                             value={data.jam_lembur}
@@ -448,9 +443,6 @@ export function LemburFormDialog({
                             hariLiburDates={hariLiburDates}
                             jamKerjaMingguLain={previewMingguLain}
                             jamOtLainHariIni={previewOtLainHariIni}
-                            adaShiftRegulerHariIni={Boolean(
-                                previewJadwalReguler,
-                            )}
                         />
                         <InputError message={errors.jam_lembur} />
                     </div>

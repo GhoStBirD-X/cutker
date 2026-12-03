@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
  *   - Jam ke-2 dst.: 2x TUL
  *   - Dihitung kumulatif per karyawan per hari (meski OT di lebih dari satu Pos Kerja).
  * - Hari istirahat mingguan (Sabtu/Minggu) atau hari libur resmi / tanggal merah:
- *   - Masuk 1 shift reguler otomatis terhitung 8 jam = 17 TUL (+ jam OT tambahan bila ada).
+ *   - Dihitung dari penugasan OT terpisah (`lemburs`) dengan tarif hari libur:
  *   - Jam ke-1 s/d ke-7: 2x TUL (7 x 2 = 14)
  *   - Jam ke-8: 3x TUL (1 x 3 = 3 -> total 8 jam = 17 TUL)
  *   - Jam ke-9 dst.: 4x TUL
@@ -37,8 +37,6 @@ class LemburService
     public const BATAS_HAK_MAKAN = 4.0;
 
     public const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
-
-    public const JAM_SHIFT_HARI_LIBUR = 8.0;
 
     /**
      * Ambil daftar string tanggal "Y-m-d" hari libur terdaftar pada rentang tanggal.
@@ -84,24 +82,13 @@ class LemburService
     }
 
     /**
-     * Hitung total jam lembur efektif untuk satu hari pada seorang karyawan:
-     * - Pada Sabtu, Minggu, atau Tanggal Merah:
-     *   - Bila memiliki jadwal shift reguler: otomatis 8 jam (17 TUL) + jam entri OT tambahan.
-     *   - Bila hanya memiliki entri OT terpisah (tanpa shift reguler): total jam entri OT.
-     * - Pada hari kerja biasa: total jam entri OT kumulatif hari tersebut.
+     * Normalisasi durasi jam lembur efektif (>= 0, dibulatkan 2 desimal).
+     * OT hanya dihitung dari penugasan OT terpisah (tidak otomatis dari shift
+     * reguler pada hari Sabtu, Minggu, atau Tanggal Merah).
      */
-    public function jamLemburEfektif(
-        float $jamLemburTambahan,
-        bool $isHariLibur,
-        bool $adaShiftReguler = true,
-    ): float {
-        $tambahan = max(0.0, round($jamLemburTambahan, 2));
-
-        if ($isHariLibur && $adaShiftReguler) {
-            return round(self::JAM_SHIFT_HARI_LIBUR + $tambahan, 2);
-        }
-
-        return $tambahan;
+    public function jamLemburEfektif(float $jamLembur): float
+    {
+        return max(0.0, round($jamLembur, 2));
     }
 
     /**
@@ -419,10 +406,9 @@ class LemburService
             $jadwalHari = $jadwalsByDate->get($dateStr);
             $lemburHari = $lembursByDate->get($dateStr);
 
-            $adaShiftReguler = $jadwalHari !== null && $jadwalHari->isNotEmpty();
             $jamEntri = (float) ($lemburHari?->sum('jam_lembur') ?? 0);
             $jamLegacy = (float) ($jadwalHari?->sum('jam_lembur') ?? 0);
-            $jamEfektif = $this->jamLemburEfektif($jamEntri + $jamLegacy, $isLibur, $adaShiftReguler);
+            $jamEfektif = $this->jamLemburEfektif($jamEntri + $jamLegacy);
 
             if ($jamEfektif <= 0.0) {
                 continue;

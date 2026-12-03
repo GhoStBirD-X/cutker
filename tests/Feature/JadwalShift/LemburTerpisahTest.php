@@ -118,7 +118,7 @@ class LemburTerpisahTest extends TestCase
             );
     }
 
-    public function test_shift_libur_sabtu_ditambah_ot_terpisah_di_pos_lain_menghasilkan_25_tul(): void
+    public function test_shift_reguler_sabtu_tidak_otomatis_ot_dan_ot_terpisah_sabtu_mendapat_17_dan_25_tul(): void
     {
         $hrd = $this->karyawanUser('hrd');
         $karyawan = $this->karyawanUser('karyawan');
@@ -126,7 +126,7 @@ class LemburTerpisahTest extends TestCase
         $posA = PosKerja::factory()->create(['nama_pos' => 'Pos A']);
         $posB = PosKerja::factory()->create(['nama_pos' => 'Pos B']);
 
-        // 2030-01-05 = Sabtu: shift reguler (otomatis 8 jam = 17 TUL) + OT 2 jam di Pos B -> 10 jam = 25 TUL
+        // 2030-01-05 = Sabtu: shift reguler saja tidak lagi otomatis OT
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
@@ -135,6 +135,31 @@ class LemburTerpisahTest extends TestCase
             'jam_lembur' => null,
         ]);
 
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['dari' => '2030-01-01', 'sampai' => '2030-01-31']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('lemburSummary', 0));
+
+        // Tambah entri OT terpisah 8 jam di Pos A -> 17 TUL
+        Lembur::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'pos_kerja_id' => $posA->id,
+            'tanggal' => '2030-01-05',
+            'jam_lembur' => 8,
+        ]);
+
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['dari' => '2030-01-01', 'sampai' => '2030-01-31']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('lemburSummary.0.total_jam_lembur', 8)
+                ->where('lemburSummary.0.total_poin_tul', 17)
+                ->where('lemburSummary.0.jam_hari_libur', 8)
+                ->where('lemburSummary.0.poin_tul_hari_libur', 17)
+            );
+
+        // Tambah entri OT terpisah 2 jam di Pos B -> kumulatif 10 jam = 25 TUL
         Lembur::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,

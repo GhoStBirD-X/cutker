@@ -6,6 +6,7 @@ use App\Models\AlasanCuti;
 use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\Shift;
 use Database\Seeders\RoleSeeder;
@@ -31,12 +32,19 @@ class LaporanCutiTest extends TestCase
         $karyawan = $this->karyawanUser('karyawan');
         $shift = Shift::factory()->create();
 
-        // 2030-01-05 = Sabtu (cukup dijadwalkan shift tanpa isi jam_lembur -> otomatis 8 jam = 17 TUL)
+        // 2030-01-05 = Sabtu shift reguler tanpa entri OT -> TIDAK otomatis terhitung lembur
         JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
             'tanggal' => '2030-01-05',
             'jam_lembur' => null,
+        ]);
+        // 2030-01-06 = Minggu dengan penugasan OT terpisah 8 jam -> 17 TUL
+        Lembur::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-06',
+            'jam_lembur' => 8,
         ]);
         // 2030-01-10 = Kamis (hari kerja: 1 x 1.5 + 0.5 x 2 = 2.5 TUL)
         JadwalShift::factory()->create([
@@ -85,7 +93,8 @@ class LaporanCutiTest extends TestCase
         $karyawan = $this->karyawanUser('karyawan');
         $shift = Shift::factory()->create();
 
-        // 2030-01-01 = Selasa, tapi didaftarkan sebagai tanggal merah (otomatis 8 jam = 17 TUL)
+        // 2030-01-01 = Selasa yang didaftarkan sebagai tanggal merah.
+        // Shift reguler tanpa jam_lembur tidak otomatis OT; penugasan OT terpisah 8 jam -> 17 TUL.
         HariLibur::factory()->create([
             'tanggal' => '2030-01-01',
             'keterangan' => 'Tahun Baru',
@@ -98,12 +107,19 @@ class LaporanCutiTest extends TestCase
             'jam_lembur' => null,
         ]);
 
-        // 2030-01-06 = Minggu dengan tambahan lembur 2 jam -> total 10 jam = 7x2 + 1x3 + 2x4 = 25 TUL
-        JadwalShift::factory()->create([
+        Lembur::factory()->create([
+            'karyawan_id' => $karyawan->karyawan->id,
+            'shift_id' => $shift->id,
+            'tanggal' => '2030-01-01',
+            'jam_lembur' => 8,
+        ]);
+
+        // 2030-01-06 = Minggu dengan penugasan OT 10 jam -> 7x2 + 1x3 + 2x4 = 25 TUL
+        Lembur::factory()->create([
             'karyawan_id' => $karyawan->karyawan->id,
             'shift_id' => $shift->id,
             'tanggal' => '2030-01-06',
-            'jam_lembur' => 2,
+            'jam_lembur' => 10,
         ]);
 
         // Minggu kedua (Senin 2030-01-07 s/d Kamis 2030-01-10): 4 x 5.25 jam = 21 jam (> 4j/hari & > 18j/minggu)

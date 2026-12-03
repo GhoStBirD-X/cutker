@@ -6,7 +6,6 @@ use App\Enums\StatusIzinLembur;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
 use App\Models\Lembur;
-use App\Services\LemburService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -72,11 +71,7 @@ class StoreIzinLemburRequest extends FormRequest
                         return;
                     }
 
-                    $lemburService = app(LemburService::class);
-                    $isLibur = $lemburService->isHariLibur($jadwal->tanggal);
-                    $jamEfektif = $lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
-
-                    if ($jamEfektif <= 0.0) {
+                    if ($jadwal->jam_lembur === null || (float) $jadwal->jam_lembur <= 0.0) {
                         $fail('Jadwal shift ini tidak memiliki perintah lembur.');
 
                         return;

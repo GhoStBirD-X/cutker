@@ -54,7 +54,6 @@ import {
     hitungTul,
     hitungTulJadwal,
     isHariLibur,
-    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -867,18 +866,7 @@ export default function JadwalShiftCalendar() {
     }, [lemburTanggalTerpilih, cariMatriks]);
 
     const ringkasanOtHariIni = useMemo(() => {
-        const isLibur = isHariLibur(selectedDate, hariLiburSet);
         const jamByKaryawan = new Map<number, number>();
-
-        if (isLibur) {
-            for (const jadwal of jadwalTanggalTerpilih) {
-                jamByKaryawan.set(
-                    jadwal.karyawan_id,
-                    (jamByKaryawan.get(jadwal.karyawan_id) ?? 0) +
-                        JAM_SHIFT_HARI_LIBUR,
-                );
-            }
-        }
 
         for (const lembur of lemburTanggalTerpilih) {
             jamByKaryawan.set(
@@ -886,6 +874,16 @@ export default function JadwalShiftCalendar() {
                 (jamByKaryawan.get(lembur.karyawan_id) ?? 0) +
                     Number(lembur.jam_lembur),
             );
+        }
+
+        for (const jadwal of jadwalTanggalTerpilih) {
+            if (jadwal.jam_lembur && Number(jadwal.jam_lembur) > 0) {
+                jamByKaryawan.set(
+                    jadwal.karyawan_id,
+                    (jamByKaryawan.get(jadwal.karyawan_id) ?? 0) +
+                        Number(jadwal.jam_lembur),
+                );
+            }
         }
 
         let totalJam = 0;
@@ -1461,13 +1459,7 @@ export default function JadwalShiftCalendar() {
                             );
 
                             for (const j of items) {
-                                if (
-                                    adaLemburJadwal(
-                                        j.jam_lembur,
-                                        j.tanggal,
-                                        hariLiburSet,
-                                    )
-                                ) {
+                                if (adaLemburJadwal(j.jam_lembur)) {
                                     otKaryawanSet.add(j.karyawan_id);
                                 }
                             }
@@ -1540,20 +1532,23 @@ export default function JadwalShiftCalendar() {
                                             {bisaLihatSemuaDepartemen
                                                 ? `OT ${jumlahOt}`
                                                 : `OT ${formatDurasiLembur(
-                                                      otHariIni.length > 0
-                                                          ? otHariIni.reduce(
-                                                                (s, l) =>
-                                                                    s +
-                                                                    Number(
-                                                                        l.jam_lembur,
-                                                                    ),
-                                                                isLibur &&
-                                                                    items.length >
-                                                                        0
-                                                                    ? JAM_SHIFT_HARI_LIBUR
-                                                                    : 0,
-                                                            )
-                                                          : JAM_SHIFT_HARI_LIBUR,
+                                                      otHariIni.reduce(
+                                                          (s, l) =>
+                                                              s +
+                                                              Number(
+                                                                  l.jam_lembur,
+                                                              ),
+                                                          items.reduce(
+                                                              (s, j) =>
+                                                                  s +
+                                                                  (j.jam_lembur
+                                                                      ? Number(
+                                                                            j.jam_lembur,
+                                                                        )
+                                                                      : 0),
+                                                              0,
+                                                          ),
+                                                      ),
                                                       true,
                                                   )}`}
                                         </span>
@@ -1670,11 +1665,7 @@ export default function JadwalShiftCalendar() {
                                                 );
                                             })()}
                                         </div>
-                                        {adaLemburJadwal(
-                                            jadwal.jam_lembur,
-                                            jadwal.tanggal,
-                                            hariLiburSet,
-                                        ) && (
+                                        {adaLemburJadwal(jadwal.jam_lembur) && (
                                             <Button
                                                 size="sm"
                                                 variant="outline"
@@ -1988,7 +1979,6 @@ export default function JadwalShiftCalendar() {
                                     shifts={shifts}
                                     rows={matriksRowsTersaring}
                                     selectedDate={selectedDate}
-                                    hariLiburDates={hariLiburSet}
                                     jumlahPerShift={jumlahPerShift}
                                     jadwalHariIniByKaryawan={
                                         jadwalHariIniByKaryawan
@@ -2064,18 +2054,11 @@ export default function JadwalShiftCalendar() {
                                     </span>
                                 </div>
 
-                                {lemburDaftarTersaring.length === 0 &&
-                                    !(
-                                        isHariLibur(
-                                            selectedDate,
-                                            hariLiburSet,
-                                        ) && jadwalTanggalTerpilih.length > 0
-                                    ) && (
-                                        <p className="p-4 text-sm text-muted-foreground">
-                                            Belum ada penugasan OT pada tanggal
-                                            ini.
-                                        </p>
-                                    )}
+                                {lemburDaftarTersaring.length === 0 && (
+                                    <p className="p-4 text-sm text-muted-foreground">
+                                        Belum ada penugasan OT pada tanggal ini.
+                                    </p>
+                                )}
 
                                 {lemburDaftarTersaring.map((lembur) => {
                                     const jadwalReguler =
@@ -2235,16 +2218,6 @@ export default function JadwalShiftCalendar() {
                                         </div>
                                     );
                                 })}
-
-                                {isHariLibur(selectedDate, hariLiburSet) &&
-                                    jadwalTanggalTerpilih.length > 0 && (
-                                        <div className="bg-muted/20 px-4 py-2 text-xs font-medium text-muted-foreground">
-                                            Masuk Shift Hari Libur / Akhir Pekan
-                                            (otomatis 1 shift = 8 jam = 17 TUL):{' '}
-                                            {jadwalTanggalTerpilih.length}{' '}
-                                            personel
-                                        </div>
-                                    )}
                             </CardContent>
                         ) : (
                             <>
@@ -2497,12 +2470,8 @@ export default function JadwalShiftCalendar() {
                                                                     htmlFor={`jam-lembur-${jadwal.id}`}
                                                                     className="text-xs"
                                                                 >
-                                                                    {isHariLibur(
-                                                                        jadwal.tanggal,
-                                                                        hariLiburSet,
-                                                                    )
-                                                                        ? 'Tambahan Lembur di Atas 8 Jam (jam)'
-                                                                        : 'Durasi Lembur (jam)'}
+                                                                    Durasi
+                                                                    Lembur (jam)
                                                                 </Label>
                                                                 <LemburStepper
                                                                     id={`jam-lembur-${jadwal.id}`}
@@ -2650,7 +2619,6 @@ export default function JadwalShiftCalendar() {
                             shifts={shifts}
                             posKerjas={posKerjas}
                             tanggalLabel={tanggalTerpilihLabel}
-                            hariLiburDates={hariLiburSet}
                             lemburKaryawanHariIni={
                                 editingJadwal
                                     ? (lemburHariIniByKaryawan.get(

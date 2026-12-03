@@ -298,11 +298,11 @@ export default function LaporanIndex() {
                         kerja jam ke-1 = <strong>1,5&times;</strong>, jam ke-2
                         dst. = <strong>2&times;</strong> (batas 4 jam/hari &amp;
                         18 jam/minggu); <strong>Sabtu, Minggu &amp; Tanggal
-                        Merah</strong> otomatis 1 shift penuh = 8 jam (
-                        <strong>17 TUL</strong>: jam 1&ndash;7 ={' '}
+                        Merah</strong> (melalui penugasan OT): jam 1&ndash;7 ={' '}
                         <strong>2&times;</strong>, jam ke-8 ={' '}
-                        <strong>3&times;</strong>, jam ke-9 dst. ={' '}
-                        <strong>4&times;</strong>). Khusus Jum&apos;at Shift 1
+                        <strong>3&times;</strong> (8 jam ={' '}
+                        <strong>17 TUL</strong>), jam ke-9 dst. ={' '}
+                        <strong>4&times;</strong>. Khusus Jum&apos;at Shift 1
                         selesai pukul <strong>16:30</strong> (Jum&apos;atan),
                         dan lembur dimulai setelah jeda istirahat{' '}
                         <strong>15 menit</strong> dari jam selesai shift.

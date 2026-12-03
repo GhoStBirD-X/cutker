@@ -9,6 +9,7 @@ use App\Models\Approval;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\SaldoCuti;
 use App\Models\User;
@@ -132,23 +133,30 @@ class DashboardTest extends TestCase
             );
     }
 
-    public function test_karyawan_dashboard_treats_weekend_shift_as_upcoming_overtime_automatically(): void
+    public function test_karyawan_dashboard_does_not_treat_regular_weekend_shift_as_overtime_and_shows_separate_lembur(): void
     {
         $karyawan = $this->karyawanUser('karyawan')->karyawan;
         $sabtuDepan = today()->next('Saturday')->toDateString();
 
-        $jadwalSabtu = JadwalShift::factory()->create([
+        JadwalShift::factory()->create([
             'karyawan_id' => $karyawan->id,
             'tanggal' => $sabtuDepan,
             'jam_lembur' => null,
+        ]);
+
+        $lemburSabtu = Lembur::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => $sabtuDepan,
+            'jam_lembur' => 8,
         ]);
 
         $this->actingAs($karyawan->user)
             ->get(route('dashboard'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->has('jadwalLemburMendatang', 1)
-                ->where('jadwalLemburMendatang.0.id', $jadwalSabtu->id)
+                ->has('jadwalLemburMendatang', 0)
+                ->has('lemburMendatang', 1)
+                ->where('lemburMendatang.0.id', $lemburSabtu->id)
             );
     }
 

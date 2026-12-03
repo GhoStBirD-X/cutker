@@ -266,16 +266,12 @@ class IzinLemburTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_karyawan_can_submit_and_transfer_izin_lembur_on_weekend_shift_without_manual_jam_lembur(): void
+    public function test_karyawan_cannot_submit_izin_lembur_for_regular_weekend_shift_without_jam_lembur(): void
     {
-        Notification::fake();
-
-        $koordinator = $this->karyawanUser('koordinator_shift');
         $pengaju = $this->karyawanUser('karyawan');
-        $pengganti = $this->karyawanUser('karyawan');
         $shift = Shift::factory()->create();
 
-        // 2030-01-05 = Sabtu (otomatis 1 shift = 8 jam = 17 TUL meski jam_lembur null)
+        // 2030-01-05 = Sabtu, shift reguler tanpa jam_lembur bukan lagi OT otomatis
         $jadwalSabtu = JadwalShift::factory()->create([
             'karyawan_id' => $pengaju->karyawan->id,
             'shift_id' => $shift->id,
@@ -286,21 +282,10 @@ class IzinLemburTest extends TestCase
         $this->actingAs($pengaju)->post(route('izin-lembur.store'), [
             'jadwal_shift_id' => $jadwalSabtu->id,
             'alasan' => 'Acara keluarga hari Sabtu',
-        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+        ])->assertSessionHasErrors('jadwal_shift_id');
 
-        $izin = IzinLembur::query()->where('jadwal_shift_id', $jadwalSabtu->id)->firstOrFail();
-        $this->assertSame('8.00', (string) $izin->jam_lembur);
-
-        $this->actingAs($koordinator)
-            ->post(route('izin-lembur.approve', $izin), ['pengganti_id' => $pengganti->karyawan->id])
-            ->assertRedirect()
-            ->assertSessionDoesntHaveErrors();
-
-        // Jadwal shift Sabtu dipindahkan ke pengganti sehingga pengaju tidak lagi terhitung 17 TUL
-        $this->assertDatabaseHas('jadwal_shifts', [
-            'id' => $jadwalSabtu->id,
-            'karyawan_id' => $pengganti->karyawan->id,
-            'jam_lembur' => null,
+        $this->assertDatabaseMissing('izin_lemburs', [
+            'jadwal_shift_id' => $jadwalSabtu->id,
         ]);
     }
 }

@@ -20,7 +20,6 @@ import { NativeSelect } from '@/components/ui/native-select';
 import {
     formatDurasiLembur,
     formatJamShift,
-    isHariLibur,
     isJamJumatAktif,
 } from '@/lib/lembur';
 import type { JadwalShift, Lembur, PosKerja, Shift } from '@/types';
@@ -39,7 +38,6 @@ type Props = {
     shifts: Shift[];
     posKerjas: PosKerja[];
     tanggalLabel: string;
-    hariLiburDates?: ReadonlySet<string> | readonly string[];
     lemburKaryawanHariIni?: Lembur[];
     onTambahOtUntukKaryawan?: (jadwal: JadwalShift) => void;
     onEditLembur?: (lembur: Lembur) => void;
@@ -51,7 +49,6 @@ export function JadwalShiftEditDialog({
     shifts,
     posKerjas,
     tanggalLabel,
-    hariLiburDates,
     lemburKaryawanHariIni = [],
     onTambahOtUntukKaryawan,
     onEditLembur,
@@ -122,10 +119,6 @@ export function JadwalShiftEditDialog({
             });
         }
     };
-
-    const liburHariIni = jadwal
-        ? isHariLibur(jadwal.tanggal, hariLiburDates)
-        : false;
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -260,14 +253,6 @@ export function JadwalShiftEditDialog({
                                     </Button>
                                 )}
                             </div>
-                            {liburHariIni && (
-                                <p className="text-[11px] text-orange-800 dark:text-orange-300">
-                                    Sabtu/Minggu/Tanggal Merah otomatis
-                                    terhitung 1 shift penuh (8 jam = 17 TUL).
-                                    Tambah OT di atas hanya bila ada lembur
-                                    tambahan.
-                                </p>
-                            )}
                             {lemburKaryawanHariIni.length === 0 ? (
                                 <p className="text-[11px] text-muted-foreground">
                                     Belum ada penugasan OT terpisah pada tanggal

@@ -18,11 +18,7 @@ import { useMatriksDrag } from '@/hooks/use-matriks-drag';
 import {
     formatDurasiLembur,
     formatJamShift,
-    formatPoinTul,
-    hitungTul,
-    isHariLibur,
     isJamJumatAktif,
-    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
@@ -64,7 +60,6 @@ type Props = {
     shifts: Shift[];
     rows: PosRow[];
     selectedDate: string;
-    hariLiburDates?: ReadonlySet<string> | readonly string[];
     jumlahPerShift: Map<number, number>;
     jadwalHariIniByKaryawan: Map<number, JadwalShift>;
     hanyaPosTerisi: boolean;
@@ -103,7 +98,6 @@ export function JadwalShiftMatriks({
     shifts,
     rows,
     selectedDate,
-    hariLiburDates,
     jumlahPerShift,
     jadwalHariIniByKaryawan,
     hanyaPosTerisi,
@@ -194,7 +188,6 @@ export function JadwalShiftMatriks({
     });
 
     const dragPayload = activeItem?.payload ?? null;
-    const isLiburTanggalIni = isHariLibur(selectedDate, hariLiburDates);
 
     const belumDijadwalkanTersaring = useMemo(() => {
         const kata = cariBelumDijadwalkan.trim().toLowerCase();
@@ -747,39 +740,15 @@ export function JadwalShiftMatriks({
                                                                                     </div>
                                                                                 )}
                                                                             </div>
-                                                                            {(jadwal.cuti_pending ||
-                                                                                isLiburTanggalIni) && (
+                                                                            {jadwal.cuti_pending && (
                                                                                 <div className="mt-1 flex flex-wrap gap-1">
-                                                                                    {jadwal.cuti_pending && (
-                                                                                        <Badge
-                                                                                            variant="outline"
-                                                                                            className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
-                                                                                        >
-                                                                                            Cuti
-                                                                                            pending
-                                                                                        </Badge>
-                                                                                    )}
-                                                                                    {isLiburTanggalIni && (
-                                                                                        <Badge
-                                                                                            variant="outline"
-                                                                                            className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
-                                                                                        >
-                                                                                            OT{' '}
-                                                                                            {
-                                                                                                JAM_SHIFT_HARI_LIBUR
-                                                                                            }
-                                                                                            j
-                                                                                            &middot;{' '}
-                                                                                            {formatPoinTul(
-                                                                                                hitungTul(
-                                                                                                    JAM_SHIFT_HARI_LIBUR,
-                                                                                                    jadwal.tanggal,
-                                                                                                    hariLiburDates,
-                                                                                                )
-                                                                                                    .poinTul,
-                                                                                            )}
-                                                                                        </Badge>
-                                                                                    )}
+                                                                                    <Badge
+                                                                                        variant="outline"
+                                                                                        className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
+                                                                                    >
+                                                                                        Cuti
+                                                                                        pending
+                                                                                    </Badge>
                                                                                 </div>
                                                                             )}
                                                                         </div>
