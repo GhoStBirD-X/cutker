@@ -38,6 +38,13 @@ export type Shift = {
     jam_selesai: string;
 };
 
+export type PosKerja = {
+    id: number;
+    nama_pos: string;
+    keterangan: string | null;
+    jadwal_shifts_count?: number;
+};
+
 export type StatusPengajuan =
     'pending' | 'disetujui' | 'ditolak' | 'dibatalkan' | 'ditampung';
 export type StatusApproval = 'pending' | 'disetujui' | 'ditolak' | 'dibatalkan';
@@ -217,9 +224,11 @@ export type JadwalShift = {
     id: number;
     karyawan_id: number;
     shift_id: number;
+    pos_kerja_id: number | null;
     tanggal: string;
     jam_lembur: string | null;
     catatan_lembur: string | null;
     karyawan?: Karyawan;
     shift?: Shift;
+    pos_kerja?: PosKerja | null;
 };

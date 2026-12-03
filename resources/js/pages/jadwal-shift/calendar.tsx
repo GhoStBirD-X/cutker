@@ -1,9 +1,10 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/JadwalShiftController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
+import { PosKerjaManageDialog } from '@/components/pos-kerja-manage-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,13 +15,21 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { index as jadwalShiftIndex } from '@/routes/jadwal-shift';
-import type { Auth, Departemen, JadwalShift, Karyawan, Shift } from '@/types';
+import type {
+    Auth,
+    Departemen,
+    JadwalShift,
+    Karyawan,
+    PosKerja,
+    Shift,
+} from '@/types';
 
 type PageProps = {
     auth: Auth;
     jadwals: JadwalShift[];
     shifts: Shift[];
-    karyawans: Pick<Karyawan, 'id' | 'nama' | 'departemen_id'>[];
+    posKerjas: PosKerja[];
+    karyawans: Pick<Karyawan, 'id' | 'nip' | 'nama' | 'departemen_id'>[];
     departemens: Departemen[];
     filters: { bulan: number; tahun: number; departemen_id: number | null };
     departemenTerkunci: boolean;
@@ -85,6 +94,7 @@ export default function JadwalShiftCalendar() {
         auth,
         jadwals,
         shifts,
+        posKerjas,
         karyawans,
         departemens,
         filters,
@@ -105,19 +115,35 @@ export default function JadwalShiftCalendar() {
     const departemenSaatIni = departemens.find(
         (d) => d.id === filters.departemen_id,
     );
+    const departemenById = useMemo(
+        () => new Map(departemens.map((d) => [d.id, d])),
+        [departemens],
+    );
 
     const [cariKaryawan, setCariKaryawan] = useState('');
+    const [departemenFormFilter, setDepartemenFormFilter] = useState('');
+    const [posDialogOpen, setPosDialogOpen] = useState(false);
 
     const { data, setData, post, processing, errors, reset } = useForm({
         karyawan_ids: [] as number[],
         shift_id: '',
+        pos_kerja_id: '',
         tanggal_mulai: '',
         tanggal_selesai: '',
     });
 
-    const karyawanTersaring = karyawans.filter((k) =>
-        k.nama.toLowerCase().includes(cariKaryawan.toLowerCase()),
-    );
+    const karyawanTersaring = useMemo(() => {
+        const kata = cariKaryawan.trim().toLowerCase();
+
+        return karyawans.filter(
+            (k) =>
+                (departemenFormFilter === '' ||
+                    String(k.departemen_id) === departemenFormFilter) &&
+                (kata === '' ||
+                    k.nama.toLowerCase().includes(kata) ||
+                    k.nip.toLowerCase().includes(kata)),
+        );
+    }, [karyawans, cariKaryawan, departemenFormFilter]);
 
     const semuaTerlihatTerpilih =
         karyawanTersaring.length > 0 &&
@@ -205,10 +231,30 @@ export default function JadwalShiftCalendar() {
         );
     };
 
+    const [updatingPosId, setUpdatingPosId] = useState<number | null>(null);
+
+    const updatePosKerja = (jadwal: JadwalShift, posKerjaId: string) => {
+        setUpdatingPosId(jadwal.id);
+        router.patch(
+            JadwalShiftController.updatePosKerja.url(jadwal.id),
+            {
+                pos_kerja_id: posKerjaId === '' ? null : Number(posKerjaId),
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setUpdatingPosId(null),
+            },
+        );
+    };
+
     const destroy = async (jadwal: JadwalShift) => {
+        const labelKaryawan = jadwal.karyawan?.nip
+            ? `${jadwal.karyawan.nama} (${jadwal.karyawan.nip})`
+            : jadwal.karyawan?.nama;
+
         if (
             await konfirmasi({
-                title: `Hapus jadwal shift ${jadwal.karyawan?.nama}?`,
+                title: `Hapus jadwal shift ${labelKaryawan}?`,
                 description: `Jadwal pada ${weekdayFormatter.format(parseTanggalLocal(jadwal.tanggal))} akan dihapus.`,
                 confirmText: 'Hapus',
                 destructive: true,
@@ -257,8 +303,14 @@ export default function JadwalShiftCalendar() {
         }
 
         for (const items of map.values()) {
-            items.sort((a, b) =>
-                (a.karyawan?.nama ?? '').localeCompare(b.karyawan?.nama ?? ''),
+            items.sort(
+                (a, b) =>
+                    (a.karyawan?.nama ?? '').localeCompare(
+                        b.karyawan?.nama ?? '',
+                    ) ||
+                    (a.karyawan?.nip ?? '').localeCompare(
+                        b.karyawan?.nip ?? '',
+                    ),
             );
         }
 
@@ -351,6 +403,8 @@ export default function JadwalShiftCalendar() {
         Record<number, boolean>
     >({});
     const [hapusMassalProcessing, setHapusMassalProcessing] = useState(false);
+    const [posMassalId, setPosMassalId] = useState('');
+    const [posMassalProcessing, setPosMassalProcessing] = useState(false);
     const [tanggalTerpilihUntukSeleksi, setTanggalTerpilihUntukSeleksi] =
         useState(selectedDate);
 
@@ -374,6 +428,30 @@ export default function JadwalShiftCalendar() {
             next[j.id] = checked;
         });
         setJadwalTerpilih(next);
+    };
+
+    const terapkanPosMassal = () => {
+        const ids = jadwalTanggalTerpilih
+            .filter((j) => jadwalTerpilih[j.id])
+            .map((j) => j.id);
+
+        if (ids.length === 0) {
+            return;
+        }
+
+        setPosMassalProcessing(true);
+        router.post(
+            JadwalShiftController.updatePosKerjaMassal.url(),
+            {
+                jadwal_shift_ids: ids,
+                pos_kerja_id: posMassalId === '' ? null : Number(posMassalId),
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setJadwalTerpilih({}),
+                onFinish: () => setPosMassalProcessing(false),
+            },
+        );
     };
 
     const hapusJadwalTerpilih = async () => {
@@ -479,8 +557,28 @@ export default function JadwalShiftCalendar() {
                                 ))}
                             </NativeSelect>
                         )}
+
+                        {bisaKelola && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setPosDialogOpen(true)}
+                            >
+                                <MapPin className="size-4" />
+                                Kelola Pos Kerja
+                            </Button>
+                        )}
                     </div>
                 </div>
+
+                {bisaKelola && (
+                    <PosKerjaManageDialog
+                        open={posDialogOpen}
+                        onOpenChange={setPosDialogOpen}
+                        posKerjas={posKerjas}
+                    />
+                )}
 
                 {bisaKelola && (
                     <Card>
@@ -491,12 +589,11 @@ export default function JadwalShiftCalendar() {
                         </CardHeader>
                         <CardContent>
                             <form onSubmit={submit} className="space-y-4">
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                     <div className="grid gap-2">
                                         <Label htmlFor="shift_id">Shift</Label>
                                         <NativeSelect
                                             id="shift_id"
-
                                             value={data.shift_id}
                                             onChange={(e) =>
                                                 setData(
@@ -517,6 +614,36 @@ export default function JadwalShiftCalendar() {
                                             ))}
                                         </NativeSelect>
                                         <InputError message={errors.shift_id} />
+                                    </div>
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="pos_kerja_id">
+                                            Pos Kerja (opsional)
+                                        </Label>
+                                        <NativeSelect
+                                            id="pos_kerja_id"
+                                            value={data.pos_kerja_id}
+                                            onChange={(e) =>
+                                                setData(
+                                                    'pos_kerja_id',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        >
+                                            <option value="">
+                                                Belum ditentukan
+                                            </option>
+                                            {posKerjas.map((pos) => (
+                                                <option
+                                                    key={pos.id}
+                                                    value={pos.id}
+                                                >
+                                                    {pos.nama_pos}
+                                                </option>
+                                            ))}
+                                        </NativeSelect>
+                                        <InputError
+                                            message={errors.pos_kerja_id}
+                                        />
                                     </div>
                                     <div className="grid gap-2">
                                         <Label htmlFor="tanggal_mulai">
@@ -565,14 +692,40 @@ export default function JadwalShiftCalendar() {
                                             {data.karyawan_ids.length} dipilih
                                         </span>
                                     </div>
-                                    <Input
-                                        placeholder="Cari nama karyawan..."
-                                        value={cariKaryawan}
-                                        onChange={(e) =>
-                                            setCariKaryawan(e.target.value)
-                                        }
-                                    />
-                                    <label className="flex items-center gap-2 border-b pb-2 text-sm text-muted-foreground">
+                                    <div className="flex flex-col gap-2 sm:flex-row">
+                                        <Input
+                                            placeholder="Cari nama atau NPK karyawan..."
+                                            value={cariKaryawan}
+                                            onChange={(e) =>
+                                                setCariKaryawan(e.target.value)
+                                            }
+                                        />
+                                        {bisaPilihDepartemen && (
+                                            <NativeSelect
+                                                wrapperClassName="sm:max-w-56"
+                                                value={departemenFormFilter}
+                                                onChange={(e) =>
+                                                    setDepartemenFormFilter(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Filter departemen karyawan"
+                                            >
+                                                <option value="">
+                                                    Semua departemen
+                                                </option>
+                                                {departemens.map((d) => (
+                                                    <option
+                                                        key={d.id}
+                                                        value={d.id}
+                                                    >
+                                                        {d.nama_departemen}
+                                                    </option>
+                                                ))}
+                                            </NativeSelect>
+                                        )}
+                                    </div>
+                                    <label className="flex cursor-pointer items-center gap-2 border-b pb-2 text-sm text-muted-foreground">
                                         <Checkbox
                                             checked={semuaTerlihatTerpilih}
                                             onCheckedChange={
@@ -583,22 +736,39 @@ export default function JadwalShiftCalendar() {
                                         {karyawanTersaring.length})
                                     </label>
                                     <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2 lg:grid-cols-3">
-                                        {karyawanTersaring.map((k) => (
-                                            <label
-                                                key={k.id}
-                                                className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
-                                            >
-                                                <Checkbox
-                                                    checked={data.karyawan_ids.includes(
-                                                        k.id,
-                                                    )}
-                                                    onCheckedChange={() =>
-                                                        toggleKaryawan(k.id)
-                                                    }
-                                                />
-                                                {k.nama}
-                                            </label>
-                                        ))}
+                                        {karyawanTersaring.map((k) => {
+                                            const dept = departemenById.get(
+                                                k.departemen_id,
+                                            );
+
+                                            return (
+                                                <label
+                                                    key={k.id}
+                                                    className="flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
+                                                >
+                                                    <Checkbox
+                                                        className="mt-0.5"
+                                                        checked={data.karyawan_ids.includes(
+                                                            k.id,
+                                                        )}
+                                                        onCheckedChange={() =>
+                                                            toggleKaryawan(k.id)
+                                                        }
+                                                    />
+                                                    <div className="min-w-0 leading-tight">
+                                                        <div className="truncate font-medium">
+                                                            {k.nama}
+                                                        </div>
+                                                        <div className="truncate text-xs text-muted-foreground">
+                                                            {k.nip}
+                                                            {dept
+                                                                ? ` · ${dept.nama_departemen}`
+                                                                : ''}
+                                                        </div>
+                                                    </div>
+                                                </label>
+                                            );
+                                        })}
                                         {karyawanTersaring.length === 0 && (
                                             <p className="col-span-full p-2 text-sm text-muted-foreground">
                                                 Tidak ada karyawan yang cocok.
@@ -692,7 +862,7 @@ export default function JadwalShiftCalendar() {
                 </div>
 
                 <Card>
-                    <CardHeader className="flex-row items-center justify-between gap-3">
+                    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-2">
                             {bisaKelola && jadwalTanggalTerpilih.length > 0 && (
                                 <Checkbox
@@ -710,14 +880,40 @@ export default function JadwalShiftCalendar() {
                             </CardTitle>
                         </div>
                         {jumlahJadwalTerpilih > 0 && (
-                            <Button
-                                size="sm"
-                                variant="destructive"
-                                disabled={hapusMassalProcessing}
-                                onClick={hapusJadwalTerpilih}
-                            >
-                                Hapus {jumlahJadwalTerpilih} Terpilih
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <NativeSelect
+                                    wrapperClassName="w-44"
+                                    className="h-8 text-xs"
+                                    value={posMassalId}
+                                    onChange={(e) =>
+                                        setPosMassalId(e.target.value)
+                                    }
+                                    aria-label="Pilih pos kerja massal"
+                                >
+                                    <option value="">Kosongkan pos</option>
+                                    {posKerjas.map((pos) => (
+                                        <option key={pos.id} value={pos.id}>
+                                            {pos.nama_pos}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={posMassalProcessing}
+                                    onClick={terapkanPosMassal}
+                                >
+                                    Atur Pos ({jumlahJadwalTerpilih})
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={hapusMassalProcessing}
+                                    onClick={hapusJadwalTerpilih}
+                                >
+                                    Hapus {jumlahJadwalTerpilih} Terpilih
+                                </Button>
+                            </div>
                         )}
                     </CardHeader>
                     {jadwalTanggalTerpilih.length === 0 && (
@@ -757,6 +953,11 @@ export default function JadwalShiftCalendar() {
                                             <span className="font-medium">
                                                 {jadwal.karyawan?.nama}
                                             </span>
+                                            {jadwal.karyawan?.nip && (
+                                                <span className="text-xs text-muted-foreground">
+                                                    {jadwal.karyawan.nip}
+                                                </span>
+                                            )}
                                             <Badge
                                                 className={cn(
                                                     jadwal.shift &&
@@ -772,6 +973,19 @@ export default function JadwalShiftCalendar() {
                                                 {jadwal.shift?.jam_mulai}-
                                                 {jadwal.shift?.jam_selesai}
                                             </Badge>
+                                            {!bisaKelola &&
+                                                jadwal.pos_kerja && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                    >
+                                                        <MapPin className="size-3" />
+                                                        {
+                                                            jadwal.pos_kerja
+                                                                .nama_pos
+                                                        }
+                                                    </Badge>
+                                                )}
                                             {jadwal.jam_lembur && (
                                                 <Badge
                                                     variant="outline"
@@ -786,7 +1000,44 @@ export default function JadwalShiftCalendar() {
                                             )}
                                         </div>
                                         {bisaKelola && (
-                                            <div className="flex gap-1">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <NativeSelect
+                                                    wrapperClassName="w-44"
+                                                    className={cn(
+                                                        'h-8 text-xs',
+                                                        jadwal.pos_kerja_id &&
+                                                            'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200',
+                                                    )}
+                                                    value={
+                                                        jadwal.pos_kerja_id ??
+                                                        ''
+                                                    }
+                                                    disabled={
+                                                        updatingPosId ===
+                                                        jadwal.id
+                                                    }
+                                                    onChange={(e) =>
+                                                        updatePosKerja(
+                                                            jadwal,
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    aria-label={`Pos kerja ${jadwal.karyawan?.nama}`}
+                                                >
+                                                    <option value="">
+                                                        {posKerjas.length === 0
+                                                            ? 'Belum ada pos kerja'
+                                                            : 'Pilih pos kerja...'}
+                                                    </option>
+                                                    {posKerjas.map((pos) => (
+                                                        <option
+                                                            key={pos.id}
+                                                            value={pos.id}
+                                                        >
+                                                            {pos.nama_pos}
+                                                        </option>
+                                                    ))}
+                                                </NativeSelect>
                                                 <Button
                                                     size="sm"
                                                     variant="ghost"

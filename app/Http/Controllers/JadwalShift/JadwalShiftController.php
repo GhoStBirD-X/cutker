@@ -5,9 +5,11 @@ namespace App\Http\Controllers\JadwalShift;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\JadwalShift\StoreJadwalShiftRequest;
 use App\Http\Requests\JadwalShift\UpdateLemburRequest;
+use App\Http\Requests\JadwalShift\UpdatePosKerjaRequest;
 use App\Models\Departemen;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\PosKerja;
 use App\Models\Shift;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,7 +49,7 @@ class JadwalShiftController extends Controller
             $jadwals = collect();
         } else {
             $jadwals = JadwalShift::query()
-                ->with(['karyawan', 'shift'])
+                ->with(['karyawan', 'shift', 'posKerja'])
                 ->whereBetween('tanggal', [$awal->toDateString(), $akhir->toDateString()])
                 ->when($departemenId, fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $departemenId)))
                 ->when(! $bisaLihatSemua && ! $bisaLihatDepartemen, fn ($query) => $query->where('karyawan_id', $karyawan->id))
@@ -61,14 +63,15 @@ class JadwalShiftController extends Controller
         // jadi tidak perlu daftar ini.
         $karyawans = match (true) {
             ! $bisaKelola => collect(),
-            $bisaLihatSemua => Karyawan::orderBy('nama')->get(['id', 'nama', 'departemen_id']),
-            $bisaLihatDepartemen => Karyawan::where('departemen_id', $karyawan->departemen_id)->orderBy('nama')->get(['id', 'nama', 'departemen_id']),
+            $bisaLihatSemua => Karyawan::query()->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'departemen_id']),
+            $bisaLihatDepartemen => Karyawan::query()->where('departemen_id', $karyawan->departemen_id)->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'departemen_id']),
             default => collect(),
         };
 
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
             'shifts' => Shift::all(),
+            'posKerjas' => PosKerja::query()->orderBy('nama_pos')->get(['id', 'nama_pos', 'keterangan']),
             'karyawans' => $karyawans,
             'departemens' => Departemen::all(),
             'filters' => ['bulan' => $bulan, 'tahun' => $tahun, 'departemen_id' => $departemenId],
@@ -95,12 +98,18 @@ class JadwalShiftController extends Controller
         $awal = Carbon::parse($data['tanggal_mulai']);
         $akhir = Carbon::parse($data['tanggal_selesai']);
 
-        DB::transaction(function () use ($karyawans, $data, $awal, $akhir) {
+        $attributes = ['shift_id' => $data['shift_id']];
+
+        if (isset($data['pos_kerja_id'])) {
+            $attributes['pos_kerja_id'] = $data['pos_kerja_id'];
+        }
+
+        DB::transaction(function () use ($karyawans, $attributes, $awal, $akhir) {
             for ($tanggal = $awal->copy(); $tanggal->lte($akhir); $tanggal->addDay()) {
                 foreach ($karyawans as $karyawan) {
                     JadwalShift::query()->updateOrCreate(
                         ['karyawan_id' => $karyawan->id, 'tanggal' => $tanggal->toDateString()],
-                        ['shift_id' => $data['shift_id']],
+                        $attributes,
                     );
                 }
             }
@@ -130,6 +139,43 @@ class JadwalShiftController extends Controller
         $jadwalShift->update($request->validated());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Jam lembur berhasil disimpan.']);
+
+        return back();
+    }
+
+    public function updatePosKerja(UpdatePosKerjaRequest $request, JadwalShift $jadwalShift): RedirectResponse
+    {
+        $this->authorize('update', $jadwalShift);
+
+        $jadwalShift->update([
+            'pos_kerja_id' => $request->validated('pos_kerja_id'),
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Pos kerja berhasil diperbarui.']);
+
+        return back();
+    }
+
+    public function updatePosKerjaMassal(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'jadwal_shift_ids' => ['required', 'array', 'min:1'],
+            'jadwal_shift_ids.*' => ['integer', 'exists:jadwal_shifts,id'],
+            'pos_kerja_id' => ['nullable', 'integer', 'exists:pos_kerjas,id'],
+        ]);
+
+        $jadwals = JadwalShift::query()->whereIn('id', $data['jadwal_shift_ids'])->get();
+
+        foreach ($jadwals as $jadwal) {
+            $this->authorize('update', $jadwal);
+        }
+
+        $jumlah = $jadwals->count();
+        JadwalShift::query()
+            ->whereIn('id', $jadwals->pluck('id'))
+            ->update(['pos_kerja_id' => $data['pos_kerja_id'] ?? null]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Pos kerja berhasil diperbarui untuk {$jumlah} jadwal shift."]);
 
         return back();
     }

@@ -4,6 +4,7 @@ import {
     Building2,
     CalendarRange,
     Clock,
+    MapPin,
     MessageSquareText,
     PartyPopper,
     ShieldCheck,
@@ -19,6 +20,7 @@ import { index as hariLiburIndex } from '@/routes/master/hari-libur';
 import { index as jabatanIndex } from '@/routes/master/jabatan';
 import { index as jenisCutiIndex } from '@/routes/master/jenis-cuti';
 import { index as karyawanIndex } from '@/routes/master/karyawan';
+import { index as posKerjaIndex } from '@/routes/master/pos-kerja';
 import { index as saldoCutiIndex } from '@/routes/master/saldo-cuti';
 import { index as shiftIndex } from '@/routes/master/shift';
 import { index as usersIndex } from '@/routes/users';
@@ -45,6 +47,7 @@ export function MasterNav() {
         { title: 'Saldo Cuti', href: saldoCutiIndex(), icon: Wallet },
         { title: 'Hari Libur', href: hariLiburIndex(), icon: PartyPopper },
         { title: 'Shift', href: shiftIndex(), icon: Clock },
+        { title: 'Pos Kerja', href: posKerjaIndex(), icon: MapPin },
         ...(auth.roles.includes('admin')
             ? [
                   {

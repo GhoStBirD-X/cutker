@@ -10,6 +10,7 @@ import {
     FilePlus2,
     LayoutGrid,
     ListChecks,
+    MapPin,
     UserCheck,
     UserPen,
     Wallet,
@@ -52,6 +53,7 @@ import { index as hariLiburIndex } from '@/routes/master/hari-libur';
 import { index as jabatanIndex } from '@/routes/master/jabatan';
 import { index as jenisCutiIndex } from '@/routes/master/jenis-cuti';
 import { index as karyawanIndex } from '@/routes/master/karyawan';
+import { index as posKerjaIndex } from '@/routes/master/pos-kerja';
 import { index as saldoCutiMasterIndex } from '@/routes/master/saldo-cuti';
 import { index as shiftIndex } from '@/routes/master/shift';
 import { index as usersIndex } from '@/routes/users';
@@ -80,6 +82,15 @@ function buildNavGroups(roles: Role[]): NavGroup[] {
                 href: jadwalShiftIndex(),
                 icon: CalendarDays,
             },
+            ...(!isHrdAdmin && roles.includes('koordinator_shift')
+                ? [
+                      {
+                          title: 'Pos Kerja',
+                          href: posKerjaIndex(),
+                          icon: MapPin,
+                      },
+                  ]
+                : []),
         ],
     });
 
@@ -117,6 +128,7 @@ function buildNavGroups(roles: Role[]): NavGroup[] {
             { title: 'Saldo Cuti', href: saldoCutiMasterIndex() },
             { title: 'Hari Libur', href: hariLiburIndex() },
             { title: 'Shift', href: shiftIndex() },
+            { title: 'Pos Kerja', href: posKerjaIndex() },
         ];
 
         if (roles.includes('admin')) {

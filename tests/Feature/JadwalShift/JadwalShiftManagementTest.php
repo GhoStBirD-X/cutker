@@ -3,6 +3,7 @@
 namespace Tests\Feature\JadwalShift;
 
 use App\Models\JadwalShift;
+use App\Models\PosKerja;
 use App\Models\Shift;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -364,5 +365,123 @@ class JadwalShiftManagementTest extends TestCase
         ]);
 
         $response->assertForbidden();
+    }
+
+    public function test_index_includes_nip_for_karyawan_options_and_pos_kerjas(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawanA = $this->karyawanUser('karyawan', ['nama' => 'Budi Santoso', 'nip' => 'NPK-1001']);
+        $karyawanB = $this->karyawanUser('karyawan', ['nama' => 'Budi Santoso', 'nip' => 'NPK-1002']);
+        $pos = PosKerja::factory()->create(['nama_pos' => 'Pos 1']);
+
+        $response = $this->actingAs($hrd)->get(route('jadwal-shift.index', [
+            'bulan' => now()->month,
+            'tahun' => now()->year,
+        ]));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->has('posKerjas', 1)
+            ->where('posKerjas.0.id', $pos->id)
+            ->where('posKerjas.0.nama_pos', 'Pos 1')
+            ->where('karyawans', fn ($karyawans) => collect($karyawans)->contains(
+                fn ($k) => $k['id'] === $karyawanA->karyawan->id && $k['nip'] === 'NPK-1001',
+            ) && collect($karyawans)->contains(
+                fn ($k) => $k['id'] === $karyawanB->karyawan->id && $k['nip'] === 'NPK-1002',
+            ))
+        );
+    }
+
+    public function test_store_can_set_optional_pos_kerja_and_update_later(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+        $posA = PosKerja::factory()->create(['nama_pos' => 'Pos A']);
+        $posB = PosKerja::factory()->create(['nama_pos' => 'Pos B']);
+        $tanggal = now()->addDay()->toDateString();
+
+        // Buat jadwal dulu tanpa pos kerja
+        $this->actingAs($koordinator)->post(route('jadwal-shift.store'), [
+            'karyawan_ids' => [$karyawan->karyawan->id],
+            'shift_id' => $shift->id,
+            'tanggal_mulai' => $tanggal,
+            'tanggal_selesai' => $tanggal,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $jadwal = JadwalShift::query()->where('karyawan_id', $karyawan->karyawan->id)->firstOrFail();
+        $this->assertNull($jadwal->pos_kerja_id);
+
+        // Tempatkan di Pos A
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-pos-kerja', $jadwal), ['pos_kerja_id' => $posA->id])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'pos_kerja_id' => $posA->id]);
+
+        // Pindah ke Pos B menyesuaikan keadaan
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-pos-kerja', $jadwal), ['pos_kerja_id' => $posB->id])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'pos_kerja_id' => $posB->id]);
+
+        // Kosongkan pos kerja kembali
+        $this->actingAs($koordinator)
+            ->patch(route('jadwal-shift.update-pos-kerja', $jadwal), ['pos_kerja_id' => null])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseHas('jadwal_shifts', ['id' => $jadwal->id, 'pos_kerja_id' => null]);
+    }
+
+    public function test_store_with_pos_kerja_and_bulk_update_pos_kerja(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawanA = $this->karyawanUser('karyawan');
+        $karyawanB = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+        $posA = PosKerja::factory()->create(['nama_pos' => 'Pos Awal']);
+        $posB = PosKerja::factory()->create(['nama_pos' => 'Pos Baru']);
+        $tanggal = now()->addDay()->toDateString();
+
+        $this->actingAs($hrd)->post(route('jadwal-shift.store'), [
+            'karyawan_ids' => [$karyawanA->karyawan->id, $karyawanB->karyawan->id],
+            'shift_id' => $shift->id,
+            'pos_kerja_id' => $posA->id,
+            'tanggal_mulai' => $tanggal,
+            'tanggal_selesai' => $tanggal,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $jadwalIds = JadwalShift::query()->pluck('id')->all();
+        $this->assertCount(2, $jadwalIds);
+        $this->assertDatabaseHas('jadwal_shifts', ['karyawan_id' => $karyawanA->karyawan->id, 'pos_kerja_id' => $posA->id]);
+        $this->assertDatabaseHas('jadwal_shifts', ['karyawan_id' => $karyawanB->karyawan->id, 'pos_kerja_id' => $posA->id]);
+
+        // Pindah massal ke Pos Baru
+        $this->actingAs($hrd)->post(route('jadwal-shift.pos-kerja-massal'), [
+            'jadwal_shift_ids' => $jadwalIds,
+            'pos_kerja_id' => $posB->id,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', ['karyawan_id' => $karyawanA->karyawan->id, 'pos_kerja_id' => $posB->id]);
+        $this->assertDatabaseHas('jadwal_shifts', ['karyawan_id' => $karyawanB->karyawan->id, 'pos_kerja_id' => $posB->id]);
+    }
+
+    public function test_karyawan_cannot_update_pos_kerja(): void
+    {
+        $karyawan = $this->karyawanUser('karyawan');
+        $jadwal = JadwalShift::factory()->create(['karyawan_id' => $karyawan->karyawan->id]);
+        $pos = PosKerja::factory()->create();
+
+        $this->actingAs($karyawan)
+            ->patch(route('jadwal-shift.update-pos-kerja', $jadwal), ['pos_kerja_id' => $pos->id])
+            ->assertForbidden();
+
+        $this->actingAs($karyawan)
+            ->post(route('jadwal-shift.pos-kerja-massal'), [
+                'jadwal_shift_ids' => [$jadwal->id],
+                'pos_kerja_id' => $pos->id,
+            ])
+            ->assertForbidden();
     }
 }

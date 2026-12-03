@@ -22,6 +22,7 @@ class StoreJadwalShiftRequest extends FormRequest
             'karyawan_ids' => ['required', 'array', 'min:1'],
             'karyawan_ids.*' => ['integer', 'exists:karyawans,id'],
             'shift_id' => ['required', 'integer', 'exists:shifts,id'],
+            'pos_kerja_id' => ['nullable', 'integer', 'exists:pos_kerjas,id'],
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_selesai' => [
                 'required',
