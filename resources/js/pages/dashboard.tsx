@@ -24,6 +24,7 @@ import {
     formatJamShift,
     formatPoinTul,
     hitungRentangLembur,
+    hitungTul,
     hitungTulJadwal,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
@@ -37,6 +38,7 @@ import { index as jadwalShiftIndex } from '@/routes/jadwal-shift';
 import type {
     Auth,
     JadwalShift,
+    Lembur,
     PengajuanCuti,
     RiwayatSaldoCuti,
     SaldoCuti,
@@ -56,6 +58,7 @@ type PageProps = {
     menungguKonfirmasiKontrak?: boolean;
     jadwalShiftTerdekat?: JadwalShift[];
     jadwalLemburMendatang?: JadwalShift[];
+    lemburMendatang?: Lembur[];
     hariLiburDates?: string[];
     approvalPendingCount?: number;
     izinLemburPendingCount?: number;
@@ -73,6 +76,7 @@ export default function Dashboard() {
         menungguKonfirmasiKontrak,
         jadwalShiftTerdekat,
         jadwalLemburMendatang,
+        lemburMendatang = [],
         hariLiburDates = [],
         approvalPendingCount,
         izinLemburPendingCount,
@@ -162,16 +166,98 @@ export default function Dashboard() {
                     </section>
                 )}
 
-                {jadwalLemburMendatang && jadwalLemburMendatang.length > 0 && (
+                {((jadwalLemburMendatang && jadwalLemburMendatang.length > 0) ||
+                    lemburMendatang.length > 0) && (
                     <Card className="border-orange-300 bg-orange-50/80 dark:border-orange-900 dark:bg-orange-950/30">
                         <CardHeader className="pb-2">
                             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-orange-900 dark:text-orange-200">
                                 <TimerOff className="size-4 text-orange-600 dark:text-orange-400" />
-                                Perintah Lembur Anda
+                                Perintah Lembur (OT) Anda
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-2 text-sm">
-                            {jadwalLemburMendatang.map((jadwal) => (
+                            {lemburMendatang.map((lembur) => {
+                                const tul = hitungTul(
+                                    lembur.jam_lembur,
+                                    lembur.tanggal,
+                                    hariLiburDates,
+                                );
+                                const rentang = hitungRentangLembur(
+                                    lembur.shift,
+                                    lembur.tanggal,
+                                    lembur.jam_lembur,
+                                );
+
+                                return (
+                                    <div
+                                        key={`ot-${lembur.id}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-200 bg-background/80 px-3 py-2 dark:border-orange-900/70"
+                                    >
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">
+                                                {formatDate(lembur.tanggal)}
+                                            </span>
+                                            {lembur.shift && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="text-xs"
+                                                >
+                                                    {lembur.shift.nama_shift} (
+                                                    {formatJamShift(
+                                                        lembur.shift,
+                                                        lembur.tanggal,
+                                                    )}
+                                                    )
+                                                </Badge>
+                                            )}
+                                            {lembur.pos_kerja && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1 text-xs"
+                                                >
+                                                    <MapPin className="size-3" />
+                                                    Pos OT:{' '}
+                                                    {lembur.pos_kerja.nama_pos}
+                                                </Badge>
+                                            )}
+                                            <Badge
+                                                variant="outline"
+                                                className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+                                            >
+                                                OT{' '}
+                                                {formatDurasiLembur(
+                                                    lembur.jam_lembur,
+                                                )}{' '}
+                                                &middot;{' '}
+                                                {formatPoinTul(tul.poinTul)}
+                                                {rentang
+                                                    ? ` (${rentang.mulai}–${rentang.selesai})`
+                                                    : ''}
+                                                {lembur.catatan
+                                                    ? ` · ${lembur.catatan}`
+                                                    : ''}
+                                            </Badge>
+                                        </div>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 text-xs"
+                                            asChild
+                                        >
+                                            <Link
+                                                href={izinLemburIndex.url({
+                                                    query: {
+                                                        lembur_id: lembur.id,
+                                                    },
+                                                })}
+                                            >
+                                                Izin Tidak Lembur
+                                            </Link>
+                                        </Button>
+                                    </div>
+                                );
+                            })}
+                            {(jadwalLemburMendatang ?? []).map((jadwal) => (
                                 <div
                                     key={jadwal.id}
                                     className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-200 bg-background/80 px-3 py-2 dark:border-orange-900/70"

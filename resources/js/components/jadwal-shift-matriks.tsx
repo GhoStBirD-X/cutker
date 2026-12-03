@@ -1,6 +1,9 @@
 import {
+    ArrowDown,
+    ArrowUp,
     ChevronDown,
     ChevronUp,
+    Clock,
     GripVertical,
     Pencil,
     Plus,
@@ -16,8 +19,10 @@ import {
     formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungTulJadwal,
+    hitungTul,
+    isHariLibur,
     isJamJumatAktif,
+    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
@@ -25,6 +30,7 @@ import type {
     Departemen,
     JadwalShift,
     Karyawan,
+    Lembur,
     PosKerja,
     Shift,
 } from '@/types';
@@ -34,6 +40,7 @@ export type PosRow = {
     pos: PosKerja | null;
     namaPos: string;
     byShift: Map<number, JadwalShift[]>;
+    lemburByShift: Map<number, Lembur[]>;
     total: number;
 };
 
@@ -44,6 +51,7 @@ type KaryawanOption = Pick<
 
 type DragPayload =
     | { type: 'jadwal'; jadwalId: number }
+    | { type: 'lembur'; lemburId: number }
     | { type: 'karyawan'; karyawanId: number };
 
 const SHIFT_HEADER_CLASS: Record<string, string> = {
@@ -58,18 +66,28 @@ type Props = {
     selectedDate: string;
     hariLiburDates?: ReadonlySet<string> | readonly string[];
     jumlahPerShift: Map<number, number>;
+    jadwalHariIniByKaryawan: Map<number, JadwalShift>;
     hanyaPosTerisi: boolean;
     adaJadwalHariIni: boolean;
     bisaKelola: boolean;
+    bisaUrutkanPos: boolean;
     bisaPilihDepartemen: boolean;
     panelTarikTerbuka: boolean;
     karyawanBelumDijadwalkan: KaryawanOption[];
     departemens: Departemen[];
     onTambahSel: (shift: Shift, posKerja: PosKerja | null) => void;
+    onTambahOtSel: (shift: Shift, posKerja: PosKerja | null) => void;
     onEditJadwal: (jadwal: JadwalShift) => void;
     onHapusJadwal: (jadwal: JadwalShift) => void;
+    onEditLembur: (lembur: Lembur) => void;
+    onHapusLembur: (lembur: Lembur) => void;
     onDropJadwal: (
         jadwalId: number,
+        targetShift: Shift,
+        targetPos: PosKerja | null,
+    ) => void;
+    onDropLembur: (
+        lemburId: number,
         targetShift: Shift,
         targetPos: PosKerja | null,
     ) => void;
@@ -78,6 +96,7 @@ type Props = {
         targetShift: Shift,
         targetPos: PosKerja | null,
     ) => void;
+    onReorderPosKerja: (orderedIds: number[]) => void;
 };
 
 export function JadwalShiftMatriks({
@@ -86,26 +105,40 @@ export function JadwalShiftMatriks({
     selectedDate,
     hariLiburDates,
     jumlahPerShift,
+    jadwalHariIniByKaryawan,
     hanyaPosTerisi,
     adaJadwalHariIni,
     bisaKelola,
+    bisaUrutkanPos,
     bisaPilihDepartemen,
     panelTarikTerbuka,
     karyawanBelumDijadwalkan,
     departemens,
     onTambahSel,
+    onTambahOtSel,
     onEditJadwal,
     onHapusJadwal,
+    onEditLembur,
+    onHapusLembur,
     onDropJadwal,
+    onDropLembur,
     onDropKaryawan,
+    onReorderPosKerja,
 }: Props) {
     const [cariBelumDijadwalkan, setCariBelumDijadwalkan] = useState('');
     const [deptBelumDijadwalkan, setDeptBelumDijadwalkan] = useState('');
+    const [draggedPosId, setDraggedPosId] = useState<number | null>(null);
+    const [dragOverPosId, setDragOverPosId] = useState<number | null>(null);
     const tableScrollRef = useRef<HTMLDivElement | null>(null);
 
     const departemenById = useMemo(
         () => new Map(departemens.map((d) => [d.id, d])),
         [departemens],
+    );
+
+    const posRowsTerurut = useMemo(
+        () => rows.filter((r): r is PosRow & { pos: PosKerja } => r.pos !== null),
+        [rows],
     );
 
     const cellMetaMap = useMemo(() => {
@@ -137,9 +170,15 @@ export function JadwalShiftMatriks({
                 return;
             }
 
+            if (payload.type === 'lembur') {
+                onDropLembur(payload.lemburId, target.shift, target.pos);
+
+                return;
+            }
+
             onDropKaryawan(payload.karyawanId, target.shift, target.pos);
         },
-        [cellMetaMap, onDropJadwal, onDropKaryawan],
+        [cellMetaMap, onDropJadwal, onDropLembur, onDropKaryawan],
     );
 
     const {
@@ -155,6 +194,7 @@ export function JadwalShiftMatriks({
     });
 
     const dragPayload = activeItem?.payload ?? null;
+    const isLiburTanggalIni = isHariLibur(selectedDate, hariLiburDates);
 
     const belumDijadwalkanTersaring = useMemo(() => {
         const kata = cariBelumDijadwalkan.trim().toLowerCase();
@@ -168,6 +208,46 @@ export function JadwalShiftMatriks({
                     k.nip.toLowerCase().includes(kata)),
         );
     }, [karyawanBelumDijadwalkan, cariBelumDijadwalkan, deptBelumDijadwalkan]);
+
+    const geserPos = (posId: number, arah: -1 | 1) => {
+        if (!bisaUrutkanPos) {
+            return;
+        }
+
+        const ids = posRowsTerurut.map((r) => r.pos.id);
+        const idx = ids.indexOf(posId);
+        const targetIdx = idx + arah;
+
+        if (idx === -1 || targetIdx < 0 || targetIdx >= ids.length) {
+            return;
+        }
+
+        const [moved] = ids.splice(idx, 1);
+        ids.splice(targetIdx, 0, moved);
+        onReorderPosKerja(ids);
+    };
+
+    const dropPosRow = (targetPosId: number) => {
+        const sourceId = draggedPosId;
+        setDraggedPosId(null);
+        setDragOverPosId(null);
+
+        if (!bisaUrutkanPos || sourceId === null || sourceId === targetPosId) {
+            return;
+        }
+
+        const ids = posRowsTerurut.map((r) => r.pos.id);
+        const fromIdx = ids.indexOf(sourceId);
+        const toIdx = ids.indexOf(targetPosId);
+
+        if (fromIdx === -1 || toIdx === -1) {
+            return;
+        }
+
+        const [moved] = ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, moved);
+        onReorderPosKerja(ids);
+    };
 
     return (
         <div
@@ -279,7 +359,7 @@ export function JadwalShiftMatriks({
                 {rows.length === 0 ? (
                     <p className="p-4 text-sm text-muted-foreground">
                         {hanyaPosTerisi && !adaJadwalHariIni
-                            ? 'Belum ada jadwal shift pada tanggal ini.'
+                            ? 'Belum ada jadwal shift atau OT pada tanggal ini.'
                             : 'Tidak ada pos kerja atau karyawan yang cocok dengan pencarian.'}
                     </p>
                 ) : (
@@ -287,7 +367,7 @@ export function JadwalShiftMatriks({
                         <table className="w-full border-collapse text-sm">
                             <thead>
                                 <tr className="border-b bg-muted/40">
-                                    <th className="sticky left-0 z-10 min-w-52 border-r bg-muted/95 px-3 py-2.5 text-left text-xs font-semibold uppercase backdrop-blur">
+                                    <th className="sticky left-0 z-10 min-w-56 border-r bg-muted/95 px-3 py-2.5 text-left text-xs font-semibold uppercase backdrop-blur">
                                         Pos Kerja
                                     </th>
                                     {shifts.map((shift, idx) => (
@@ -344,44 +424,178 @@ export function JadwalShiftMatriks({
                                               borderClass: 'border-l-amber-400',
                                               printBgClass: 'bg-amber-50/40',
                                           };
+                                    const posIdx = row.pos
+                                        ? posRowsTerurut.findIndex(
+                                              (r) => r.pos.id === row.pos?.id,
+                                          )
+                                        : -1;
+                                    const isPosDragging =
+                                        row.pos !== null &&
+                                        draggedPosId === row.pos.id;
+                                    const isPosDragOver =
+                                        row.pos !== null &&
+                                        dragOverPosId === row.pos.id &&
+                                        draggedPosId !== row.pos.id;
 
                                     return (
                                         <tr
                                             key={row.key}
-                                            className="hover:bg-muted/20"
+                                            className={cn(
+                                                'hover:bg-muted/20',
+                                                isPosDragging && 'opacity-40',
+                                                isPosDragOver &&
+                                                    'ring-2 ring-primary ring-inset',
+                                            )}
                                         >
                                             <td
+                                                draggable={
+                                                    bisaUrutkanPos &&
+                                                    row.pos !== null
+                                                }
+                                                onDragStart={() => {
+                                                    if (row.pos) {
+                                                        setDraggedPosId(
+                                                            row.pos.id,
+                                                        );
+                                                    }
+                                                }}
+                                                onDragOver={(e) => {
+                                                    if (
+                                                        !bisaUrutkanPos ||
+                                                        !row.pos ||
+                                                        draggedPosId === null
+                                                    ) {
+                                                        return;
+                                                    }
+
+                                                    e.preventDefault();
+
+                                                    if (
+                                                        dragOverPosId !==
+                                                        row.pos.id
+                                                    ) {
+                                                        setDragOverPosId(
+                                                            row.pos.id,
+                                                        );
+                                                    }
+                                                }}
+                                                onDragLeave={() => {
+                                                    if (
+                                                        row.pos &&
+                                                        dragOverPosId ===
+                                                            row.pos.id
+                                                    ) {
+                                                        setDragOverPosId(null);
+                                                    }
+                                                }}
+                                                onDrop={(e) => {
+                                                    if (!row.pos) {
+                                                        return;
+                                                    }
+
+                                                    e.preventDefault();
+                                                    dropPosRow(row.pos.id);
+                                                }}
+                                                onDragEnd={() => {
+                                                    setDraggedPosId(null);
+                                                    setDragOverPosId(null);
+                                                }}
                                                 className={cn(
                                                     'sticky left-0 z-10 border-r border-l-4 bg-card px-3 py-2 align-top',
                                                     style.borderClass,
                                                 )}
                                             >
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div className="min-w-0">
-                                                        <div
-                                                            className={cn(
-                                                                'text-xs font-medium sm:text-sm',
-                                                                !row.pos &&
-                                                                    'text-amber-700 italic dark:text-amber-400',
+                                                <div className="flex items-start justify-between gap-1.5">
+                                                    <div className="flex min-w-0 items-start gap-1">
+                                                        {bisaUrutkanPos &&
+                                                            row.pos && (
+                                                                <GripVertical
+                                                                    className="mt-0.5 size-3.5 shrink-0 cursor-grab text-muted-foreground/50 active:cursor-grabbing"
+                                                                    aria-label={`Geser urutan ${row.namaPos}`}
+                                                                />
                                                             )}
-                                                        >
-                                                            {row.namaPos}
-                                                        </div>
-                                                        {row.pos
-                                                            ?.keterangan && (
-                                                            <div className="text-[11px] text-muted-foreground">
-                                                                {
-                                                                    row.pos
-                                                                        .keterangan
-                                                                }
+                                                        <div className="min-w-0">
+                                                            <div
+                                                                className={cn(
+                                                                    'text-xs font-medium sm:text-sm',
+                                                                    !row.pos &&
+                                                                        'text-amber-700 italic dark:text-amber-400',
+                                                                )}
+                                                            >
+                                                                {row.namaPos}
                                                             </div>
+                                                            {row.pos
+                                                                ?.keterangan && (
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    {
+                                                                        row.pos
+                                                                            .keterangan
+                                                                    }
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex shrink-0 items-center gap-0.5">
+                                                        {bisaUrutkanPos &&
+                                                            row.pos && (
+                                                                <>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="icon"
+                                                                        variant="ghost"
+                                                                        className="size-6 text-muted-foreground hover:text-foreground"
+                                                                        disabled={
+                                                                            posIdx <=
+                                                                            0
+                                                                        }
+                                                                        onClick={() =>
+                                                                            row.pos &&
+                                                                            geserPos(
+                                                                                row
+                                                                                    .pos
+                                                                                    .id,
+                                                                                -1,
+                                                                            )
+                                                                        }
+                                                                        aria-label={`Naikkan pos ${row.namaPos}`}
+                                                                        title="Naikkan urutan pos"
+                                                                    >
+                                                                        <ArrowUp className="size-3" />
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="icon"
+                                                                        variant="ghost"
+                                                                        className="size-6 text-muted-foreground hover:text-foreground"
+                                                                        disabled={
+                                                                            posIdx ===
+                                                                                -1 ||
+                                                                            posIdx >=
+                                                                                posRowsTerurut.length -
+                                                                                    1
+                                                                        }
+                                                                        onClick={() =>
+                                                                            row.pos &&
+                                                                            geserPos(
+                                                                                row
+                                                                                    .pos
+                                                                                    .id,
+                                                                                1,
+                                                                            )
+                                                                        }
+                                                                        aria-label={`Turunkan pos ${row.namaPos}`}
+                                                                        title="Turunkan urutan pos"
+                                                                    >
+                                                                        <ArrowDown className="size-3" />
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        {row.total > 0 && (
+                                                            <span className="ml-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                                                {row.total}
+                                                            </span>
                                                         )}
                                                     </div>
-                                                    {row.total > 0 && (
-                                                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                                            {row.total}
-                                                        </span>
-                                                    )}
                                                 </div>
                                             </td>
                                             {shifts.map((shift) => {
@@ -389,8 +603,15 @@ export function JadwalShiftMatriks({
                                                 const items =
                                                     row.byShift.get(shift.id) ??
                                                     [];
+                                                const otItems =
+                                                    row.lemburByShift.get(
+                                                        shift.id,
+                                                    ) ?? [];
                                                 const isDropTarget =
                                                     dropTargetKey === cellKey;
+                                                const selKosong =
+                                                    items.length === 0 &&
+                                                    otItems.length === 0;
 
                                                 return (
                                                     <td
@@ -417,9 +638,7 @@ export function JadwalShiftMatriks({
 
                                                                     return (
                                                                         <div
-                                                                            key={
-                                                                                jadwal.id
-                                                                            }
+                                                                            key={`jadwal-${jadwal.id}`}
                                                                             onPointerDown={
                                                                                 bisaKelola
                                                                                     ? (
@@ -528,61 +747,190 @@ export function JadwalShiftMatriks({
                                                                                     </div>
                                                                                 )}
                                                                             </div>
-                                                                            {(() => {
-                                                                                const tul =
-                                                                                    hitungTulJadwal(
-                                                                                        jadwal.jam_lembur,
-                                                                                        jadwal.tanggal,
-                                                                                        hariLiburDates,
-                                                                                    );
-                                                                                const adaLembur =
-                                                                                    tul.jamLembur >
-                                                                                    0;
-
-                                                                                if (
-                                                                                    !jadwal.cuti_pending &&
-                                                                                    !adaLembur
-                                                                                ) {
-                                                                                    return null;
-                                                                                }
-
-                                                                                return (
-                                                                                    <div className="mt-1 flex flex-wrap gap-1">
-                                                                                        {jadwal.cuti_pending && (
-                                                                                            <Badge
-                                                                                                variant="outline"
-                                                                                                className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
-                                                                                            >
-                                                                                                Cuti
-                                                                                                pending
-                                                                                            </Badge>
-                                                                                        )}
-                                                                                        {adaLembur && (
-                                                                                            <Badge
-                                                                                                variant="outline"
-                                                                                                className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
-                                                                                            >
-                                                                                                OT{' '}
-                                                                                                {formatDurasiLembur(
-                                                                                                    tul.jamLembur,
-                                                                                                    true,
-                                                                                                )}{' '}
-                                                                                                &middot;{' '}
-                                                                                                {formatPoinTul(
-                                                                                                    tul.poinTul,
-                                                                                                )}
-                                                                                            </Badge>
-                                                                                        )}
-                                                                                    </div>
-                                                                                );
-                                                                            })()}
+                                                                            {(jadwal.cuti_pending ||
+                                                                                isLiburTanggalIni) && (
+                                                                                <div className="mt-1 flex flex-wrap gap-1">
+                                                                                    {jadwal.cuti_pending && (
+                                                                                        <Badge
+                                                                                            variant="outline"
+                                                                                            className="h-4 border-yellow-300 bg-yellow-100 px-1.5 text-[10px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
+                                                                                        >
+                                                                                            Cuti
+                                                                                            pending
+                                                                                        </Badge>
+                                                                                    )}
+                                                                                    {isLiburTanggalIni && (
+                                                                                        <Badge
+                                                                                            variant="outline"
+                                                                                            className="h-4 border-orange-200 bg-orange-100 px-1.5 text-[10px] text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300"
+                                                                                        >
+                                                                                            OT{' '}
+                                                                                            {
+                                                                                                JAM_SHIFT_HARI_LIBUR
+                                                                                            }
+                                                                                            j
+                                                                                            &middot;{' '}
+                                                                                            {formatPoinTul(
+                                                                                                hitungTul(
+                                                                                                    JAM_SHIFT_HARI_LIBUR,
+                                                                                                    jadwal.tanggal,
+                                                                                                    hariLiburDates,
+                                                                                                )
+                                                                                                    .poinTul,
+                                                                                            )}
+                                                                                        </Badge>
+                                                                                    )}
+                                                                                </div>
+                                                                            )}
                                                                         </div>
                                                                     );
                                                                 },
                                                             )}
 
-                                                            {items.length ===
-                                                                0 &&
+                                                            {otItems.map(
+                                                                (lembur) => {
+                                                                    const isDragging =
+                                                                        dragPayload?.type ===
+                                                                            'lembur' &&
+                                                                        dragPayload.lemburId ===
+                                                                            lembur.id;
+                                                                    const jadwalReguler =
+                                                                        jadwalHariIniByKaryawan.get(
+                                                                            lembur.karyawan_id,
+                                                                        );
+                                                                    const bedaPos =
+                                                                        jadwalReguler &&
+                                                                        (jadwalReguler.pos_kerja_id ??
+                                                                            null) !==
+                                                                            (lembur.pos_kerja_id ??
+                                                                                null);
+
+                                                                    return (
+                                                                        <div
+                                                                            key={`lembur-${lembur.id}`}
+                                                                            onPointerDown={
+                                                                                bisaKelola
+                                                                                    ? (
+                                                                                          e,
+                                                                                      ) =>
+                                                                                          handleDragPointerDown(
+                                                                                              e,
+                                                                                              {
+                                                                                                  payload:
+                                                                                                      {
+                                                                                                          type: 'lembur',
+                                                                                                          lemburId:
+                                                                                                              lembur.id,
+                                                                                                      },
+                                                                                                  label: `OT · ${lembur.karyawan?.nama ?? 'Karyawan'}`,
+                                                                                                  sublabel: `${formatDurasiLembur(lembur.jam_lembur, true)}${lembur.karyawan?.nip ? ` · ${lembur.karyawan.nip}` : ''}`,
+                                                                                              },
+                                                                                          )
+                                                                                    : undefined
+                                                                            }
+                                                                            className={cn(
+                                                                                'group rounded-md border border-orange-300 bg-orange-50/90 px-2 py-1.5 text-xs shadow-2xs dark:border-orange-800 dark:bg-orange-950/50',
+                                                                                bisaKelola &&
+                                                                                    'cursor-grab select-none active:cursor-grabbing',
+                                                                                isDragging &&
+                                                                                    'border-primary/40 opacity-40',
+                                                                            )}
+                                                                        >
+                                                                            <div className="flex items-start justify-between gap-1.5">
+                                                                                <div className="flex min-w-0 items-start gap-1">
+                                                                                    {bisaKelola && (
+                                                                                        <GripVertical className="mt-0.5 size-3 shrink-0 text-orange-600/60 dark:text-orange-400/60" />
+                                                                                    )}
+                                                                                    <div className="min-w-0 leading-tight">
+                                                                                        <div className="flex items-center gap-1">
+                                                                                            <Badge
+                                                                                                variant="outline"
+                                                                                                className="h-4 shrink-0 border-orange-400 bg-orange-200/80 px-1 text-[9px] font-bold text-orange-950 dark:border-orange-700 dark:bg-orange-900 dark:text-orange-100"
+                                                                                            >
+                                                                                                OT{' '}
+                                                                                                {formatDurasiLembur(
+                                                                                                    lembur.jam_lembur,
+                                                                                                    true,
+                                                                                                )}
+                                                                                            </Badge>
+                                                                                            <span className="truncate font-medium text-orange-950 dark:text-orange-100">
+                                                                                                {
+                                                                                                    lembur
+                                                                                                        .karyawan
+                                                                                                        ?.nama
+                                                                                                }
+                                                                                                {lembur
+                                                                                                    .karyawan
+                                                                                                    ?.simbol && (
+                                                                                                    <span className="ml-1 font-semibold text-primary">
+                                                                                                        {
+                                                                                                            lembur
+                                                                                                                .karyawan
+                                                                                                                .simbol
+                                                                                                        }
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </span>
+                                                                                        </div>
+                                                                                        <div className="truncate font-mono text-[10px] text-orange-900/70 dark:text-orange-200/75">
+                                                                                            {
+                                                                                                lembur
+                                                                                                    .karyawan
+                                                                                                    ?.nip
+                                                                                            }
+                                                                                            {bedaPos &&
+                                                                                            jadwalReguler?.pos_kerja
+                                                                                                ? ` · Reg: ${jadwalReguler.pos_kerja.nama_pos}`
+                                                                                                : ''}
+                                                                                        </div>
+                                                                                        {lembur.catatan && (
+                                                                                            <div className="truncate text-[10px] text-orange-900/80 italic dark:text-orange-200/80">
+                                                                                                {
+                                                                                                    lembur.catatan
+                                                                                                }
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                                {bisaKelola && (
+                                                                                    <div className="flex shrink-0 items-center gap-0.5">
+                                                                                        <Button
+                                                                                            type="button"
+                                                                                            size="icon"
+                                                                                            variant="ghost"
+                                                                                            className="size-6 text-orange-800/70 hover:text-orange-950 dark:text-orange-300"
+                                                                                            onClick={() =>
+                                                                                                onEditLembur(
+                                                                                                    lembur,
+                                                                                                )
+                                                                                            }
+                                                                                            aria-label={`Edit OT ${lembur.karyawan?.nama}`}
+                                                                                        >
+                                                                                            <Pencil className="size-3" />
+                                                                                        </Button>
+                                                                                        <Button
+                                                                                            type="button"
+                                                                                            size="icon"
+                                                                                            variant="ghost"
+                                                                                            className="size-6 text-orange-800/70 hover:text-destructive dark:text-orange-300"
+                                                                                            onClick={() =>
+                                                                                                onHapusLembur(
+                                                                                                    lembur,
+                                                                                                )
+                                                                                            }
+                                                                                            aria-label={`Hapus OT ${lembur.karyawan?.nama}`}
+                                                                                        >
+                                                                                            <Trash2 className="size-3" />
+                                                                                        </Button>
+                                                                                    </div>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                },
+                                                            )}
+
+                                                            {selKosong &&
                                                                 !bisaKelola && (
                                                                     <span className="py-1 text-center text-xs text-muted-foreground/50">
                                                                         &mdash;
@@ -590,26 +938,46 @@ export function JadwalShiftMatriks({
                                                                 )}
 
                                                             {bisaKelola && (
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="ghost"
-                                                                    className={cn(
-                                                                        'h-7 w-full justify-center gap-1 text-xs text-muted-foreground hover:text-foreground',
-                                                                        items.length ===
-                                                                            0 &&
-                                                                            'border border-dashed border-border/80',
-                                                                    )}
-                                                                    onClick={() =>
-                                                                        onTambahSel(
-                                                                            shift,
-                                                                            row.pos,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <Plus className="size-3" />
-                                                                    Tambah
-                                                                </Button>
+                                                                <div className="grid grid-cols-2 gap-1">
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className={cn(
+                                                                            'h-7 justify-center gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground',
+                                                                            selKosong &&
+                                                                                'border border-dashed border-border/80',
+                                                                        )}
+                                                                        onClick={() =>
+                                                                            onTambahSel(
+                                                                                shift,
+                                                                                row.pos,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Plus className="size-3" />
+                                                                        Shift
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className={cn(
+                                                                            'h-7 justify-center gap-1 px-1.5 text-[11px] text-orange-700 hover:bg-orange-50 hover:text-orange-900 dark:text-orange-400 dark:hover:bg-orange-950/50',
+                                                                            selKosong &&
+                                                                                'border border-dashed border-orange-300/70 dark:border-orange-800/70',
+                                                                        )}
+                                                                        onClick={() =>
+                                                                            onTambahOtSel(
+                                                                                shift,
+                                                                                row.pos,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Clock className="size-3" />
+                                                                        OT
+                                                                    </Button>
+                                                                </div>
                                                             )}
                                                         </div>
                                                     </td>

@@ -14,6 +14,7 @@ use App\Models\JadwalShift;
 use App\Models\Karyawan;
 use App\Models\KompensasiCuti;
 use App\Models\KonfirmasiKontrakCuti;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\SaldoCuti;
 use App\Services\ApprovalService;
@@ -68,10 +69,23 @@ class DashboardController extends Controller
                 ->limit(60)
                 ->get();
 
-            $hariLiburDates = $jadwalMendatangSemua->isNotEmpty()
+            $lemburMendatang = Lembur::query()
+                ->with(['shift', 'posKerja'])
+                ->where('karyawan_id', $karyawan->id)
+                ->whereDate('tanggal', '>=', today()->toDateString())
+                ->orderBy('tanggal')
+                ->orderBy('id')
+                ->limit(10)
+                ->get();
+
+            $semuaTanggal = $jadwalMendatangSemua->pluck('tanggal')
+                ->merge($lemburMendatang->pluck('tanggal'))
+                ->filter();
+
+            $hariLiburDates = $semuaTanggal->isNotEmpty()
                 ? $this->lemburService->tanggalLiburDalamRentang(
-                    $jadwalMendatangSemua->min('tanggal'),
-                    $jadwalMendatangSemua->max('tanggal'),
+                    $semuaTanggal->min(),
+                    $semuaTanggal->max(),
                 )
                 : [];
 
@@ -86,6 +100,7 @@ class DashboardController extends Controller
                 ->take(5)
                 ->values();
 
+            $data['lemburMendatang'] = $lemburMendatang;
             $data['hariLiburDates'] = $hariLiburDates;
         }
 

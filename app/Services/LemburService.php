@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\HariLibur;
 use App\Models\JadwalShift;
+use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\Shift;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -15,11 +17,14 @@ use Illuminate\Support\Collection;
  * - Hari kerja biasa (Pasal 31 ayat 1):
  *   - Jam ke-1: 1,5x TUL
  *   - Jam ke-2 dst.: 2x TUL
+ *   - Dihitung kumulatif per karyawan per hari (meski OT di lebih dari satu Pos Kerja).
  * - Hari istirahat mingguan (Sabtu/Minggu) atau hari libur resmi / tanggal merah:
- *   - Cukup dijadwalkan masuk shift otomatis terhitung 1 shift penuh = 8 jam = 17 TUL
+ *   - Masuk 1 shift reguler otomatis terhitung 8 jam = 17 TUL (+ jam OT tambahan bila ada).
  *   - Jam ke-1 s/d ke-7: 2x TUL (7 x 2 = 14)
  *   - Jam ke-8: 3x TUL (1 x 3 = 3 -> total 8 jam = 17 TUL)
- *   - Jam ke-9 dst.: 4x TUL (jika ada tambahan lembur di atas 8 jam)
+ *   - Jam ke-9 dst.: 4x TUL
+ * - Jeda istirahat sebelum lembur: 15 menit setelah jam selesai shift efektif
+ *   (khusus hari Jum'at Shift 1 selesai 16:30 karena Jum'atan -> lembur mulai 16:45).
  * - Batas waktu lembur hari kerja (Pasal 26 ayat 1): maks. 4 jam/hari dan 18 jam/minggu.
  * - Hak makan & minuman >= 1.400 kkal (Pasal 29 ayat 1 huruf c): lembur >= 4 jam.
  */
@@ -79,16 +84,20 @@ class LemburService
     }
 
     /**
-     * Hitung total jam lembur efektif untuk sebuah jadwal shift:
-     * - Pada Sabtu, Minggu, atau Tanggal Merah: masuk 1 shift otomatis terhitung
-     *   8 jam (17 TUL), ditambah kolom jam_lembur jika ada lembur ekstra.
-     * - Pada hari kerja biasa: hanya sesuai kolom jam_lembur.
+     * Hitung total jam lembur efektif untuk satu hari pada seorang karyawan:
+     * - Pada Sabtu, Minggu, atau Tanggal Merah:
+     *   - Bila memiliki jadwal shift reguler: otomatis 8 jam (17 TUL) + jam entri OT tambahan.
+     *   - Bila hanya memiliki entri OT terpisah (tanpa shift reguler): total jam entri OT.
+     * - Pada hari kerja biasa: total jam entri OT kumulatif hari tersebut.
      */
-    public function jamLemburEfektif(float $jamLemburTambahan, bool $isHariLibur): float
-    {
+    public function jamLemburEfektif(
+        float $jamLemburTambahan,
+        bool $isHariLibur,
+        bool $adaShiftReguler = true,
+    ): float {
         $tambahan = max(0.0, round($jamLemburTambahan, 2));
 
-        if ($isHariLibur) {
+        if ($isHariLibur && $adaShiftReguler) {
             return round(self::JAM_SHIFT_HARI_LIBUR + $tambahan, 2);
         }
 
@@ -117,8 +126,6 @@ class LemburService
 
         if ($jam > 0.0) {
             if ($isHariLibur) {
-                // Hari istirahat mingguan / tanggal merah:
-                // Jam 1-7: 2x (14 TUL), Jam 8: 3x (17 TUL untuk 1 shift 8 jam), Jam 9 dst.: 4x
                 $jamPertama = min($jam, 7.0);
                 if ($jamPertama > 0.0) {
                     $poin = round($jamPertama * 2.0, 4);
@@ -155,8 +162,6 @@ class LemburService
                     $totalPoin += $poin;
                 }
             } else {
-                // PP 35/2021 Pasal 31 ayat (1) — hari kerja biasa:
-                // Jam 1: 1,5x, Jam 2 dst.: 2x
                 $jamPertama = min($jam, 1.0);
                 if ($jamPertama > 0.0) {
                     $poin = round($jamPertama * 1.5, 4);
@@ -235,6 +240,33 @@ class LemburService
     }
 
     /**
+     * Total jam OT karyawan pada satu tanggal tertentu dari entri lemburs
+     * (dan sisa kolom legacy jadwal_shifts bila masih ada).
+     */
+    public function totalJamPadaTanggal(
+        int $karyawanId,
+        Carbon|string $tanggal,
+        ?int $kecualikanLemburId = null,
+    ): float {
+        $dateStr = $tanggal instanceof Carbon ? $tanggal->toDateString() : Carbon::parse($tanggal)->toDateString();
+
+        $dariLemburs = (float) Lembur::query()
+            ->where('karyawan_id', $karyawanId)
+            ->whereDate('tanggal', $dateStr)
+            ->when($kecualikanLemburId !== null, fn ($query) => $query->whereKeyNot($kecualikanLemburId))
+            ->sum('jam_lembur');
+
+        $dariLegacy = (float) JadwalShift::query()
+            ->where('karyawan_id', $karyawanId)
+            ->whereDate('tanggal', $dateStr)
+            ->whereNotNull('jam_lembur')
+            ->where('jam_lembur', '>', 0)
+            ->sum('jam_lembur');
+
+        return round($dariLemburs + $dariLegacy, 2);
+    }
+
+    /**
      * Total jam lembur hari kerja biasa milik karyawan pada minggu yang sama
      * (Senin–Minggu), hanya menghitung hari kerja (tidak termasuk Sabtu, Minggu,
      * atau hari libur resmi sesuai Pasal 26 ayat 1 PP 35/2021).
@@ -244,7 +276,7 @@ class LemburService
     public function totalJamHariKerjaMingguIni(
         int $karyawanId,
         Carbon|string $tanggal,
-        ?int $kecualikanJadwalId = null,
+        ?int $kecualikanLemburId = null,
         ?array $tanggalLiburTerdaftar = null,
     ): float {
         $carbon = $tanggal instanceof Carbon ? $tanggal->copy() : Carbon::parse($tanggal);
@@ -253,17 +285,28 @@ class LemburService
 
         $libur = $tanggalLiburTerdaftar ?? $this->tanggalLiburDalamRentang($awalMinggu, $akhirMinggu);
 
-        $jadwals = JadwalShift::query()
+        $lemburs = Lembur::query()
+            ->where('karyawan_id', $karyawanId)
+            ->whereBetween('tanggal', [$awalMinggu->toDateString(), $akhirMinggu->toDateString()])
+            ->when($kecualikanLemburId !== null, fn ($query) => $query->whereKeyNot($kecualikanLemburId))
+            ->get(['id', 'tanggal', 'jam_lembur']);
+
+        $jadwalsLegacy = JadwalShift::query()
             ->where('karyawan_id', $karyawanId)
             ->whereBetween('tanggal', [$awalMinggu->toDateString(), $akhirMinggu->toDateString()])
             ->whereNotNull('jam_lembur')
             ->where('jam_lembur', '>', 0)
-            ->when($kecualikanJadwalId !== null, fn ($query) => $query->whereKeyNot($kecualikanJadwalId))
             ->get(['id', 'tanggal', 'jam_lembur']);
 
         $total = 0.0;
 
-        foreach ($jadwals as $jadwal) {
+        foreach ($lemburs as $lembur) {
+            if (! $this->isHariLibur($lembur->tanggal, $libur)) {
+                $total += (float) $lembur->jam_lembur;
+            }
+        }
+
+        foreach ($jadwalsLegacy as $jadwal) {
             if (! $this->isHariLibur($jadwal->tanggal, $libur)) {
                 $total += (float) $jadwal->jam_lembur;
             }
@@ -274,7 +317,7 @@ class LemburService
 
     /**
      * Susun daftar peringatan lembut (soft warning) sesuai PP 35/2021 apabila
-     * durasi lembur hari kerja melebihi batas 4 jam/hari atau 18 jam/minggu.
+     * akumulasi durasi lembur hari kerja melebihi batas 4 jam/hari atau 18 jam/minggu.
      *
      * @return list<string>
      */
@@ -282,7 +325,7 @@ class LemburService
         int $karyawanId,
         Carbon|string $tanggal,
         float $jamLembur,
-        ?int $kecualikanJadwalId = null,
+        ?int $kecualikanLemburId = null,
     ): array {
         if ($jamLembur <= 0.0) {
             return [];
@@ -299,12 +342,17 @@ class LemburService
 
         $peringatan = [];
 
-        if ($jamLembur > self::BATAS_HARIAN_HARI_KERJA) {
-            $peringatan[] = 'melebihi batas harian hari kerja PP 35/2021 (maks. 4 jam/hari)';
+        $totalHari = round(
+            $this->totalJamPadaTanggal($karyawanId, $carbon, $kecualikanLemburId) + $jamLembur,
+            2,
+        );
+
+        if ($totalHari > self::BATAS_HARIAN_HARI_KERJA) {
+            $peringatan[] = "total lembur hari ini ({$totalHari} jam) melebihi batas harian hari kerja PP 35/2021 (maks. 4 jam/hari)";
         }
 
         $totalMinggu = round(
-            $this->totalJamHariKerjaMingguIni($karyawanId, $carbon, $kecualikanJadwalId, $libur) + $jamLembur,
+            $this->totalJamHariKerjaMingguIni($karyawanId, $carbon, $kecualikanLemburId, $libur) + $jamLembur,
             2,
         );
 
@@ -316,10 +364,12 @@ class LemburService
     }
 
     /**
-     * Ringkas akumulasi lembur + poin TUL untuk kumpulan JadwalShift milik
-     * seorang karyawan (dipakai di Laporan).
+     * Ringkas akumulasi lembur + poin TUL kumulatif harian seorang karyawan
+     * dari gabungan jadwal shift reguler (termasuk otomatis 17 TUL hari libur)
+     * dan entri OT terpisah (`lemburs`) pada periode laporan.
      *
-     * @param  Collection<int, JadwalShift>  $items
+     * @param  Collection<int, JadwalShift>  $jadwals
+     * @param  Collection<int, Lembur>  $lemburs
      * @param  list<string>  $tanggalLiburTerdaftar
      * @return array{
      *     karyawan_id: int,
@@ -337,9 +387,20 @@ class LemburService
      *     melebihi_batas_mingguan: bool
      * }
      */
-    public function ringkasUntukKaryawan(Collection $items, array $tanggalLiburTerdaftar): array
-    {
-        $karyawan = $items->firstOrFail()->karyawan;
+    public function ringkasKaryawanHarian(
+        Karyawan $karyawan,
+        Collection $jadwals,
+        Collection $lemburs,
+        array $tanggalLiburTerdaftar,
+    ): array {
+        $jadwalsByDate = $jadwals->groupBy(fn (JadwalShift $j): string => $j->tanggal->toDateString());
+        $lembursByDate = $lemburs->groupBy(fn (Lembur $l): string => $l->tanggal->toDateString());
+
+        $semuaTanggal = $jadwalsByDate->keys()
+            ->merge($lembursByDate->keys())
+            ->unique()
+            ->sort()
+            ->values();
 
         $totalJam = 0.0;
         $totalPoin = 0.0;
@@ -353,16 +414,22 @@ class LemburService
         /** @var array<string, float> $jamKerjaPerMinggu */
         $jamKerjaPerMinggu = [];
 
-        foreach ($items as $jadwal) {
-            $isLibur = $this->isHariLibur($jadwal->tanggal, $tanggalLiburTerdaftar);
-            $jam = $this->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
+        foreach ($semuaTanggal as $dateStr) {
+            $isLibur = $this->isHariLibur($dateStr, $tanggalLiburTerdaftar);
+            $jadwalHari = $jadwalsByDate->get($dateStr);
+            $lemburHari = $lembursByDate->get($dateStr);
 
-            if ($jam <= 0.0) {
+            $adaShiftReguler = $jadwalHari !== null && $jadwalHari->isNotEmpty();
+            $jamEntri = (float) ($lemburHari?->sum('jam_lembur') ?? 0);
+            $jamLegacy = (float) ($jadwalHari?->sum('jam_lembur') ?? 0);
+            $jamEfektif = $this->jamLemburEfektif($jamEntri + $jamLegacy, $isLibur, $adaShiftReguler);
+
+            if ($jamEfektif <= 0.0) {
                 continue;
             }
 
             $jumlahHariLembur++;
-            $hasil = $this->hitungTul($jam, $isLibur);
+            $hasil = $this->hitungTul($jamEfektif, $isLibur);
 
             $totalJam += $hasil['jam_lembur'];
             $totalPoin += $hasil['poin_tul'];
@@ -374,7 +441,7 @@ class LemburService
                 $jamHariKerja += $hasil['jam_lembur'];
                 $poinHariKerja += $hasil['poin_tul'];
 
-                $kunciMinggu = $jadwal->tanggal->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
+                $kunciMinggu = Carbon::parse($dateStr)->startOfWeek(Carbon::MONDAY)->toDateString();
                 $jamKerjaPerMinggu[$kunciMinggu] = round(($jamKerjaPerMinggu[$kunciMinggu] ?? 0.0) + $hasil['jam_lembur'], 2);
             }
 

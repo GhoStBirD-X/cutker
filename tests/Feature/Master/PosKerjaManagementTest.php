@@ -3,6 +3,7 @@
 namespace Tests\Feature\Master;
 
 use App\Models\JadwalShift;
+use App\Models\Lembur;
 use App\Models\PosKerja;
 use Database\Seeders\PosKerjaSeeder;
 use Database\Seeders\RoleSeeder;
@@ -148,5 +149,40 @@ class PosKerjaManagementTest extends TestCase
                 ->where('posKerjas.data.1.nama_pos', 'A Pos Kedua')
                 ->where('posKerjas.data.2.nama_pos', 'B Pos Ketiga')
             );
+    }
+
+    public function test_koordinator_can_reorder_pos_kerja_and_karyawan_is_forbidden(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawan = $this->karyawanUser('karyawan');
+        $posA = PosKerja::factory()->create(['nama_pos' => 'Pos A', 'urutan' => 1]);
+        $posB = PosKerja::factory()->create(['nama_pos' => 'Pos B', 'urutan' => 2]);
+        $posC = PosKerja::factory()->create(['nama_pos' => 'Pos C', 'urutan' => 3]);
+
+        $this->actingAs($karyawan)
+            ->post(route('master.pos-kerja.reorder'), ['ids' => [$posC->id, $posA->id, $posB->id]])
+            ->assertForbidden();
+
+        $this->actingAs($koordinator)
+            ->post(route('master.pos-kerja.reorder'), ['ids' => [$posC->id, $posA->id, $posB->id]])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('pos_kerjas', ['id' => $posC->id, 'urutan' => 1]);
+        $this->assertDatabaseHas('pos_kerjas', ['id' => $posA->id, 'urutan' => 2]);
+        $this->assertDatabaseHas('pos_kerjas', ['id' => $posB->id, 'urutan' => 3]);
+    }
+
+    public function test_pos_kerja_in_use_by_lembur_cannot_be_deleted(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $posKerja = PosKerja::factory()->create(['nama_pos' => 'Pos OT Aktif']);
+        Lembur::factory()->create(['pos_kerja_id' => $posKerja->id]);
+
+        $this->actingAs($hrd)
+            ->delete(route('master.pos-kerja.destroy', $posKerja))
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('pos_kerjas', ['id' => $posKerja->id]);
     }
 }

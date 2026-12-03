@@ -30,6 +30,14 @@ class PosKerja extends Model
     }
 
     /**
+     * @return HasMany<Lembur, $this>
+     */
+    public function lemburs(): HasMany
+    {
+        return $this->hasMany(Lembur::class);
+    }
+
+    /**
      * Urutkan pos kerja sesuai urutan standar pabrik lalu abjad nama pos.
      *
      * @param  Builder<PosKerja>  $query

@@ -26,6 +26,7 @@ import type {
     IzinLembur,
     JadwalShift,
     Karyawan,
+    Lembur,
     StatusIzinLembur,
 } from '@/types';
 
@@ -36,12 +37,14 @@ type KaryawanOption = Pick<
 
 type PageProps = {
     auth: Auth;
+    lemburSaya?: Lembur[];
     jadwalLemburSaya: JadwalShift[];
     izinSaya: IzinLembur[];
     daftarApproval: IzinLembur[];
     karyawans: KaryawanOption[];
     bisaApprove: boolean;
     hariLiburDates?: string[];
+    prefillLemburId?: number | null;
     prefillJadwalShiftId: number | null;
 };
 
@@ -341,31 +344,70 @@ function ApprovalIzinRow({
 export default function IzinLemburPage() {
     const {
         auth,
+        lemburSaya = [],
         jadwalLemburSaya,
         izinSaya,
         daftarApproval,
         karyawans,
         bisaApprove,
         hariLiburDates = [],
+        prefillLemburId = null,
         prefillJadwalShiftId,
     } = usePage<PageProps>().props;
 
     const myKaryawanId = auth.user.karyawan?.id ?? null;
     const [cariPenggantiUsulan, setCariPenggantiUsulan] = useState('');
 
-    const defaultJadwalId =
-        prefillJadwalShiftId &&
-        jadwalLemburSaya.some((j) => j.id === prefillJadwalShiftId)
-            ? String(prefillJadwalShiftId)
-            : jadwalLemburSaya[0]
-              ? String(jadwalLemburSaya[0].id)
-              : '';
+    const opsiLemburSaya = useMemo(() => {
+        const dariLembur = lemburSaya.map((l) => {
+            const tul = hitungTul(l.jam_lembur, l.tanggal, hariLiburDates);
 
-    const { data, setData, post, processing, errors, reset } = useForm({
-        jadwal_shift_id: defaultJadwalId,
-        alasan: '',
-        pengganti_usulan_id: '',
-    });
+            return {
+                key: `lembur:${l.id}`,
+                lemburId: l.id,
+                jadwalShiftId: null as number | null,
+                tanggal: l.tanggal,
+                label: `${formatTanggal(l.tanggal)} · ${l.shift?.nama_shift ?? ''}${l.pos_kerja ? ` · Pos OT: ${l.pos_kerja.nama_pos}` : ''} · OT ${formatDurasiLembur(l.jam_lembur)} (${formatPoinTul(tul.poinTul)})`,
+            };
+        });
+
+        const dariJadwal = jadwalLemburSaya.map((j) => {
+            const tul = hitungTulJadwal(j.jam_lembur, j.tanggal, hariLiburDates);
+
+            return {
+                key: `jadwal:${j.id}`,
+                lemburId: null as number | null,
+                jadwalShiftId: j.id,
+                tanggal: j.tanggal,
+                label: `${formatTanggal(j.tanggal)} · ${j.shift?.nama_shift ?? ''}${j.pos_kerja ? ` · ${j.pos_kerja.nama_pos}` : ''} · Lembur ${formatDurasiLembur(tul.jamLembur)} (${formatPoinTul(tul.poinTul)})`,
+            };
+        });
+
+        return [...dariLembur, ...dariJadwal].sort((a, b) =>
+            a.tanggal.localeCompare(b.tanggal),
+        );
+    }, [lemburSaya, jadwalLemburSaya, hariLiburDates]);
+
+    const defaultKey =
+        prefillLemburId &&
+        opsiLemburSaya.some((o) => o.key === `lembur:${prefillLemburId}`)
+            ? `lembur:${prefillLemburId}`
+            : prefillJadwalShiftId &&
+                opsiLemburSaya.some(
+                    (o) => o.key === `jadwal:${prefillJadwalShiftId}`,
+                )
+              ? `jadwal:${prefillJadwalShiftId}`
+              : (opsiLemburSaya[0]?.key ?? '');
+
+    const [selectedTargetKey, setSelectedTargetKey] = useState(defaultKey);
+
+    const { data, setData, post, processing, errors, reset, transform } =
+        useForm({
+            lembur_id: '',
+            jadwal_shift_id: '',
+            alasan: '',
+            pengganti_usulan_id: '',
+        });
 
     const kandidatPenggantiUsulan = useMemo(() => {
         const kata = cariPenggantiUsulan.trim().toLowerCase();
@@ -381,6 +423,14 @@ export default function IzinLemburPage() {
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+
+        const opsi = opsiLemburSaya.find((o) => o.key === selectedTargetKey);
+
+        transform((current) => ({
+            ...current,
+            lembur_id: opsi?.lemburId ?? null,
+            jadwal_shift_id: opsi?.jadwalShiftId ?? null,
+        }));
 
         post(IzinLemburController.store.url(), {
             preserveScroll: true,
@@ -450,7 +500,7 @@ export default function IzinLemburPage() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            {jadwalLemburSaya.length === 0 ? (
+                            {opsiLemburSaya.length === 0 ? (
                                 <p className="text-sm text-muted-foreground">
                                     Saat ini Anda tidak memiliki jadwal perintah
                                     lembur yang bisa diajukan izin.
@@ -462,14 +512,13 @@ export default function IzinLemburPage() {
                                 >
                                     <div className="grid gap-2">
                                         <Label htmlFor="jadwal_shift_id">
-                                            Pilih Jadwal Lembur
+                                            Pilih Penugasan Lembur / OT
                                         </Label>
                                         <NativeSelect
                                             id="jadwal_shift_id"
-                                            value={data.jadwal_shift_id}
+                                            value={selectedTargetKey}
                                             onChange={(e) =>
-                                                setData(
-                                                    'jadwal_shift_id',
+                                                setSelectedTargetKey(
                                                     e.target.value,
                                                 )
                                             }
@@ -477,41 +526,20 @@ export default function IzinLemburPage() {
                                             <option value="">
                                                 Pilih tanggal lembur...
                                             </option>
-                                            {jadwalLemburSaya.map((j) => {
-                                                const tul = hitungTulJadwal(
-                                                    j.jam_lembur,
-                                                    j.tanggal,
-                                                    hariLiburDates,
-                                                );
-
-                                                return (
-                                                    <option
-                                                        key={j.id}
-                                                        value={j.id}
-                                                    >
-                                                        {formatTanggal(
-                                                            j.tanggal,
-                                                        )}{' '}
-                                                        &middot;{' '}
-                                                        {j.shift?.nama_shift}
-                                                        {j.pos_kerja
-                                                            ? ` · ${j.pos_kerja.nama_pos}`
-                                                            : ''}{' '}
-                                                        &middot; Lembur{' '}
-                                                        {formatDurasiLembur(
-                                                            tul.jamLembur,
-                                                        )}{' '}
-                                                        (
-                                                        {formatPoinTul(
-                                                            tul.poinTul,
-                                                        )}
-                                                        )
-                                                    </option>
-                                                );
-                                            })}
+                                            {opsiLemburSaya.map((opsi) => (
+                                                <option
+                                                    key={opsi.key}
+                                                    value={opsi.key}
+                                                >
+                                                    {opsi.label}
+                                                </option>
+                                            ))}
                                         </NativeSelect>
                                         <InputError
-                                            message={errors.jadwal_shift_id}
+                                            message={
+                                                errors.lembur_id ??
+                                                errors.jadwal_shift_id
+                                            }
                                         />
                                     </div>
 
@@ -591,7 +619,7 @@ export default function IzinLemburPage() {
                                         type="submit"
                                         disabled={
                                             processing ||
-                                            !data.jadwal_shift_id ||
+                                            !selectedTargetKey ||
                                             data.alasan.trim() === ''
                                         }
                                     >

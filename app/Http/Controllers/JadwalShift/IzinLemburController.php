@@ -10,6 +10,7 @@ use App\Http\Requests\JadwalShift\StoreIzinLemburRequest;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\User;
 use App\Notifications\IzinLemburDiajukan;
 use App\Notifications\IzinLemburDiproses;
@@ -33,13 +34,29 @@ class IzinLemburController extends Controller
         $bisaApprove = $user->hasRole(['hrd', 'admin', 'koordinator_shift']);
 
         $jadwalLemburSaya = collect();
+        $lemburSaya = collect();
         $izinSaya = collect();
 
         if ($karyawan) {
             $jadwalSudahDiajukan = IzinLembur::query()
                 ->where('karyawan_id', $karyawan->id)
+                ->whereNotNull('jadwal_shift_id')
                 ->whereIn('status', [StatusIzinLembur::Pending, StatusIzinLembur::Disetujui])
                 ->pluck('jadwal_shift_id');
+
+            $lemburSudahDiajukan = IzinLembur::query()
+                ->where('karyawan_id', $karyawan->id)
+                ->whereNotNull('lembur_id')
+                ->whereIn('status', [StatusIzinLembur::Pending, StatusIzinLembur::Disetujui])
+                ->pluck('lembur_id');
+
+            $lemburSaya = Lembur::query()
+                ->with(['shift', 'posKerja'])
+                ->where('karyawan_id', $karyawan->id)
+                ->whereNotIn('id', $lemburSudahDiajukan)
+                ->orderBy('tanggal')
+                ->orderBy('id')
+                ->get();
 
             $semuaJadwalSaya = JadwalShift::query()
                 ->with(['shift', 'posKerja'])
@@ -85,6 +102,7 @@ class IzinLemburController extends Controller
             ->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']);
 
         $semuaTanggal = $jadwalLemburSaya->pluck('tanggal')
+            ->merge($lemburSaya->pluck('tanggal'))
             ->merge($izinSaya->pluck('tanggal'))
             ->merge($daftarApproval->pluck('tanggal'))
             ->filter();
@@ -94,12 +112,14 @@ class IzinLemburController extends Controller
             : [];
 
         return Inertia::render('jadwal-shift/izin-lembur', [
+            'lemburSaya' => $lemburSaya,
             'jadwalLemburSaya' => $jadwalLemburSaya,
             'izinSaya' => $izinSaya,
             'daftarApproval' => $daftarApproval,
             'karyawans' => $karyawans,
             'bisaApprove' => $bisaApprove,
             'hariLiburDates' => $hariLiburDates,
+            'prefillLemburId' => $request->integer('lembur_id') ?: null,
             'prefillJadwalShiftId' => $request->integer('jadwal_shift_id') ?: null,
         ]);
     }
@@ -108,23 +128,43 @@ class IzinLemburController extends Controller
     {
         $data = $request->validated();
         $karyawan = $request->user()->karyawan;
-        $jadwal = JadwalShift::query()->findOrFail($data['jadwal_shift_id']);
 
-        $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal);
-        $jamLemburEfektif = $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
+        if (! empty($data['lembur_id'])) {
+            $lembur = Lembur::query()->whereKey((int) $data['lembur_id'])->firstOrFail();
 
-        $izin = IzinLembur::query()->create([
-            'jadwal_shift_id' => $jadwal->id,
-            'karyawan_id' => $karyawan->id,
-            'tanggal' => $jadwal->tanggal->toDateString(),
-            'shift_id' => $jadwal->shift_id,
-            'pos_kerja_id' => $jadwal->pos_kerja_id,
-            'jam_lembur' => $jamLemburEfektif,
-            'catatan_lembur' => $jadwal->catatan_lembur,
-            'alasan' => $data['alasan'],
-            'pengganti_usulan_id' => $data['pengganti_usulan_id'] ?? null,
-            'status' => StatusIzinLembur::Pending,
-        ]);
+            $izin = IzinLembur::query()->create([
+                'jadwal_shift_id' => null,
+                'lembur_id' => $lembur->id,
+                'karyawan_id' => $karyawan->id,
+                'tanggal' => $lembur->tanggal->toDateString(),
+                'shift_id' => $lembur->shift_id,
+                'pos_kerja_id' => $lembur->pos_kerja_id,
+                'jam_lembur' => $lembur->jam_lembur,
+                'catatan_lembur' => $lembur->catatan,
+                'alasan' => $data['alasan'],
+                'pengganti_usulan_id' => $data['pengganti_usulan_id'] ?? null,
+                'status' => StatusIzinLembur::Pending,
+            ]);
+        } else {
+            $jadwal = JadwalShift::query()->whereKey((int) $data['jadwal_shift_id'])->firstOrFail();
+
+            $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal);
+            $jamLemburEfektif = $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur);
+
+            $izin = IzinLembur::query()->create([
+                'jadwal_shift_id' => $jadwal->id,
+                'lembur_id' => null,
+                'karyawan_id' => $karyawan->id,
+                'tanggal' => $jadwal->tanggal->toDateString(),
+                'shift_id' => $jadwal->shift_id,
+                'pos_kerja_id' => $jadwal->pos_kerja_id,
+                'jam_lembur' => $jamLemburEfektif,
+                'catatan_lembur' => $jadwal->catatan_lembur,
+                'alasan' => $data['alasan'],
+                'pengganti_usulan_id' => $data['pengganti_usulan_id'] ?? null,
+                'status' => StatusIzinLembur::Pending,
+            ]);
+        }
 
         $izin->load('karyawan');
 
@@ -162,11 +202,27 @@ class IzinLemburController extends Controller
                 'catatan_approval' => $data['catatan_approval'] ?? null,
             ]);
 
-            $izin->load(['karyawan', 'pengganti', 'jadwalShift']);
+            $izin->load(['karyawan', 'pengganti', 'jadwalShift', 'lembur']);
 
             $tanggal = $izin->tanggal->toDateString();
-            $isLibur = $this->lemburService->isHariLibur($izin->tanggal);
             $catatanPengganti = "Pengganti lembur {$izin->karyawan->nama}";
+
+            // Jika berasal dari entri OT terpisah (`lemburs`), pindahkan langsung ke pengganti
+            // tanpa menyentuh jadwal shift reguler milik pengaju.
+            if ($izin->lembur) {
+                $catatanBaru = collect([$izin->lembur->catatan, $catatanPengganti])
+                    ->filter()
+                    ->implode(' · ');
+
+                $izin->lembur->update([
+                    'karyawan_id' => $data['pengganti_id'],
+                    'catatan' => Str::limit($catatanBaru, 255, ''),
+                ]);
+
+                return true;
+            }
+
+            $isLibur = $this->lemburService->isHariLibur($izin->tanggal);
 
             $jadwalPengganti = JadwalShift::query()
                 ->where('karyawan_id', $data['pengganti_id'])

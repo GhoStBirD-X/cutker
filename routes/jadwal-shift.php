@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\JadwalShift\IzinLemburController;
 use App\Http\Controllers\JadwalShift\JadwalShiftController;
+use App\Http\Controllers\JadwalShift\LemburController;
 use App\Http\Controllers\JadwalShift\TemplateJadwalShiftController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +16,9 @@ Route::middleware(['auth', 'verified'])->prefix('jadwal-shift')->name('jadwal-sh
         Route::post('/template', [TemplateJadwalShiftController::class, 'store'])->name('template.store');
         Route::post('/template/{templateJadwalShift}/terapkan', [TemplateJadwalShiftController::class, 'terapkan'])->name('template.terapkan');
         Route::delete('/template/{templateJadwalShift}', [TemplateJadwalShiftController::class, 'destroy'])->name('template.destroy');
+        Route::post('/lembur', [LemburController::class, 'store'])->name('lembur.store');
+        Route::patch('/lembur/{lembur}', [LemburController::class, 'update'])->name('lembur.update');
+        Route::delete('/lembur/{lembur}', [LemburController::class, 'destroy'])->name('lembur.destroy');
         Route::patch('/{jadwalShift}', [JadwalShiftController::class, 'update'])->name('update');
         Route::patch('/{jadwalShift}/lembur', [JadwalShiftController::class, 'updateLembur'])->name('update-lembur');
         Route::patch('/{jadwalShift}/pos-kerja', [JadwalShiftController::class, 'updatePosKerja'])->name('update-pos-kerja');

@@ -4,16 +4,22 @@ import {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    Clock,
     Copy,
     List,
     MapPin,
+    Pencil,
+    Plus,
     Printer,
     Table2,
     TimerOff,
+    Trash2,
     Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/JadwalShiftController';
+import LemburController from '@/actions/App/Http/Controllers/JadwalShift/LemburController';
+import PosKerjaController from '@/actions/App/Http/Controllers/Master/PosKerjaController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { JadwalShiftEditDialog } from '@/components/jadwal-shift-edit-dialog';
@@ -22,6 +28,7 @@ import type { PosRow } from '@/components/jadwal-shift-matriks';
 import { JadwalShiftPrintSheet } from '@/components/jadwal-shift-print-sheet';
 import { JadwalShiftSelDialog } from '@/components/jadwal-shift-sel-dialog';
 import { JadwalShiftTemplateDialog } from '@/components/jadwal-shift-template-dialog';
+import { LemburFormDialog } from '@/components/lembur-form-dialog';
 import { LemburStepper } from '@/components/lembur-stepper';
 import { LemburTulPreview } from '@/components/lembur-tul-preview';
 import { PosKerjaManageDialog } from '@/components/pos-kerja-manage-dialog';
@@ -44,8 +51,10 @@ import {
     formatJamShift,
     formatPoinTul,
     hitungRentangLembur,
+    hitungTul,
     hitungTulJadwal,
     isHariLibur,
+    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -56,6 +65,7 @@ import type {
     Departemen,
     JadwalShift,
     Karyawan,
+    Lembur,
     PosKerja,
     Shift,
     TemplateJadwalShift,
@@ -64,6 +74,7 @@ import type {
 type PageProps = {
     auth: Auth;
     jadwals: JadwalShift[];
+    lemburs?: Lembur[];
     shifts: Shift[];
     posKerjas: PosKerja[];
     templates: TemplateJadwalShift[];
@@ -137,6 +148,7 @@ export default function JadwalShiftCalendar() {
     const {
         auth,
         jadwals,
+        lemburs = [],
         shifts,
         posKerjas,
         templates,
@@ -175,10 +187,28 @@ export default function JadwalShiftCalendar() {
     const hitungJamKerjaMingguLain = (
         karyawanId: number,
         tanggal: string,
-        kecualikanJadwalId: number,
+        kecualikanJadwalId?: number,
+        kecualikanLemburId?: number,
     ): number => {
         const mingguTarget = awalMingguIso(tanggal);
         let total = 0;
+
+        for (const item of lemburs) {
+            if (
+                item.karyawan_id !== karyawanId ||
+                item.id === kecualikanLemburId ||
+                Number(item.jam_lembur) <= 0
+            ) {
+                continue;
+            }
+
+            if (
+                awalMingguIso(item.tanggal) === mingguTarget &&
+                !isHariLibur(item.tanggal, hariLiburSet)
+            ) {
+                total += Number(item.jam_lembur);
+            }
+        }
 
         for (const item of jadwals) {
             if (
@@ -202,7 +232,9 @@ export default function JadwalShiftCalendar() {
     };
 
     const [formMassalTerbuka, setFormMassalTerbuka] = useState(false);
-    const [viewMode, setViewMode] = useState<'matriks' | 'daftar'>('matriks');
+    const [viewMode, setViewMode] = useState<'matriks' | 'ot' | 'daftar'>(
+        'matriks',
+    );
     const [cariMatriks, setCariMatriks] = useState('');
     const [hanyaPosTerisi, setHanyaPosTerisi] = useState(false);
 
@@ -220,6 +252,19 @@ export default function JadwalShiftCalendar() {
     const [editingJadwal, setEditingJadwal] = useState<JadwalShift | null>(
         null,
     );
+    const [lemburDialogState, setLemburDialogState] = useState<{
+        open: boolean;
+        editing: Lembur | null;
+        prefillShiftId: number | null;
+        prefillPosKerjaId: number | null;
+        prefillKaryawanId: number | null;
+    }>({
+        open: false,
+        editing: null,
+        prefillShiftId: null,
+        prefillPosKerjaId: null,
+        prefillKaryawanId: null,
+    });
 
     const { data, setData, post, processing, errors, reset } = useForm({
         karyawan_ids: [] as number[],
@@ -496,10 +541,80 @@ export default function JadwalShiftCalendar() {
         [jadwalTanggalTerpilih],
     );
 
+    const lemburPerTanggal = useMemo(() => {
+        const map = new Map<string, Lembur[]>();
+
+        for (const lembur of lemburs) {
+            const list = map.get(lembur.tanggal) ?? [];
+            list.push(lembur);
+            map.set(lembur.tanggal, list);
+        }
+
+        return map;
+    }, [lemburs]);
+
+    const lemburTanggalTerpilih = useMemo(
+        () => lemburPerTanggal.get(selectedDate) ?? [],
+        [lemburPerTanggal, selectedDate],
+    );
+
+    const lemburHariIniByKaryawan = useMemo(() => {
+        const map = new Map<number, Lembur[]>();
+
+        for (const lembur of lemburTanggalTerpilih) {
+            const list = map.get(lembur.karyawan_id) ?? [];
+            list.push(lembur);
+            map.set(lembur.karyawan_id, list);
+        }
+
+        return map;
+    }, [lemburTanggalTerpilih]);
+
     const karyawanBelumDijadwalkan = useMemo(
         () => karyawans.filter((k) => !jadwalHariIniByKaryawan.has(k.id)),
         [karyawans, jadwalHariIniByKaryawan],
     );
+
+    const bukaTambahOt = (opts?: {
+        shiftId?: number | null;
+        posKerjaId?: number | null;
+        karyawanId?: number | null;
+    }) => {
+        setLemburDialogState({
+            open: true,
+            editing: null,
+            prefillShiftId: opts?.shiftId ?? null,
+            prefillPosKerjaId: opts?.posKerjaId ?? null,
+            prefillKaryawanId: opts?.karyawanId ?? null,
+        });
+    };
+
+    const bukaEditOt = (lembur: Lembur) => {
+        setLemburDialogState({
+            open: true,
+            editing: lembur,
+            prefillShiftId: null,
+            prefillPosKerjaId: null,
+            prefillKaryawanId: null,
+        });
+    };
+
+    const hapusLembur = async (lembur: Lembur) => {
+        const label = lembur.karyawan?.nama ?? 'karyawan';
+
+        if (
+            await konfirmasi({
+                title: `Hapus penugasan OT ${label}?`,
+                description: `Penugasan OT ${formatDurasiLembur(lembur.jam_lembur)} di ${lembur.pos_kerja?.nama_pos ?? 'Belum ditentukan pos'} akan dihapus. Jadwal shift reguler tetap aman.`,
+                confirmText: 'Hapus OT',
+                destructive: true,
+            })
+        ) {
+            router.delete(LemburController.destroy.url(lembur.id), {
+                preserveScroll: true,
+            });
+        }
+    };
 
     const handleDropJadwal = (
         jadwalId: number,
@@ -526,9 +641,47 @@ export default function JadwalShiftCalendar() {
             {
                 shift_id: targetShift.id,
                 pos_kerja_id: targetPosId,
-                jam_lembur: jadwal.jam_lembur,
-                catatan_lembur: jadwal.catatan_lembur,
             },
+            { preserveScroll: true },
+        );
+    };
+
+    const handleDropLembur = (
+        lemburId: number,
+        targetShift: Shift,
+        targetPos: PosKerja | null,
+    ) => {
+        const lembur = lemburTanggalTerpilih.find((l) => l.id === lemburId);
+
+        if (!lembur) {
+            return;
+        }
+
+        const targetPosId = targetPos?.id ?? null;
+
+        if (
+            lembur.shift_id === targetShift.id &&
+            (lembur.pos_kerja_id ?? null) === targetPosId
+        ) {
+            return;
+        }
+
+        router.patch(
+            LemburController.update.url(lembur.id),
+            {
+                shift_id: targetShift.id,
+                pos_kerja_id: targetPosId,
+                jam_lembur: lembur.jam_lembur,
+                catatan: lembur.catatan,
+            },
+            { preserveScroll: true },
+        );
+    };
+
+    const handleReorderPosKerja = (orderedIds: number[]) => {
+        router.post(
+            PosKerjaController.reorder.url(),
+            { ids: orderedIds },
             { preserveScroll: true },
         );
     };
@@ -563,6 +716,7 @@ export default function JadwalShiftCalendar() {
 
     const matriksRowsSemua = useMemo<PosRow[]>(() => {
         const grouped = new Map<number | null, Map<number, JadwalShift[]>>();
+        const groupedLembur = new Map<number | null, Map<number, Lembur[]>>();
 
         for (const jadwal of jadwalTanggalTerpilih) {
             const posKey = jadwal.pos_kerja_id ?? null;
@@ -578,12 +732,32 @@ export default function JadwalShiftCalendar() {
             shiftMap.set(jadwal.shift_id, list);
         }
 
+        for (const lembur of lemburTanggalTerpilih) {
+            const posKey = lembur.pos_kerja_id ?? null;
+            let shiftMap = groupedLembur.get(posKey);
+
+            if (!shiftMap) {
+                shiftMap = new Map<number, Lembur[]>();
+                groupedLembur.set(posKey, shiftMap);
+            }
+
+            const list = shiftMap.get(lembur.shift_id) ?? [];
+            list.push(lembur);
+            shiftMap.set(lembur.shift_id, list);
+        }
+
         const rows: PosRow[] = posKerjas.map((pos) => {
             const byShift =
                 grouped.get(pos.id) ?? new Map<number, JadwalShift[]>();
+            const lemburByShift =
+                groupedLembur.get(pos.id) ?? new Map<number, Lembur[]>();
             let total = 0;
 
             for (const items of byShift.values()) {
+                total += items.length;
+            }
+
+            for (const items of lemburByShift.values()) {
                 total += items.length;
             }
 
@@ -592,32 +766,37 @@ export default function JadwalShiftCalendar() {
                 pos,
                 namaPos: pos.nama_pos,
                 byShift,
+                lemburByShift,
                 total,
             };
         });
 
-        const tanpaPos = grouped.get(null);
+        const tanpaPos = grouped.get(null) ?? new Map<number, JadwalShift[]>();
+        const tanpaPosLembur =
+            groupedLembur.get(null) ?? new Map<number, Lembur[]>();
+        let totalTanpaPos = 0;
 
-        if (tanpaPos) {
-            let total = 0;
+        for (const items of tanpaPos.values()) {
+            totalTanpaPos += items.length;
+        }
 
-            for (const items of tanpaPos.values()) {
-                total += items.length;
-            }
+        for (const items of tanpaPosLembur.values()) {
+            totalTanpaPos += items.length;
+        }
 
-            if (total > 0) {
-                rows.push({
-                    key: 'pos-unassigned',
-                    pos: null,
-                    namaPos: 'Belum ditentukan pos',
-                    byShift: tanpaPos,
-                    total,
-                });
-            }
+        if (totalTanpaPos > 0) {
+            rows.push({
+                key: 'pos-unassigned',
+                pos: null,
+                namaPos: 'Belum ditentukan pos',
+                byShift: tanpaPos,
+                lemburByShift: tanpaPosLembur,
+                total: totalTanpaPos,
+            });
         }
 
         return rows;
-    }, [jadwalTanggalTerpilih, posKerjas]);
+    }, [jadwalTanggalTerpilih, lemburTanggalTerpilih, posKerjas]);
 
     const matriksRowsTersaring = useMemo(() => {
         const kata = cariMatriks.trim().toLowerCase();
@@ -651,9 +830,93 @@ export default function JadwalShiftCalendar() {
                 }
             }
 
+            for (const items of row.lemburByShift.values()) {
+                if (
+                    items.some(
+                        (l) =>
+                            (l.karyawan?.nama ?? '')
+                                .toLowerCase()
+                                .includes(kata) ||
+                            (l.karyawan?.nip ?? '')
+                                .toLowerCase()
+                                .includes(kata),
+                    )
+                ) {
+                    return true;
+                }
+            }
+
             return false;
         });
     }, [matriksRowsSemua, cariMatriks, hanyaPosTerisi]);
+
+    const lemburDaftarTersaring = useMemo(() => {
+        const kata = cariMatriks.trim().toLowerCase();
+
+        if (kata === '') {
+            return lemburTanggalTerpilih;
+        }
+
+        return lemburTanggalTerpilih.filter(
+            (l) =>
+                (l.karyawan?.nama ?? '').toLowerCase().includes(kata) ||
+                (l.karyawan?.nip ?? '').toLowerCase().includes(kata) ||
+                (l.pos_kerja?.nama_pos ?? '').toLowerCase().includes(kata) ||
+                (l.catatan ?? '').toLowerCase().includes(kata),
+        );
+    }, [lemburTanggalTerpilih, cariMatriks]);
+
+    const ringkasanOtHariIni = useMemo(() => {
+        const isLibur = isHariLibur(selectedDate, hariLiburSet);
+        const jamByKaryawan = new Map<number, number>();
+
+        if (isLibur) {
+            for (const jadwal of jadwalTanggalTerpilih) {
+                jamByKaryawan.set(
+                    jadwal.karyawan_id,
+                    (jamByKaryawan.get(jadwal.karyawan_id) ?? 0) +
+                        JAM_SHIFT_HARI_LIBUR,
+                );
+            }
+        }
+
+        for (const lembur of lemburTanggalTerpilih) {
+            jamByKaryawan.set(
+                lembur.karyawan_id,
+                (jamByKaryawan.get(lembur.karyawan_id) ?? 0) +
+                    Number(lembur.jam_lembur),
+            );
+        }
+
+        let totalJam = 0;
+        let totalTul = 0;
+        const tulByKaryawan = new Map<
+            number,
+            { totalJam: number; poinTul: number }
+        >();
+
+        for (const [karyawanId, jam] of jamByKaryawan.entries()) {
+            const hasil = hitungTul(jam, selectedDate, hariLiburSet);
+            totalJam += hasil.jamLembur;
+            totalTul += hasil.poinTul;
+            tulByKaryawan.set(karyawanId, {
+                totalJam: hasil.jamLembur,
+                poinTul: hasil.poinTul,
+            });
+        }
+
+        return {
+            jumlahPersonel: jamByKaryawan.size,
+            totalJam: Math.round(totalJam * 100) / 100,
+            totalTul: Math.round(totalTul * 10000) / 10000,
+            tulByKaryawan,
+        };
+    }, [
+        selectedDate,
+        hariLiburSet,
+        jadwalTanggalTerpilih,
+        lemburTanggalTerpilih,
+    ]);
 
     const daftarTersaring = useMemo(() => {
         const kata = cariMatriks.trim().toLowerCase();
@@ -1191,13 +1454,25 @@ export default function JadwalShiftCalendar() {
                     >
                         {tanggalBulanIni.map((tanggal) => {
                             const items = jadwalPerTanggal.get(tanggal) ?? [];
-                            const lemburItems = items.filter((j) =>
-                                adaLemburJadwal(
-                                    j.jam_lembur,
-                                    j.tanggal,
-                                    hariLiburSet,
-                                ),
+                            const otHariIni =
+                                lemburPerTanggal.get(tanggal) ?? [];
+                            const otKaryawanSet = new Set<number>(
+                                otHariIni.map((l) => l.karyawan_id),
                             );
+
+                            for (const j of items) {
+                                if (
+                                    adaLemburJadwal(
+                                        j.jam_lembur,
+                                        j.tanggal,
+                                        hariLiburSet,
+                                    )
+                                ) {
+                                    otKaryawanSet.add(j.karyawan_id);
+                                }
+                            }
+
+                            const jumlahOt = otKaryawanSet.size;
                             const isSelected = tanggal === selectedDate;
                             const isToday = tanggal === tanggalHariIni();
                             const isLibur = isHariLibur(tanggal, hariLiburSet);
@@ -1218,7 +1493,7 @@ export default function JadwalShiftCalendar() {
                                             isToday &&
                                             'border-primary/60',
                                         !isSelected &&
-                                            lemburItems.length > 0 &&
+                                            jumlahOt > 0 &&
                                             'border-orange-300 dark:border-orange-800',
                                     )}
                                 >
@@ -1253,7 +1528,7 @@ export default function JadwalShiftCalendar() {
                                     >
                                         {items.length || '-'} jadwal
                                     </span>
-                                    {lemburItems.length > 0 && (
+                                    {jumlahOt > 0 && (
                                         <span
                                             className={cn(
                                                 'rounded px-1 text-[9px] font-semibold',
@@ -1263,15 +1538,22 @@ export default function JadwalShiftCalendar() {
                                             )}
                                         >
                                             {bisaLihatSemuaDepartemen
-                                                ? `OT ${lemburItems.length}`
+                                                ? `OT ${jumlahOt}`
                                                 : `OT ${formatDurasiLembur(
-                                                      hitungTulJadwal(
-                                                          lemburItems[0]
-                                                              .jam_lembur,
-                                                          lemburItems[0]
-                                                              .tanggal,
-                                                          hariLiburSet,
-                                                      ).jamLembur,
+                                                      otHariIni.length > 0
+                                                          ? otHariIni.reduce(
+                                                                (s, l) =>
+                                                                    s +
+                                                                    Number(
+                                                                        l.jam_lembur,
+                                                                    ),
+                                                                isLibur &&
+                                                                    items.length >
+                                                                        0
+                                                                    ? JAM_SHIFT_HARI_LIBUR
+                                                                    : 0,
+                                                            )
+                                                          : JAM_SHIFT_HARI_LIBUR,
                                                       true,
                                                   )}`}
                                         </span>
@@ -1298,15 +1580,16 @@ export default function JadwalShiftCalendar() {
                                 {tanggalTerpilihLabel}
                             </CardTitle>
                         </CardHeader>
-                        {jadwalTanggalTerpilih.length === 0 ? (
+                        {jadwalTanggalTerpilih.length === 0 &&
+                        lemburTanggalTerpilih.length === 0 ? (
                             <CardContent className="text-sm text-muted-foreground">
-                                Tidak ada jadwal shift pada tanggal ini.
+                                Tidak ada jadwal shift atau OT pada tanggal ini.
                             </CardContent>
                         ) : (
                             <CardContent className="divide-y border-t p-0">
                                 {jadwalTanggalTerpilih.map((jadwal) => (
                                     <div
-                                        key={jadwal.id}
+                                        key={`j-${jadwal.id}`}
                                         className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
                                     >
                                         <div className="flex flex-wrap items-center gap-2">
@@ -1370,15 +1653,6 @@ export default function JadwalShiftCalendar() {
                                                     return null;
                                                 }
 
-                                                const rentang =
-                                                    tul.jamTambahan > 0
-                                                        ? hitungRentangLembur(
-                                                              jadwal.shift,
-                                                              jadwal.tanggal,
-                                                              tul.jamTambahan,
-                                                          )
-                                                        : null;
-
                                                 return (
                                                     <Badge
                                                         variant="outline"
@@ -1392,12 +1666,6 @@ export default function JadwalShiftCalendar() {
                                                         {formatPoinTul(
                                                             tul.poinTul,
                                                         )}
-                                                        {rentang
-                                                            ? ` (${rentang.mulai}–${rentang.selesai})`
-                                                            : ''}
-                                                        {jadwal.catatan_lembur
-                                                            ? ` · ${jadwal.catatan_lembur}`
-                                                            : ''}
                                                     </Badge>
                                                 );
                                             })()}
@@ -1407,28 +1675,101 @@ export default function JadwalShiftCalendar() {
                                             jadwal.tanggal,
                                             hariLiburSet,
                                         ) && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    asChild
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={izinLemburIndex.url({
+                                                        query: {
+                                                            jadwal_shift_id:
+                                                                jadwal.id,
+                                                        },
+                                                    })}
                                                 >
-                                                    <Link
-                                                        href={izinLemburIndex.url(
-                                                            {
-                                                                query: {
-                                                                    jadwal_shift_id:
-                                                                        jadwal.id,
-                                                                },
-                                                            },
-                                                        )}
-                                                    >
-                                                        <TimerOff className="size-3.5" />
-                                                        Izin Tidak Lembur
-                                                    </Link>
-                                                </Button>
-                                            )}
+                                                    <TimerOff className="size-3.5" />
+                                                    Izin Tidak Lembur
+                                                </Link>
+                                            </Button>
+                                        )}
                                     </div>
                                 ))}
+                                {lemburTanggalTerpilih.map((lembur) => {
+                                    const rentang = hitungRentangLembur(
+                                        lembur.shift,
+                                        lembur.tanggal,
+                                        lembur.jam_lembur,
+                                    );
+                                    const infoTul =
+                                        ringkasanOtHariIni.tulByKaryawan.get(
+                                            lembur.karyawan_id,
+                                        );
+
+                                    return (
+                                        <div
+                                            key={`l-${lembur.id}`}
+                                            className="flex flex-wrap items-center justify-between gap-2 bg-orange-50/40 px-4 py-3 text-sm dark:bg-orange-950/20"
+                                        >
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+                                                >
+                                                    OT{' '}
+                                                    {formatDurasiLembur(
+                                                        lembur.jam_lembur,
+                                                    )}
+                                                    {infoTul
+                                                        ? ` · ${formatPoinTul(infoTul.poinTul)}`
+                                                        : ''}
+                                                </Badge>
+                                                {lembur.pos_kerja && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                    >
+                                                        <MapPin className="size-3" />
+                                                        Pos OT:{' '}
+                                                        {
+                                                            lembur.pos_kerja
+                                                                .nama_pos
+                                                        }
+                                                    </Badge>
+                                                )}
+                                                {rentang && (
+                                                    <span className="text-xs text-muted-foreground">
+                                                        {rentang.mulai}–
+                                                        {rentang.selesai}
+                                                    </span>
+                                                )}
+                                                {lembur.catatan && (
+                                                    <span className="text-xs text-muted-foreground">
+                                                        &middot;{' '}
+                                                        {lembur.catatan}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={izinLemburIndex.url({
+                                                        query: {
+                                                            lembur_id:
+                                                                lembur.id,
+                                                        },
+                                                    })}
+                                                >
+                                                    <TimerOff className="size-3.5" />
+                                                    Izin Tidak Lembur
+                                                </Link>
+                                            </Button>
+                                        </div>
+                                    );
+                                })}
                             </CardContent>
                         )}
                     </Card>
@@ -1487,6 +1828,28 @@ export default function JadwalShiftCalendar() {
                                     >
                                         <Table2 className="size-3.5" />
                                         Matriks
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            viewMode === 'ot'
+                                                ? 'default'
+                                                : 'ghost'
+                                        }
+                                        className="h-7 gap-1.5 px-2.5 text-xs"
+                                        onClick={() => setViewMode('ot')}
+                                    >
+                                        <Clock className="size-3.5" />
+                                        Daftar OT
+                                        {ringkasanOtHariIni.jumlahPersonel >
+                                            0 && (
+                                            <span className="rounded bg-orange-200 px-1 text-[10px] font-semibold text-orange-950 dark:bg-orange-900 dark:text-orange-100">
+                                                {
+                                                    ringkasanOtHariIni.jumlahPersonel
+                                                }
+                                            </span>
+                                        )}
                                     </Button>
                                     <Button
                                         type="button"
@@ -1556,6 +1919,18 @@ export default function JadwalShiftCalendar() {
                                             )}
                                         </>
                                     )}
+                                    {bisaKelola && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-8 gap-1.5 border-orange-300 bg-orange-50 text-xs text-orange-900 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-200"
+                                            onClick={() => bukaTambahOt()}
+                                        >
+                                            <Plus className="size-3.5" />
+                                            Tambah OT
+                                        </Button>
+                                    )}
                                 </div>
 
                                 {viewMode === 'daftar' &&
@@ -1615,11 +1990,20 @@ export default function JadwalShiftCalendar() {
                                     selectedDate={selectedDate}
                                     hariLiburDates={hariLiburSet}
                                     jumlahPerShift={jumlahPerShift}
+                                    jadwalHariIniByKaryawan={
+                                        jadwalHariIniByKaryawan
+                                    }
                                     hanyaPosTerisi={hanyaPosTerisi}
                                     adaJadwalHariIni={
-                                        jadwalTanggalTerpilih.length > 0
+                                        jadwalTanggalTerpilih.length > 0 ||
+                                        lemburTanggalTerpilih.length > 0
                                     }
                                     bisaKelola={bisaKelola}
+                                    bisaUrutkanPos={
+                                        bisaKelola &&
+                                        cariMatriks.trim() === '' &&
+                                        !hanyaPosTerisi
+                                    }
                                     bisaPilihDepartemen={bisaPilihDepartemen}
                                     panelTarikTerbuka={panelTarikTerbuka}
                                     karyawanBelumDijadwalkan={
@@ -1627,11 +2011,240 @@ export default function JadwalShiftCalendar() {
                                     }
                                     departemens={departemens}
                                     onTambahSel={bukaTambahSel}
+                                    onTambahOtSel={(shift, pos) =>
+                                        bukaTambahOt({
+                                            shiftId: shift.id,
+                                            posKerjaId: pos?.id ?? null,
+                                        })
+                                    }
                                     onEditJadwal={setEditingJadwal}
                                     onHapusJadwal={destroy}
+                                    onEditLembur={bukaEditOt}
+                                    onHapusLembur={hapusLembur}
                                     onDropJadwal={handleDropJadwal}
+                                    onDropLembur={handleDropLembur}
                                     onDropKaryawan={handleDropKaryawan}
+                                    onReorderPosKerja={handleReorderPosKerja}
                                 />
+                            </CardContent>
+                        ) : viewMode === 'ot' ? (
+                            <CardContent className="divide-y border-t p-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2 bg-orange-50/60 px-4 py-2.5 text-xs dark:bg-orange-950/30">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <span>
+                                            <strong>
+                                                {
+                                                    ringkasanOtHariIni.jumlahPersonel
+                                                }
+                                            </strong>{' '}
+                                            personel OT
+                                        </span>
+                                        <span>&middot;</span>
+                                        <span>
+                                            Total durasi:{' '}
+                                            <strong>
+                                                {ringkasanOtHariIni.totalJam > 0
+                                                    ? formatDurasiLembur(
+                                                          ringkasanOtHariIni.totalJam,
+                                                      )
+                                                    : '0 jam'}
+                                            </strong>
+                                        </span>
+                                        <span>&middot;</span>
+                                        <span className="font-semibold text-orange-800 dark:text-orange-300">
+                                            {formatPoinTul(
+                                                ringkasanOtHariIni.totalTul,
+                                            )}
+                                        </span>
+                                    </div>
+                                    <span className="text-[11px] text-muted-foreground">
+                                        OT dikelola terpisah dari pos shift
+                                        reguler (TUL kumulatif per karyawan per
+                                        hari).
+                                    </span>
+                                </div>
+
+                                {lemburDaftarTersaring.length === 0 &&
+                                    !(
+                                        isHariLibur(
+                                            selectedDate,
+                                            hariLiburSet,
+                                        ) && jadwalTanggalTerpilih.length > 0
+                                    ) && (
+                                        <p className="p-4 text-sm text-muted-foreground">
+                                            Belum ada penugasan OT pada tanggal
+                                            ini.
+                                        </p>
+                                    )}
+
+                                {lemburDaftarTersaring.map((lembur) => {
+                                    const jadwalReguler =
+                                        jadwalHariIniByKaryawan.get(
+                                            lembur.karyawan_id,
+                                        );
+                                    const bedaPos =
+                                        jadwalReguler &&
+                                        (jadwalReguler.pos_kerja_id ?? null) !==
+                                            (lembur.pos_kerja_id ?? null);
+                                    const rentang = hitungRentangLembur(
+                                        lembur.shift,
+                                        lembur.tanggal,
+                                        lembur.jam_lembur,
+                                    );
+                                    const infoTul =
+                                        ringkasanOtHariIni.tulByKaryawan.get(
+                                            lembur.karyawan_id,
+                                        );
+
+                                    return (
+                                        <div
+                                            key={lembur.id}
+                                            className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                                        >
+                                            <div className="space-y-1">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="font-medium">
+                                                        {lembur.karyawan?.nama}
+                                                        {lembur.karyawan
+                                                            ?.simbol && (
+                                                            <span className="ml-1 font-semibold text-primary">
+                                                                {
+                                                                    lembur
+                                                                        .karyawan
+                                                                        .simbol
+                                                                }
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    {lembur.karyawan?.nip && (
+                                                        <span className="font-mono text-xs text-muted-foreground">
+                                                            {
+                                                                lembur.karyawan
+                                                                    .nip
+                                                            }
+                                                        </span>
+                                                    )}
+                                                    {lembur.shift && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className={cn(
+                                                                'text-xs',
+                                                                SHIFT_BADGE_CLASS[
+                                                                    lembur.shift
+                                                                        .nama_shift
+                                                                ],
+                                                            )}
+                                                        >
+                                                            {
+                                                                lembur.shift
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            &middot;{' '}
+                                                            {formatJamShift(
+                                                                lembur.shift,
+                                                                lembur.tanggal,
+                                                            )}
+                                                        </Badge>
+                                                    )}
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200"
+                                                    >
+                                                        OT{' '}
+                                                        {formatDurasiLembur(
+                                                            lembur.jam_lembur,
+                                                        )}
+                                                        {infoTul
+                                                            ? ` · ${formatPoinTul(infoTul.poinTul)}/hari`
+                                                            : ''}
+                                                    </Badge>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                                    <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                                                        <MapPin className="size-3 text-emerald-600" />
+                                                        Pos OT:{' '}
+                                                        {lembur.pos_kerja
+                                                            ?.nama_pos ??
+                                                            'Belum ditentukan'}
+                                                    </span>
+                                                    {jadwalReguler && (
+                                                        <span>
+                                                            Pos reguler:{' '}
+                                                            {jadwalReguler
+                                                                .pos_kerja
+                                                                ?.nama_pos ??
+                                                                'Belum ditentukan'}
+                                                            {bedaPos && (
+                                                                <strong className="ml-1 text-orange-700 dark:text-orange-300">
+                                                                    (beda pos)
+                                                                </strong>
+                                                            )}
+                                                        </span>
+                                                    )}
+                                                    {rentang && (
+                                                        <span>
+                                                            Istirahat{' '}
+                                                            {
+                                                                rentang.istirahatMulai
+                                                            }
+                                                            –
+                                                            {
+                                                                rentang.istirahatSelesai
+                                                            }{' '}
+                                                            &rarr; OT{' '}
+                                                            {rentang.mulai}–
+                                                            {rentang.selesai}
+                                                        </span>
+                                                    )}
+                                                    {lembur.catatan && (
+                                                        <span>
+                                                            &middot;{' '}
+                                                            {lembur.catatan}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {bisaKelola && (
+                                                <div className="flex shrink-0 items-center gap-1">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 gap-1 px-2 text-xs"
+                                                        onClick={() =>
+                                                            bukaEditOt(lembur)
+                                                        }
+                                                    >
+                                                        <Pencil className="size-3" />
+                                                        Edit
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="h-7 px-2 text-xs text-destructive"
+                                                        onClick={() =>
+                                                            hapusLembur(lembur)
+                                                        }
+                                                    >
+                                                        <Trash2 className="size-3" />
+                                                        Hapus
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+
+                                {isHariLibur(selectedDate, hariLiburSet) &&
+                                    jadwalTanggalTerpilih.length > 0 && (
+                                        <div className="bg-muted/20 px-4 py-2 text-xs font-medium text-muted-foreground">
+                                            Masuk Shift Hari Libur / Akhir Pekan
+                                            (otomatis 1 shift = 8 jam = 17 TUL):{' '}
+                                            {jadwalTanggalTerpilih.length}{' '}
+                                            personel
+                                        </div>
+                                    )}
                             </CardContent>
                         ) : (
                             <>
@@ -2038,14 +2651,59 @@ export default function JadwalShiftCalendar() {
                             posKerjas={posKerjas}
                             tanggalLabel={tanggalTerpilihLabel}
                             hariLiburDates={hariLiburSet}
-                            jamKerjaMingguLain={
+                            lemburKaryawanHariIni={
                                 editingJadwal
-                                    ? hitungJamKerjaMingguLain(
+                                    ? (lemburHariIniByKaryawan.get(
                                           editingJadwal.karyawan_id,
-                                          editingJadwal.tanggal,
-                                          editingJadwal.id,
-                                      )
-                                    : 0
+                                      ) ?? [])
+                                    : []
+                            }
+                            onTambahOtUntukKaryawan={(jadwal) =>
+                                bukaTambahOt({
+                                    shiftId: jadwal.shift_id,
+                                    posKerjaId: jadwal.pos_kerja_id,
+                                    karyawanId: jadwal.karyawan_id,
+                                })
+                            }
+                            onEditLembur={bukaEditOt}
+                        />
+                        <LemburFormDialog
+                            open={lemburDialogState.open}
+                            onOpenChange={(open) =>
+                                setLemburDialogState((prev) => ({
+                                    ...prev,
+                                    open,
+                                }))
+                            }
+                            editingLembur={lemburDialogState.editing}
+                            selectedDate={selectedDate}
+                            tanggalLabel={tanggalTerpilihLabel}
+                            shifts={shifts}
+                            posKerjas={posKerjas}
+                            karyawans={karyawans}
+                            departemens={departemens}
+                            bisaPilihDepartemen={bisaPilihDepartemen}
+                            jadwalHariIniByKaryawan={jadwalHariIniByKaryawan}
+                            lemburHariIniByKaryawan={lemburHariIniByKaryawan}
+                            hariLiburDates={hariLiburSet}
+                            prefillShiftId={lemburDialogState.prefillShiftId}
+                            prefillPosKerjaId={
+                                lemburDialogState.prefillPosKerjaId
+                            }
+                            prefillKaryawanId={
+                                lemburDialogState.prefillKaryawanId
+                            }
+                            getJamKerjaMingguLain={(
+                                karyawanId,
+                                tanggal,
+                                kecualikanLemburId,
+                            ) =>
+                                hitungJamKerjaMingguLain(
+                                    karyawanId,
+                                    tanggal,
+                                    undefined,
+                                    kecualikanLemburId,
+                                )
                             }
                         />
                     </>

@@ -9,6 +9,7 @@ use App\Models\Departemen;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Services\LemburService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -108,28 +109,53 @@ class LaporanCutiController extends Controller
             ->when($filters['sampai'], fn ($query) => $query->whereDate('tanggal', '<=', $filters['sampai']))
             ->get();
 
-        if ($jadwals->isEmpty()) {
+        $lemburs = Lembur::query()
+            ->with('karyawan.departemen')
+            ->when($filters['departemen_id'], fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $filters['departemen_id'])))
+            ->when($filters['karyawan_id'], fn ($query) => $query->where('karyawan_id', $filters['karyawan_id']))
+            ->when($filters['dari'], fn ($query) => $query->whereDate('tanggal', '>=', $filters['dari']))
+            ->when($filters['sampai'], fn ($query) => $query->whereDate('tanggal', '<=', $filters['sampai']))
+            ->get();
+
+        if ($jadwals->isEmpty() && $lemburs->isEmpty()) {
             return collect();
         }
 
+        $semuaTanggal = $jadwals->pluck('tanggal')->merge($lemburs->pluck('tanggal'));
         $tanggalLibur = $this->lemburService->tanggalLiburDalamRentang(
-            $jadwals->min('tanggal'),
-            $jadwals->max('tanggal'),
+            $semuaTanggal->min(),
+            $semuaTanggal->max(),
         );
 
-        $jadwalLembur = $jadwals->filter(function (JadwalShift $jadwal) use ($tanggalLibur): bool {
-            $isLibur = $this->lemburService->isHariLibur($jadwal->tanggal, $tanggalLibur);
+        $jadwalsByKaryawan = $jadwals->groupBy('karyawan_id');
+        $lembursByKaryawan = $lemburs->groupBy('karyawan_id');
 
-            return $this->lemburService->jamLemburEfektif((float) ($jadwal->jam_lembur ?? 0), $isLibur) > 0.0;
-        });
+        $karyawanIds = $jadwalsByKaryawan->keys()
+            ->merge($lembursByKaryawan->keys())
+            ->unique();
 
-        if ($jadwalLembur->isEmpty()) {
-            return collect();
-        }
+        return $karyawanIds
+            ->map(function ($karyawanId) use ($jadwalsByKaryawan, $lembursByKaryawan, $tanggalLibur): ?array {
+                $jadwalKaryawan = $jadwalsByKaryawan->get($karyawanId, collect());
+                $lemburKaryawan = $lembursByKaryawan->get($karyawanId, collect());
+                $pertama = $lemburKaryawan->first() ?? $jadwalKaryawan->first();
 
-        return $jadwalLembur
-            ->groupBy('karyawan_id')
-            ->map(fn (Collection $items): array => $this->lemburService->ringkasUntukKaryawan($items, $tanggalLibur))
+                if (! $pertama) {
+                    return null;
+                }
+
+                $karyawan = $pertama->karyawan;
+
+                $ringkasan = $this->lemburService->ringkasKaryawanHarian(
+                    $karyawan,
+                    $jadwalKaryawan,
+                    $lemburKaryawan,
+                    $tanggalLibur,
+                );
+
+                return $ringkasan['total_jam_lembur'] > 0.0 ? $ringkasan : null;
+            })
+            ->filter()
             ->sortBy('nama')
             ->values();
     }

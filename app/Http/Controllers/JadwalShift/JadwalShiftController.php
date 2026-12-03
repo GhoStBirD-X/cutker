@@ -13,6 +13,7 @@ use App\Models\Departemen;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\PosKerja;
 use App\Models\Shift;
@@ -56,6 +57,7 @@ class JadwalShiftController extends Controller
         // jadwal pabrik karena filter di bawah tidak punya id untuk dipakai).
         if (! $bisaLihatSemua && ! $bisaLihatDepartemen && ! $karyawan) {
             $jadwals = collect();
+            $lemburs = collect();
         } else {
             $jadwals = JadwalShift::query()
                 ->with(['karyawan', 'shift', 'posKerja'])
@@ -63,6 +65,15 @@ class JadwalShiftController extends Controller
                 ->when($departemenId, fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $departemenId)))
                 ->when(! $bisaLihatSemua && ! $bisaLihatDepartemen, fn ($query) => $query->where('karyawan_id', $karyawan->id))
                 ->orderBy('tanggal')
+                ->get();
+
+            $lemburs = Lembur::query()
+                ->with(['karyawan', 'shift', 'posKerja'])
+                ->whereBetween('tanggal', [$awal->toDateString(), $akhir->toDateString()])
+                ->when($departemenId, fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $departemenId)))
+                ->when(! $bisaLihatSemua && ! $bisaLihatDepartemen, fn ($query) => $query->where('karyawan_id', $karyawan->id))
+                ->orderBy('tanggal')
+                ->orderBy('id')
                 ->get();
 
             if ($jadwals->isNotEmpty()) {
@@ -116,6 +127,7 @@ class JadwalShiftController extends Controller
 
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
+            'lemburs' => $lemburs,
             'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
             'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
             'templates' => $templates,
@@ -186,17 +198,23 @@ class JadwalShiftController extends Controller
         $this->authorize('update', $jadwalShift);
 
         $data = $request->validated();
-        $jamLembur = isset($data['jam_lembur']) && (float) $data['jam_lembur'] > 0
+        $adaInputLembur = array_key_exists('jam_lembur', $data);
+        $jamLembur = $adaInputLembur && isset($data['jam_lembur']) && (float) $data['jam_lembur'] > 0
             ? $data['jam_lembur']
             : null;
 
-        DB::transaction(function () use ($jadwalShift, $data, $jamLembur): void {
-            $jadwalShift->update([
+        DB::transaction(function () use ($jadwalShift, $data, $adaInputLembur, $jamLembur): void {
+            $payload = [
                 'shift_id' => $data['shift_id'],
                 'pos_kerja_id' => $data['pos_kerja_id'] ?? null,
-                'jam_lembur' => $jamLembur,
-                'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
-            ]);
+            ];
+
+            if ($adaInputLembur) {
+                $payload['jam_lembur'] = $jamLembur;
+                $payload['catatan_lembur'] = $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null;
+            }
+
+            $jadwalShift->update($payload);
 
             if (array_key_exists('simbol', $data)) {
                 $jadwalShift->karyawan->update([
@@ -205,14 +223,21 @@ class JadwalShiftController extends Controller
             }
         });
 
-        $peringatan = $jamLembur !== null
+        $peringatan = $adaInputLembur && $jamLembur !== null
             ? $this->lemburService->evaluasiPeringatanBatas(
                 $jadwalShift->karyawan_id,
                 $jadwalShift->tanggal,
-                (float) $jamLembur,
-                $jadwalShift->id,
+                0.0,
             )
             : [];
+
+        if ($peringatan === [] && $adaInputLembur && $jamLembur !== null) {
+            $peringatan = $this->lemburService->evaluasiPeringatanBatas(
+                $jadwalShift->karyawan_id,
+                $jadwalShift->tanggal,
+                (float) $jamLembur,
+            );
+        }
 
         if ($peringatan !== []) {
             Inertia::flash('toast', [
@@ -235,9 +260,10 @@ class JadwalShiftController extends Controller
             ? $data['jam_lembur']
             : null;
 
+        // Kosongkan dulu nilai lama supaya evaluasi peringatan tidak menghitung dua kali
         $jadwalShift->update([
-            'jam_lembur' => $jamLembur,
-            'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
+            'jam_lembur' => null,
+            'catatan_lembur' => null,
         ]);
 
         $peringatan = $jamLembur !== null
@@ -245,9 +271,13 @@ class JadwalShiftController extends Controller
                 $jadwalShift->karyawan_id,
                 $jadwalShift->tanggal,
                 (float) $jamLembur,
-                $jadwalShift->id,
             )
             : [];
+
+        $jadwalShift->update([
+            'jam_lembur' => $jamLembur,
+            'catatan_lembur' => $jamLembur !== null ? ($data['catatan_lembur'] ?? null) : null,
+        ]);
 
         if ($peringatan !== []) {
             Inertia::flash('toast', [

@@ -8,6 +8,7 @@ use App\Http\Requests\Master\PosKerjaRequest;
 use App\Models\PosKerja;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -67,10 +68,46 @@ class PosKerjaController extends Controller
         return back();
     }
 
+    public function reorder(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct', 'exists:pos_kerjas,id'],
+        ]);
+
+        /** @var list<int> $orderedSubset */
+        $orderedSubset = array_map('intval', $data['ids']);
+        $subsetLookup = array_flip($orderedSubset);
+
+        DB::transaction(function () use ($orderedSubset, $subsetLookup): void {
+            /** @var list<int> $allIds */
+            $allIds = PosKerja::query()->urut()->pluck('id')->map(fn ($id): int => (int) $id)->all();
+
+            $subsetIndex = 0;
+            $finalIds = [];
+
+            foreach ($allIds as $id) {
+                if (isset($subsetLookup[$id])) {
+                    $finalIds[] = $orderedSubset[$subsetIndex++];
+                } else {
+                    $finalIds[] = $id;
+                }
+            }
+
+            foreach ($finalIds as $urutan => $id) {
+                PosKerja::query()->whereKey($id)->update(['urutan' => $urutan + 1]);
+            }
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Urutan pos kerja berhasil diperbarui.']);
+
+        return back();
+    }
+
     public function destroy(PosKerja $posKerja): RedirectResponse
     {
-        if ($posKerja->jadwalShifts()->exists()) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => 'Pos kerja tidak bisa dihapus karena masih dipakai di jadwal.']);
+        if ($posKerja->jadwalShifts()->exists() || $posKerja->lemburs()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'Pos kerja tidak bisa dihapus karena masih dipakai di jadwal atau lembur.']);
 
             return back();
         }

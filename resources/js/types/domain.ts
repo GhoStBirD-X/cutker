@@ -226,7 +226,8 @@ export type StatusIzinLembur = 'pending' | 'disetujui' | 'ditolak';
 
 export type IzinLembur = {
     id: number;
-    jadwal_shift_id: number;
+    jadwal_shift_id: number | null;
+    lembur_id?: number | null;
     karyawan_id: number;
     tanggal: string;
     shift_id: number;
@@ -266,6 +267,19 @@ export type JadwalShift = {
     jam_lembur: string | null;
     catatan_lembur: string | null;
     cuti_pending?: boolean;
+    karyawan?: Karyawan;
+    shift?: Shift;
+    pos_kerja?: PosKerja | null;
+};
+
+export type Lembur = {
+    id: number;
+    karyawan_id: number;
+    tanggal: string;
+    shift_id: number;
+    pos_kerja_id: number | null;
+    jam_lembur: string;
+    catatan: string | null;
     karyawan?: Karyawan;
     shift?: Shift;
     pos_kerja?: PosKerja | null;

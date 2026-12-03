@@ -1,10 +1,10 @@
 import { router, useForm } from '@inertiajs/react';
+import { Clock, Plus } from 'lucide-react';
 import { useState } from 'react';
 import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/JadwalShiftController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
-import { LemburStepper } from '@/components/lembur-stepper';
-import { LemburTulPreview } from '@/components/lembur-tul-preview';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -17,8 +17,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatJamShift, isHariLibur, isJamJumatAktif } from '@/lib/lembur';
-import type { JadwalShift, PosKerja, Shift } from '@/types';
+import {
+    formatDurasiLembur,
+    formatJamShift,
+    isHariLibur,
+    isJamJumatAktif,
+} from '@/lib/lembur';
+import type { JadwalShift, Lembur, PosKerja, Shift } from '@/types';
 
 const SIMBOL_PRESETS = [
     { simbol: '*', label: '* (Senior)' },
@@ -35,7 +40,9 @@ type Props = {
     posKerjas: PosKerja[];
     tanggalLabel: string;
     hariLiburDates?: ReadonlySet<string> | readonly string[];
-    jamKerjaMingguLain?: number;
+    lemburKaryawanHariIni?: Lembur[];
+    onTambahOtUntukKaryawan?: (jadwal: JadwalShift) => void;
+    onEditLembur?: (lembur: Lembur) => void;
 };
 
 export function JadwalShiftEditDialog({
@@ -45,15 +52,15 @@ export function JadwalShiftEditDialog({
     posKerjas,
     tanggalLabel,
     hariLiburDates,
-    jamKerjaMingguLain = 0,
+    lemburKaryawanHariIni = [],
+    onTambahOtUntukKaryawan,
+    onEditLembur,
 }: Props) {
     const open = jadwal !== null;
 
     const { data, setData, patch, processing, errors, clearErrors } = useForm({
         shift_id: jadwal ? String(jadwal.shift_id) : '',
         pos_kerja_id: jadwal?.pos_kerja_id ? String(jadwal.pos_kerja_id) : '',
-        jam_lembur: jadwal?.jam_lembur ?? '',
-        catatan_lembur: jadwal?.catatan_lembur ?? '',
         simbol: jadwal?.karyawan?.simbol ?? '',
     });
 
@@ -67,8 +74,6 @@ export function JadwalShiftEditDialog({
             pos_kerja_id: jadwal.pos_kerja_id
                 ? String(jadwal.pos_kerja_id)
                 : '',
-            jam_lembur: jadwal.jam_lembur ?? '',
-            catatan_lembur: jadwal.catatan_lembur ?? '',
             simbol: jadwal.karyawan?.simbol ?? '',
         });
     }
@@ -118,12 +123,16 @@ export function JadwalShiftEditDialog({
         }
     };
 
+    const liburHariIni = jadwal
+        ? isHariLibur(jadwal.tanggal, hariLiburDates)
+        : false;
+
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>
-                        Edit Jadwal &middot; {jadwal?.karyawan?.nama}
+                        Edit Jadwal Shift &middot; {jadwal?.karyawan?.nama}
                     </DialogTitle>
                     <DialogDescription>
                         {jadwal?.karyawan?.nip
@@ -135,7 +144,7 @@ export function JadwalShiftEditDialog({
 
                 <form onSubmit={submit} className="grid gap-4">
                     <div className="grid gap-2">
-                        <Label htmlFor="edit_shift_id">Shift</Label>
+                        <Label htmlFor="edit_shift_id">Shift Reguler</Label>
                         <NativeSelect
                             id="edit_shift_id"
                             value={data.shift_id}
@@ -158,7 +167,9 @@ export function JadwalShiftEditDialog({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="edit_pos_kerja_id">Pos Kerja</Label>
+                        <Label htmlFor="edit_pos_kerja_id">
+                            Pos Kerja Reguler
+                        </Label>
                         <NativeSelect
                             id="edit_pos_kerja_id"
                             value={data.pos_kerja_id}
@@ -225,48 +236,92 @@ export function JadwalShiftEditDialog({
                         <InputError message={errors.simbol} />
                     </div>
 
-                    <div className="grid gap-2">
-                        <Label htmlFor="edit_jam_lembur">
-                            {jadwal &&
-                            isHariLibur(jadwal.tanggal, hariLiburDates)
-                                ? 'Tambahan Lembur di Atas 8 Jam (jam, opsional)'
-                                : 'Durasi Lembur (jam)'}
-                        </Label>
-                        <LemburStepper
-                            id="edit_jam_lembur"
-                            value={data.jam_lembur}
-                            onChange={(val) => setData('jam_lembur', val)}
-                        />
-                        {jadwal && (
-                            <LemburTulPreview
-                                jamLembur={data.jam_lembur}
-                                tanggal={jadwal.tanggal}
-                                shift={
-                                    shifts.find(
-                                        (s) => String(s.id) === data.shift_id,
-                                    ) ?? jadwal.shift
-                                }
-                                hariLiburDates={hariLiburDates}
-                                jamKerjaMingguLain={jamKerjaMingguLain}
-                            />
-                        )}
-                        <InputError message={errors.jam_lembur} />
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label htmlFor="edit_catatan_lembur">
-                            Catatan Lembur (opsional)
-                        </Label>
-                        <Input
-                            id="edit_catatan_lembur"
-                            placeholder="Opsional"
-                            value={data.catatan_lembur}
-                            onChange={(e) =>
-                                setData('catatan_lembur', e.target.value)
-                            }
-                        />
-                        <InputError message={errors.catatan_lembur} />
-                    </div>
+                    {jadwal && (
+                        <div className="space-y-2 rounded-md border bg-muted/30 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                                    <Clock className="size-3.5 text-orange-600" />
+                                    Penugasan OT Terpisah
+                                </span>
+                                {onTambahOtUntukKaryawan && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 gap-1 px-2 text-xs"
+                                        onClick={() => {
+                                            const target = jadwal;
+                                            handleOpenChange(false);
+                                            onTambahOtUntukKaryawan(target);
+                                        }}
+                                    >
+                                        <Plus className="size-3" />
+                                        Tambah OT
+                                    </Button>
+                                )}
+                            </div>
+                            {liburHariIni && (
+                                <p className="text-[11px] text-orange-800 dark:text-orange-300">
+                                    Sabtu/Minggu/Tanggal Merah otomatis
+                                    terhitung 1 shift penuh (8 jam = 17 TUL).
+                                    Tambah OT di atas hanya bila ada lembur
+                                    tambahan.
+                                </p>
+                            )}
+                            {lemburKaryawanHariIni.length === 0 ? (
+                                <p className="text-[11px] text-muted-foreground">
+                                    Belum ada penugasan OT terpisah pada tanggal
+                                    ini. Klik &ldquo;Tambah OT&rdquo; untuk
+                                    menempatkan di pos OT mana pun.
+                                </p>
+                            ) : (
+                                <div className="space-y-1">
+                                    {lemburKaryawanHariIni.map((l) => (
+                                        <div
+                                            key={l.id}
+                                            className="flex items-center justify-between gap-2 rounded border border-orange-200 bg-orange-50/70 px-2 py-1 text-xs dark:border-orange-900 dark:bg-orange-950/40"
+                                        >
+                                            <div className="min-w-0 truncate">
+                                                <Badge
+                                                    variant="outline"
+                                                    className="mr-1.5 h-4 border-orange-300 bg-orange-100 px-1 text-[10px] text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+                                                >
+                                                    OT{' '}
+                                                    {formatDurasiLembur(
+                                                        l.jam_lembur,
+                                                        true,
+                                                    )}
+                                                </Badge>
+                                                <span className="font-medium">
+                                                    {l.pos_kerja?.nama_pos ??
+                                                        'Belum ditentukan pos'}
+                                                </span>
+                                                {l.shift && (
+                                                    <span className="ml-1 text-muted-foreground">
+                                                        ({l.shift.nama_shift})
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {onEditLembur && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="h-6 px-2 text-[11px]"
+                                                    onClick={() => {
+                                                        handleOpenChange(false);
+                                                        onEditLembur(l);
+                                                    }}
+                                                >
+                                                    Ubah
+                                                </Button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
                         <Button

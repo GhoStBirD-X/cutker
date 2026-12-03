@@ -5,8 +5,10 @@ import {
     formatAngkaId,
     formatPoinTul,
     hitungRentangLembur,
-    hitungTulJadwal,
+    hitungTul,
+    isHariLibur,
     JAM_SHIFT_HARI_LIBUR,
+    parseJamLembur,
 } from '@/lib/lembur';
 import type { Shift } from '@/types';
 
@@ -19,6 +21,8 @@ type Props = {
     > | null;
     hariLiburDates?: ReadonlySet<string> | readonly string[];
     jamKerjaMingguLain?: number;
+    jamOtLainHariIni?: number;
+    adaShiftRegulerHariIni?: boolean;
 };
 
 export function LemburTulPreview({
@@ -27,20 +31,25 @@ export function LemburTulPreview({
     shift,
     hariLiburDates,
     jamKerjaMingguLain = 0,
+    jamOtLainHariIni = 0,
+    adaShiftRegulerHariIni = false,
 }: Props) {
-    const hasil = hitungTulJadwal(jamLembur, tanggal, hariLiburDates);
+    const libur = isHariLibur(tanggal, hariLiburDates);
+    const jamEntri = parseJamLembur(jamLembur);
+    const baseLibur = libur && adaShiftRegulerHariIni ? JAM_SHIFT_HARI_LIBUR : 0;
+    const totalJamHariIni =
+        Math.round((baseLibur + jamOtLainHariIni + jamEntri) * 100) / 100;
 
-    if (hasil.jamLembur <= 0) {
+    if (totalJamHariIni <= 0) {
         return null;
     }
 
+    const hasil = hitungTul(totalJamHariIni, tanggal, hariLiburDates);
     const rentang =
-        hasil.jamTambahan > 0
-            ? hitungRentangLembur(shift, tanggal, hasil.jamTambahan)
-            : null;
+        jamEntri > 0 ? hitungRentangLembur(shift, tanggal, jamEntri) : null;
     const totalMingguIni =
         hasil.jenisHari === 'hari_kerja'
-            ? Math.round((jamKerjaMingguLain + hasil.jamLembur) * 100) / 100
+            ? Math.round((jamKerjaMingguLain + jamEntri) * 100) / 100
             : jamKerjaMingguLain;
     const melebihiMingguan =
         hasil.jenisHari === 'hari_kerja' &&
@@ -51,7 +60,7 @@ export function LemburTulPreview({
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 font-semibold text-orange-900 dark:text-orange-200">
                     <Calculator className="size-3.5" />
-                    Perhitungan TUL (PP 35/2021)
+                    Perhitungan TUL Harian (PP 35/2021)
                 </span>
                 <span className="rounded bg-orange-200/80 px-1.5 py-0.5 font-semibold text-orange-950 dark:bg-orange-900/70 dark:text-orange-100">
                     {formatPoinTul(hasil.poinTul)}
@@ -60,11 +69,13 @@ export function LemburTulPreview({
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                 <span className="font-medium text-foreground">
-                    {hasil.otomatisShiftLibur
-                        ? hasil.jamTambahan > 0
-                            ? `Hari Libur / Akhir Pekan (${JAM_SHIFT_HARI_LIBUR}j shift + ${formatAngkaId(hasil.jamTambahan, 2)}j tambahan = ${formatAngkaId(hasil.jamLembur, 2)} jam)`
-                            : `Hari Libur / Akhir Pekan (otomatis 1 shift = ${JAM_SHIFT_HARI_LIBUR} jam)`
-                        : 'Hari Kerja Biasa'}
+                    {libur
+                        ? baseLibur > 0
+                            ? `Hari Libur (${JAM_SHIFT_HARI_LIBUR}j shift + ${formatAngkaId(jamOtLainHariIni + jamEntri, 2)}j OT = ${formatAngkaId(totalJamHariIni, 2)} jam)`
+                            : `Hari Libur (${formatAngkaId(totalJamHariIni, 2)} jam)`
+                        : jamOtLainHariIni > 0
+                          ? `Hari Kerja (OT lain ${formatAngkaId(jamOtLainHariIni, 2)}j + ini ${formatAngkaId(jamEntri, 2)}j = ${formatAngkaId(totalJamHariIni, 2)} jam)`
+                          : 'Hari Kerja Biasa'}
                 </span>
                 <span>&middot;</span>
                 <span>
@@ -85,9 +96,7 @@ export function LemburTulPreview({
                         Istirahat {rentang.istirahatMenit} mnt (
                         {rentang.istirahatMulai}–{rentang.istirahatSelesai}
                         {rentang.pakaiJamJumat ? ", Jum'atan" : ''}) &rarr;{' '}
-                        {hasil.otomatisShiftLibur
-                            ? 'Lembur tambahan:'
-                            : 'Lembur:'}{' '}
+                        {baseLibur > 0 ? 'OT tambahan:' : 'OT:'}{' '}
                         <strong className="text-foreground">
                             {rentang.mulai} – {rentang.selesai}
                             {rentang.lewatHari ? ' (+1 hari)' : ''}
@@ -112,9 +121,11 @@ export function LemburTulPreview({
                     <div className="space-y-0.5">
                         {hasil.melebihiBatasHarian && (
                             <div>
-                                Melebihi batas harian hari kerja PP 35/2021
-                                (maks. {BATAS_LEMBUR_HARIAN_HARI_KERJA}{' '}
-                                jam/hari). Tetap dapat disimpan.
+                                Total lembur hari kerja hari ini (
+                                {formatAngkaId(totalJamHariIni, 2)} jam)
+                                melebihi batas PP 35/2021 (maks.{' '}
+                                {BATAS_LEMBUR_HARIAN_HARI_KERJA} jam/hari).
+                                Tetap dapat disimpan.
                             </div>
                         )}
                         {melebihiMingguan && (

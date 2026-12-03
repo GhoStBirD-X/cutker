@@ -32,6 +32,7 @@ Route::middleware(['auth', 'verified', 'role:hrd|admin'])->prefix('master')->nam
 });
 
 Route::middleware(['auth', 'verified', 'role:hrd|admin|koordinator_shift'])->prefix('master')->name('master.')->group(function () {
+    Route::post('pos-kerja/reorder', [PosKerjaController::class, 'reorder'])->name('pos-kerja.reorder');
     Route::resource('pos-kerja', PosKerjaController::class)->parameters(['pos-kerja' => 'pos_kerja'])->only(['index', 'store', 'update', 'destroy']);
 });
 

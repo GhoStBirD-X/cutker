@@ -3,20 +3,32 @@ import {
     formatDurasiLembur,
     formatJamShift,
     formatPoinTul,
-    hitungTulJadwal,
+    hitungTul,
+    isHariLibur,
     isJamJumatAktif,
-    jamKeMenit,
+    JAM_SHIFT_HARI_LIBUR,
 } from '@/lib/lembur';
 import { getPosKerjaStyle } from '@/lib/pos-kerja-style';
 import { cn } from '@/lib/utils';
-import type { Departemen, JadwalShift, PosKerja, Shift } from '@/types';
+import type {
+    Departemen,
+    JadwalShift,
+    Lembur,
+    PosKerja,
+    Shift,
+} from '@/types';
 
 type PosRow = {
     key: string;
     pos: PosKerja | null;
     namaPos: string;
     byShift: Map<number, JadwalShift[]>;
+    lemburByShift: Map<number, Lembur[]>;
 };
+
+type PrintSlot =
+    | { kind: 'jadwal'; key: string; jadwal: JadwalShift }
+    | { kind: 'lembur'; key: string; lembur: Lembur };
 
 type Props = {
     selectedDate: string;
@@ -35,34 +47,74 @@ export function JadwalShiftPrintSheet({
     rows,
     hariLiburDates,
 }: Props) {
+    const isLibur = isHariLibur(selectedDate, hariLiburDates);
     const nomorPerShift = new Map<number, number>();
-    const nomorJadwal = new Map<number, number>();
-    let totalPersonelLembur = 0;
-    let totalMenitLembur = 0;
-    let totalPoinTul = 0;
+    const nomorSlot = new Map<string, number>();
+
+    // Hitung total jam & poin TUL kumulatif per karyawan pada hari ini
+    const jamPerKaryawan = new Map<number, number>();
+    const shiftRegulerKaryawan = new Set<number>();
+
+    const slotsByRowShift = new Map<string, PrintSlot[]>();
 
     for (const row of rows) {
         for (const shift of shifts) {
-            const list = row.byShift.get(shift.id) ?? [];
+            const jadwals = row.byShift.get(shift.id) ?? [];
+            const lemburs = row.lemburByShift.get(shift.id) ?? [];
+            const slots: PrintSlot[] = [
+                ...jadwals.map(
+                    (jadwal): PrintSlot => ({
+                        kind: 'jadwal',
+                        key: `j-${jadwal.id}`,
+                        jadwal,
+                    }),
+                ),
+                ...lemburs.map(
+                    (lembur): PrintSlot => ({
+                        kind: 'lembur',
+                        key: `l-${lembur.id}`,
+                        lembur,
+                    }),
+                ),
+            ];
 
-            for (const jadwal of list) {
+            slotsByRowShift.set(`${row.key}-${shift.id}`, slots);
+
+            for (const slot of slots) {
                 const nextNo = (nomorPerShift.get(shift.id) ?? 0) + 1;
                 nomorPerShift.set(shift.id, nextNo);
-                nomorJadwal.set(jadwal.id, nextNo);
+                nomorSlot.set(slot.key, nextNo);
 
-                const tul = hitungTulJadwal(
-                    jadwal.jam_lembur,
-                    jadwal.tanggal,
-                    hariLiburDates,
-                );
-                const menit = jamKeMenit(tul.jamLembur);
+                if (slot.kind === 'jadwal') {
+                    shiftRegulerKaryawan.add(slot.jadwal.karyawan_id);
 
-                if (menit > 0) {
-                    totalPersonelLembur += 1;
-                    totalMenitLembur += menit;
-                    totalPoinTul += tul.poinTul;
+                    if (isLibur) {
+                        jamPerKaryawan.set(
+                            slot.jadwal.karyawan_id,
+                            (jamPerKaryawan.get(slot.jadwal.karyawan_id) ?? 0) +
+                                JAM_SHIFT_HARI_LIBUR,
+                        );
+                    }
+                } else {
+                    jamPerKaryawan.set(
+                        slot.lembur.karyawan_id,
+                        (jamPerKaryawan.get(slot.lembur.karyawan_id) ?? 0) +
+                            Number(slot.lembur.jam_lembur),
+                    );
                 }
             }
+        }
+    }
+
+    let totalPersonelLembur = 0;
+    let totalJamLembur = 0;
+    let totalPoinTul = 0;
+
+    for (const jam of jamPerKaryawan.values()) {
+        if (jam > 0) {
+            totalPersonelLembur += 1;
+            totalJamLembur += jam;
+            totalPoinTul += hitungTul(jam, selectedDate, hariLiburDates).poinTul;
         }
     }
 
@@ -155,7 +207,11 @@ export function JadwalShiftPrintSheet({
                             1,
                             ...shifts.map(
                                 (shift) =>
-                                    (row.byShift.get(shift.id) ?? []).length,
+                                    (
+                                        slotsByRowShift.get(
+                                            `${row.key}-${shift.id}`,
+                                        ) ?? []
+                                    ).length,
                             ),
                         );
                         const style = row.pos
@@ -170,18 +226,20 @@ export function JadwalShiftPrintSheet({
                             (_, slotIdx) => (
                                 <tr key={`${row.key}-${slotIdx}`}>
                                     {shifts.map((shift) => {
-                                        const jadwal = (row.byShift.get(
-                                            shift.id,
+                                        const slot = (slotsByRowShift.get(
+                                            `${row.key}-${shift.id}`,
                                         ) ?? [])[slotIdx];
-                                        const tul = jadwal
-                                            ? hitungTulJadwal(
-                                                  jadwal.jam_lembur,
-                                                  jadwal.tanggal,
-                                                  hariLiburDates,
-                                              )
-                                            : null;
-                                        const adaLembur =
-                                            tul !== null && tul.jamLembur > 0;
+                                        const isOtSlot =
+                                            slot?.kind === 'lembur' ||
+                                            (slot?.kind === 'jadwal' &&
+                                                isLibur);
+
+                                        const karyawan =
+                                            slot?.kind === 'jadwal'
+                                                ? slot.jadwal.karyawan
+                                                : slot?.kind === 'lembur'
+                                                  ? slot.lembur.karyawan
+                                                  : undefined;
 
                                         return (
                                             <td
@@ -189,46 +247,53 @@ export function JadwalShiftPrintSheet({
                                                 colSpan={3}
                                                 className={cn(
                                                     'border border-black p-0 align-middle',
-                                                    adaLembur &&
+                                                    isOtSlot &&
                                                         'bg-yellow-200/80',
                                                 )}
                                             >
                                                 <div className="grid grid-cols-[24px_1fr_54px]">
                                                     <span className="border-r border-black px-1 py-0.5 text-center">
-                                                        {jadwal
-                                                            ? nomorJadwal.get(
-                                                                  jadwal.id,
+                                                        {slot
+                                                            ? nomorSlot.get(
+                                                                  slot.key,
                                                               )
                                                             : ''}
                                                     </span>
                                                     <span className="truncate border-r border-black px-1 py-0.5">
-                                                        {jadwal?.karyawan
-                                                            ?.nama ?? ''}
-                                                        {jadwal?.karyawan
-                                                            ?.simbol
-                                                            ? ` ${jadwal.karyawan.simbol}`
+                                                        {karyawan?.nama ?? ''}
+                                                        {karyawan?.simbol
+                                                            ? ` ${karyawan.simbol}`
                                                             : ''}
-                                                        {adaLembur && tul && (
+                                                        {slot?.kind ===
+                                                            'lembur' && (
                                                             <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
                                                                 OT{' '}
                                                                 {formatDurasiLembur(
-                                                                    tul.jamLembur,
+                                                                    slot.lembur
+                                                                        .jam_lembur,
                                                                     true,
-                                                                )}{' '}
-                                                                (
-                                                                {formatPoinTul(
-                                                                    tul.poinTul,
                                                                 )}
-                                                                )
                                                             </strong>
                                                         )}
-                                                        {jadwal?.cuti_pending
-                                                            ? ' [Cuti?]'
-                                                            : ''}
+                                                        {slot?.kind ===
+                                                            'jadwal' &&
+                                                            isLibur && (
+                                                                <strong className="ml-1 rounded border border-amber-700/60 bg-amber-300/70 px-1 text-[8px]">
+                                                                    OT{' '}
+                                                                    {
+                                                                        JAM_SHIFT_HARI_LIBUR
+                                                                    }
+                                                                    j (17 TUL)
+                                                                </strong>
+                                                            )}
+                                                        {slot?.kind ===
+                                                            'jadwal' &&
+                                                            slot.jadwal
+                                                                .cuti_pending &&
+                                                            ' [Cuti?]'}
                                                     </span>
                                                     <span className="px-1 py-0.5 text-center font-mono">
-                                                        {jadwal?.karyawan
-                                                            ?.nip ?? ''}
+                                                        {karyawan?.nip ?? ''}
                                                     </span>
                                                 </div>
                                             </td>
@@ -256,14 +321,15 @@ export function JadwalShiftPrintSheet({
                         <span>
                             <strong>Tanda Lembur (OT):</strong>{' '}
                             {totalPersonelLembur} personel
-                            {totalMenitLembur > 0
-                                ? ` (total ${formatDurasiLembur(totalMenitLembur / 60)} · ${formatPoinTul(totalPoinTul)})`
+                            {totalJamLembur > 0
+                                ? ` (total ${formatDurasiLembur(totalJamLembur)} · ${formatPoinTul(totalPoinTul)})`
                                 : ''}
                         </span>
                     </div>
                     <div className="text-[9px] text-neutral-700">
-                        Keterangan simbol di samping nama mengikuti tanda
-                        pengenal karyawan (mis. * = Senior).
+                        Penugasan OT tampil pada Pos Kerja tempat OT
+                        dilaksanakan (terpisah dari pos shift reguler bila
+                        berbeda).
                     </div>
                 </div>
                 <div className="grid grid-cols-3 gap-6 text-center text-[10px]">

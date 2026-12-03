@@ -10,7 +10,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
- * @property int $jadwal_shift_id
+ * @property int|null $jadwal_shift_id
+ * @property int|null $lembur_id
  * @property int $karyawan_id
  * @property Carbon $tanggal
  * @property int $shift_id
@@ -27,6 +28,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'jadwal_shift_id',
+    'lembur_id',
     'karyawan_id',
     'tanggal',
     'shift_id',
@@ -62,6 +64,14 @@ class IzinLembur extends Model
     public function jadwalShift(): BelongsTo
     {
         return $this->belongsTo(JadwalShift::class);
+    }
+
+    /**
+     * @return BelongsTo<Lembur, $this>
+     */
+    public function lembur(): BelongsTo
+    {
+        return $this->belongsTo(Lembur::class);
     }
 
     /**

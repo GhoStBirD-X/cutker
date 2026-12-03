@@ -1,4 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import PosKerjaController from '@/actions/App/Http/Controllers/Master/PosKerjaController';
 import { konfirmasi } from '@/components/confirm-dialog';
@@ -13,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 import type { PosKerja } from '@/types';
 
 type Props = {
@@ -23,11 +25,15 @@ type Props = {
 
 export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
     const [editing, setEditing] = useState<PosKerja | null>(null);
+    const [reordering, setReordering] = useState(false);
+    const [draggedId, setDraggedId] = useState<number | null>(null);
+    const [dragOverId, setDragOverId] = useState<number | null>(null);
 
     const { data, setData, post, put, processing, errors, reset, clearErrors } =
         useForm({
             nama_pos: '',
             keterangan: '',
+            urutan: '',
         });
 
     const startEdit = (posKerja: PosKerja) => {
@@ -36,6 +42,7 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
         setData({
             nama_pos: posKerja.nama_pos,
             keterangan: posKerja.keterangan ?? '',
+            urutan: posKerja.urutan != null ? String(posKerja.urutan) : '',
         });
     };
 
@@ -48,6 +55,8 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
     const handleOpenChange = (nextOpen: boolean) => {
         if (!nextOpen) {
             cancelEdit();
+            setDraggedId(null);
+            setDragOverId(null);
         }
 
         onOpenChange(nextOpen);
@@ -67,6 +76,53 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
                 onSuccess: () => reset(),
             });
         }
+    };
+
+    const simpanUrutan = (ids: number[]) => {
+        setReordering(true);
+        router.post(
+            PosKerjaController.reorder.url(),
+            { ids },
+            {
+                preserveScroll: true,
+                onFinish: () => setReordering(false),
+            },
+        );
+    };
+
+    const geserUrutan = (index: number, arah: -1 | 1) => {
+        const targetIndex = index + arah;
+
+        if (targetIndex < 0 || targetIndex >= posKerjas.length || reordering) {
+            return;
+        }
+
+        const nextIds = posKerjas.map((p) => p.id);
+        const [moved] = nextIds.splice(index, 1);
+        nextIds.splice(targetIndex, 0, moved);
+        simpanUrutan(nextIds);
+    };
+
+    const dropPadaPos = (targetId: number) => {
+        const sourceId = draggedId;
+        setDraggedId(null);
+        setDragOverId(null);
+
+        if (sourceId === null || sourceId === targetId || reordering) {
+            return;
+        }
+
+        const nextIds = posKerjas.map((p) => p.id);
+        const fromIdx = nextIds.indexOf(sourceId);
+        const toIdx = nextIds.indexOf(targetId);
+
+        if (fromIdx === -1 || toIdx === -1) {
+            return;
+        }
+
+        const [moved] = nextIds.splice(fromIdx, 1);
+        nextIds.splice(toIdx, 0, moved);
+        simpanUrutan(nextIds);
     };
 
     const destroy = async (posKerja: PosKerja) => {
@@ -91,27 +147,46 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
-                    <DialogTitle>Kelola Pos Kerja</DialogTitle>
+                    <DialogTitle>Kelola &amp; Urutkan Pos Kerja</DialogTitle>
                     <DialogDescription>
-                        Tambahkan atau ubah daftar pos kerja yang bisa
-                        dihubungkan ke jadwal shift karyawan.
+                        Tambah, ubah, atau tarik/klik panah naik-turun untuk
+                        mengatur urutan pos kerja di matriks &amp; cetakan.
                     </DialogDescription>
                 </DialogHeader>
 
                 <form onSubmit={submit} className="grid gap-3">
-                    <div className="grid gap-2">
-                        <Label htmlFor="dialog_nama_pos">Nama Pos Kerja</Label>
-                        <Input
-                            id="dialog_nama_pos"
-                            placeholder="Mis. Machining CG line BYW, Cleaning CG 2DP, QC/PATROL"
-                            value={data.nama_pos}
-                            onChange={(e) =>
-                                setData('nama_pos', e.target.value)
-                            }
-                        />
-                        <InputError message={errors.nama_pos} />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_92px]">
+                        <div className="grid gap-2">
+                            <Label htmlFor="dialog_nama_pos">
+                                Nama Pos Kerja
+                            </Label>
+                            <Input
+                                id="dialog_nama_pos"
+                                placeholder="Mis. Machining CG line BYW, Cleaning CG 2DP, QC/PATROL"
+                                value={data.nama_pos}
+                                onChange={(e) =>
+                                    setData('nama_pos', e.target.value)
+                                }
+                            />
+                            <InputError message={errors.nama_pos} />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="dialog_urutan">Urutan</Label>
+                            <Input
+                                id="dialog_urutan"
+                                type="number"
+                                min={0}
+                                max={9999}
+                                placeholder="Auto"
+                                value={data.urutan}
+                                onChange={(e) =>
+                                    setData('urutan', e.target.value)
+                                }
+                            />
+                            <InputError message={errors.urutan} />
+                        </div>
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor="dialog_keterangan">
@@ -144,33 +219,95 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
                     </div>
                 </form>
 
-                <div className="mt-2 max-h-64 divide-y overflow-y-auto rounded-md border">
+                <div className="mt-2 max-h-72 divide-y overflow-y-auto rounded-md border">
                     {posKerjas.length === 0 && (
                         <p className="p-3 text-sm text-muted-foreground">
                             Belum ada pos kerja. Tambahkan pos kerja pertama di
                             atas.
                         </p>
                     )}
-                    {posKerjas.map((pos) => (
+                    {posKerjas.map((pos, idx) => (
                         <div
                             key={pos.id}
-                            className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                            draggable={!reordering}
+                            onDragStart={() => setDraggedId(pos.id)}
+                            onDragOver={(e) => {
+                                e.preventDefault();
+
+                                if (dragOverId !== pos.id) {
+                                    setDragOverId(pos.id);
+                                }
+                            }}
+                            onDragLeave={() => {
+                                if (dragOverId === pos.id) {
+                                    setDragOverId(null);
+                                }
+                            }}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                dropPadaPos(pos.id);
+                            }}
+                            onDragEnd={() => {
+                                setDraggedId(null);
+                                setDragOverId(null);
+                            }}
+                            className={cn(
+                                'flex items-center justify-between gap-2 px-3 py-2 text-sm transition-colors',
+                                draggedId === pos.id && 'opacity-40',
+                                dragOverId === pos.id &&
+                                    draggedId !== pos.id &&
+                                    'bg-primary/10 ring-1 ring-primary ring-inset',
+                            )}
                         >
-                            <div className="min-w-0">
-                                <div className="truncate font-medium">
-                                    {pos.nama_pos}
-                                </div>
-                                {pos.keterangan && (
-                                    <div className="truncate text-xs text-muted-foreground">
-                                        {pos.keterangan}
+                            <div className="flex min-w-0 items-center gap-2">
+                                <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground/60 active:cursor-grabbing" />
+                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                    #{idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="truncate font-medium">
+                                        {pos.nama_pos}
                                     </div>
-                                )}
+                                    {pos.keterangan && (
+                                        <div className="truncate text-xs text-muted-foreground">
+                                            {pos.keterangan}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                            <div className="flex shrink-0 gap-1">
+                            <div className="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="size-7"
+                                    disabled={idx === 0 || reordering}
+                                    onClick={() => geserUrutan(idx, -1)}
+                                    aria-label={`Naikkan ${pos.nama_pos}`}
+                                    title="Naikkan urutan"
+                                >
+                                    <ArrowUp className="size-3.5" />
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="size-7"
+                                    disabled={
+                                        idx === posKerjas.length - 1 ||
+                                        reordering
+                                    }
+                                    onClick={() => geserUrutan(idx, 1)}
+                                    aria-label={`Turunkan ${pos.nama_pos}`}
+                                    title="Turunkan urutan"
+                                >
+                                    <ArrowDown className="size-3.5" />
+                                </Button>
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="ghost"
+                                    className="h-7 px-2 text-xs"
                                     onClick={() => startEdit(pos)}
                                 >
                                     Edit
@@ -179,7 +316,7 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    className="text-destructive"
+                                    className="h-7 px-2 text-xs text-destructive"
                                     onClick={() => destroy(pos)}
                                 >
                                     Hapus
