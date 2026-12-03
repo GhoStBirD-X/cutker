@@ -121,8 +121,10 @@ class PosKerjaManagementTest extends TestCase
 
         $this->assertDatabaseCount('pos_kerjas', count(PosKerjaSeeder::DAFTAR_POS_KERJA));
         $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Machining CG line BYW', 'urutan' => 1]);
-        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 2DP (Before Mach)', 'urutan' => 16]);
-        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Section Head Prod/ENG', 'urutan' => 39]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 2DP (Before Mach)', 'keterangan' => '4 slot/shift', 'urutan' => 16]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Buf.1 CG 63/OG (Sander)', 'keterangan' => '2 slot/shift', 'urutan' => 18]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Repair paint', 'urutan' => 30]);
+        $this->assertDatabaseHas('pos_kerjas', ['nama_pos' => 'Section Head Prod/ENG', 'urutan' => 41]);
     }
 
     public function test_store_auto_increments_urutan_and_index_orders_by_urutan(): void
