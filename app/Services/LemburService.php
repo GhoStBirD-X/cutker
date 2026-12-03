@@ -31,6 +31,8 @@ class LemburService
 
     public const BATAS_HAK_MAKAN = 4.0;
 
+    public const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
+
     /**
      * Ambil daftar string tanggal "Y-m-d" hari libur terdaftar pada rentang tanggal.
      *
@@ -172,26 +174,40 @@ class LemburService
     }
 
     /**
-     * Hitung rentang waktu pelaksanaan lembur dimulai dari jam selesai shift
-     * efektif pada tanggal tersebut (memperhitungkan jam_selesai_jumat, mis.
-     * Shift 1 Jumat sampai 16:30 karena Jum'atan).
+     * Hitung rentang waktu pelaksanaan lembur dimulai setelah jeda istirahat
+     * 15 menit dari jam selesai shift efektif pada tanggal tersebut
+     * (memperhitungkan jam_selesai_jumat, mis. Shift 1 Jumat sampai 16:30
+     * karena Jum'atan, istirahat 16:30-16:45, lalu lembur mulai 16:45).
      *
-     * @return array{jam_mulai_lembur: string, jam_selesai_lembur: string, lewat_hari: bool}
+     * @return array{
+     *     istirahat_mulai: string,
+     *     istirahat_selesai: string,
+     *     istirahat_menit: int,
+     *     jam_mulai_lembur: string,
+     *     jam_selesai_lembur: string,
+     *     lewat_hari: bool
+     * }
      */
     public function hitungRentangLembur(Shift $shift, Carbon|string $tanggal, float $jamLembur): array
     {
-        $jamMulaiStr = $shift->jamSelesaiPada($tanggal);
-        [$jamAwal, $menitAwal] = array_map('intval', explode(':', $jamMulaiStr));
+        $jamSelesaiShiftStr = $shift->jamSelesaiPada($tanggal);
+        [$jamAwal, $menitAwal] = array_map('intval', explode(':', $jamSelesaiShiftStr));
 
-        $mulaiMenit = $jamAwal * 60 + $menitAwal;
+        $selesaiShiftMenit = $jamAwal * 60 + $menitAwal;
+        $mulaiLemburMenitTotal = $selesaiShiftMenit + self::ISTIRAHAT_SEBELUM_LEMBUR_MENIT;
+        $mulaiLemburMenit = $mulaiLemburMenitTotal % 1440;
         $durasiMenit = (int) round(max(0.0, $jamLembur) * 60);
-        $selesaiMenitTotal = $mulaiMenit + $durasiMenit;
+        $selesaiMenitTotal = $mulaiLemburMenitTotal + $durasiMenit;
         $lewatHari = $selesaiMenitTotal >= 1440;
         $selesaiMenit = $selesaiMenitTotal % 1440;
 
+        $jamMulaiStr = sprintf('%02d:%02d', intdiv($mulaiLemburMenit, 60), $mulaiLemburMenit % 60);
         $jamAkhirStr = sprintf('%02d:%02d', intdiv($selesaiMenit, 60), $selesaiMenit % 60);
 
         return [
+            'istirahat_mulai' => $jamSelesaiShiftStr,
+            'istirahat_selesai' => $jamMulaiStr,
+            'istirahat_menit' => self::ISTIRAHAT_SEBELUM_LEMBUR_MENIT,
             'jam_mulai_lembur' => $jamMulaiStr,
             'jam_selesai_lembur' => $jamAkhirStr,
             'lewat_hari' => $lewatHari,

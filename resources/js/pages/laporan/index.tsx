@@ -302,7 +302,9 @@ export default function LaporanIndex() {
                         <strong>2&times;</strong>, jam ke-9 ={' '}
                         <strong>3&times;</strong>, jam 10&ndash;12 ={' '}
                         <strong>4&times;</strong>. Khusus Jum&apos;at Shift 1
-                        selesai pukul <strong>16:30</strong> (Jum&apos;atan).
+                        selesai pukul <strong>16:30</strong> (Jum&apos;atan),
+                        dan lembur dimulai setelah jeda istirahat{' '}
+                        <strong>15 menit</strong> dari jam selesai shift.
                     </div>
                 </div>
 

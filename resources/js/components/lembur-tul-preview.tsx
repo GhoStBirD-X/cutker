@@ -73,14 +73,14 @@ export function LemburTulPreview({
                 <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                     <Clock className="size-3 shrink-0" />
                     <span>
-                        Estimasi jam lembur:{' '}
+                        Istirahat {rentang.istirahatMenit} mnt (
+                        {rentang.istirahatMulai}–{rentang.istirahatSelesai}
+                        {rentang.pakaiJamJumat ? ", Jum'atan" : ''}) &rarr;
+                        Lembur:{' '}
                         <strong className="text-foreground">
                             {rentang.mulai} – {rentang.selesai}
                             {rentang.lewatHari ? ' (+1 hari)' : ''}
                         </strong>
-                        {rentang.pakaiJamJumat
-                            ? " (Jumat selesai 16:30 karena Jum'atan)"
-                            : ''}
                     </span>
                 </div>
             )}

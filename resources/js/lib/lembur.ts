@@ -6,6 +6,7 @@ export const LEMBUR_MAX_JAM = 12;
 export const BATAS_LEMBUR_HARIAN_HARI_KERJA = 4; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_LEMBUR_MINGGUAN_HARI_KERJA = 18; // PP 35/2021 Ps. 26 ayat (1)
 export const BATAS_HAK_MAKAN_LEMBUR = 4; // PP 35/2021 Ps. 29 ayat (1) huruf c
+export const ISTIRAHAT_SEBELUM_LEMBUR_MENIT = 15;
 
 export const PRESET_JAM_LEMBUR = [0.5, 1, 1.5, 2, 3, 4, 8] as const;
 
@@ -26,6 +27,9 @@ export type HasilHitungTul = {
 };
 
 export type RentangLembur = {
+    istirahatMulai: string;
+    istirahatSelesai: string;
+    istirahatMenit: number;
     mulai: string;
     selesai: string;
     lewatHari: boolean;
@@ -229,19 +233,27 @@ export function hitungRentangLembur(
         return null;
     }
 
-    const mulai = getJamSelesaiShift(shift, tanggal);
-    const [jamAwal, menitAwal] = mulai.split(':').map(Number);
+    const istirahatMulai = getJamSelesaiShift(shift, tanggal);
+    const [jamAwal, menitAwal] = istirahatMulai.split(':').map(Number);
 
     if (Number.isNaN(jamAwal) || Number.isNaN(menitAwal)) {
         return null;
     }
 
-    const totalMenit = jamAwal * 60 + menitAwal + menit;
+    const mulaiLemburTotal =
+        jamAwal * 60 + menitAwal + ISTIRAHAT_SEBELUM_LEMBUR_MENIT;
+    const mulaiLemburNormalized = mulaiLemburTotal % 1440;
+    const mulai = `${String(Math.floor(mulaiLemburNormalized / 60)).padStart(2, '0')}:${String(mulaiLemburNormalized % 60).padStart(2, '0')}`;
+
+    const totalMenit = mulaiLemburTotal + menit;
     const lewatHari = totalMenit >= 1440;
     const menitNormalized = totalMenit % 1440;
     const selesai = `${String(Math.floor(menitNormalized / 60)).padStart(2, '0')}:${String(menitNormalized % 60).padStart(2, '0')}`;
 
     return {
+        istirahatMulai,
+        istirahatSelesai: mulai,
+        istirahatMenit: ISTIRAHAT_SEBELUM_LEMBUR_MENIT,
         mulai,
         selesai,
         lewatHari,

@@ -85,7 +85,7 @@ class LemburServiceTest extends TestCase
         $this->assertTrue($hasil12['berhak_makan']);
     }
 
-    public function test_rentang_lembur_shift_1_jumat_dimulai_dari_16_30_karena_jumatan(): void
+    public function test_rentang_lembur_memberi_jeda_istirahat_15_menit_setelah_selesai_shift_dan_16_30_hari_jumat(): void
     {
         $shiftPagi = new Shift([
             'nama_shift' => 'Pagi',
@@ -94,19 +94,24 @@ class LemburServiceTest extends TestCase
             'jam_selesai_jumat' => '16:30',
         ]);
 
-        // 2030-01-03 = Kamis -> selesai normal 15:30
+        // 2030-01-03 = Kamis -> selesai shift 15:30, istirahat 15:30-15:45, lembur 1.5 jam = 15:45-17:15
         $kamis = $this->service->hitungRentangLembur($shiftPagi, '2030-01-03', 1.5);
-        $this->assertSame('15:30', $kamis['jam_mulai_lembur']);
-        $this->assertSame('17:00', $kamis['jam_selesai_lembur']);
+        $this->assertSame('15:30', $kamis['istirahat_mulai']);
+        $this->assertSame('15:45', $kamis['istirahat_selesai']);
+        $this->assertSame(15, $kamis['istirahat_menit']);
+        $this->assertSame('15:45', $kamis['jam_mulai_lembur']);
+        $this->assertSame('17:15', $kamis['jam_selesai_lembur']);
         $this->assertFalse($kamis['lewat_hari']);
 
-        // 2030-01-04 = Jumat -> selesai 16:30 karena Jum'atan
+        // 2030-01-04 = Jumat -> selesai shift 16:30 (Jum'atan), istirahat 16:30-16:45, lembur 1.5 jam = 16:45-18:15
         $jumat = $this->service->hitungRentangLembur($shiftPagi, '2030-01-04', 1.5);
-        $this->assertSame('16:30', $jumat['jam_mulai_lembur']);
-        $this->assertSame('18:00', $jumat['jam_selesai_lembur']);
+        $this->assertSame('16:30', $jumat['istirahat_mulai']);
+        $this->assertSame('16:45', $jumat['istirahat_selesai']);
+        $this->assertSame('16:45', $jumat['jam_mulai_lembur']);
+        $this->assertSame('18:15', $jumat['jam_selesai_lembur']);
         $this->assertFalse($jumat['lewat_hari']);
 
-        // Shift Siang (tanpa jam_selesai_jumat) lewat tengah malam
+        // Shift Siang (tanpa jam_selesai_jumat) selesai 23:30, istirahat 23:30-23:45, lembur 1.5 jam = 23:45-01:15 (+1 hari)
         $shiftSiang = new Shift([
             'nama_shift' => 'Siang',
             'jam_mulai' => '15:00',
@@ -115,8 +120,10 @@ class LemburServiceTest extends TestCase
         ]);
 
         $malam = $this->service->hitungRentangLembur($shiftSiang, '2030-01-04', 1.5);
-        $this->assertSame('23:30', $malam['jam_mulai_lembur']);
-        $this->assertSame('01:00', $malam['jam_selesai_lembur']);
+        $this->assertSame('23:30', $malam['istirahat_mulai']);
+        $this->assertSame('23:45', $malam['istirahat_selesai']);
+        $this->assertSame('23:45', $malam['jam_mulai_lembur']);
+        $this->assertSame('01:15', $malam['jam_selesai_lembur']);
         $this->assertTrue($malam['lewat_hari']);
     }
 }
