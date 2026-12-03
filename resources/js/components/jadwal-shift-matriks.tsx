@@ -1,9 +1,17 @@
-import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+    ChevronDown,
+    ChevronUp,
+    GripVertical,
+    Pencil,
+    Plus,
+    Trash2,
+} from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { useMatriksDrag } from '@/hooks/use-matriks-drag';
 import {
     formatDurasiLembur,
     formatJamShift,
@@ -93,13 +101,60 @@ export function JadwalShiftMatriks({
 }: Props) {
     const [cariBelumDijadwalkan, setCariBelumDijadwalkan] = useState('');
     const [deptBelumDijadwalkan, setDeptBelumDijadwalkan] = useState('');
-    const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
-    const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+    const tableScrollRef = useRef<HTMLDivElement | null>(null);
 
     const departemenById = useMemo(
         () => new Map(departemens.map((d) => [d.id, d])),
         [departemens],
     );
+
+    const cellMetaMap = useMemo(() => {
+        const map = new Map<
+            string,
+            { shift: Shift; pos: PosKerja | null }
+        >();
+
+        for (const row of rows) {
+            for (const shift of shifts) {
+                map.set(`${row.key}-${shift.id}`, { shift, pos: row.pos });
+            }
+        }
+
+        return map;
+    }, [rows, shifts]);
+
+    const handleDropCell = useCallback(
+        (payload: DragPayload, cellKey: string) => {
+            const target = cellMetaMap.get(cellKey);
+
+            if (!target) {
+                return;
+            }
+
+            if (payload.type === 'jadwal') {
+                onDropJadwal(payload.jadwalId, target.shift, target.pos);
+
+                return;
+            }
+
+            onDropKaryawan(payload.karyawanId, target.shift, target.pos);
+        },
+        [cellMetaMap, onDropJadwal, onDropKaryawan],
+    );
+
+    const {
+        activeItem,
+        dropTargetKey,
+        scrollDirection,
+        ghostRef,
+        handleDragPointerDown,
+    } = useMatriksDrag<DragPayload>({
+        enabled: bisaKelola,
+        tableScrollRef,
+        onDropCell: handleDropCell,
+    });
+
+    const dragPayload = activeItem?.payload ?? null;
 
     const belumDijadwalkanTersaring = useMemo(() => {
         const kata = cariBelumDijadwalkan.trim().toLowerCase();
@@ -114,57 +169,6 @@ export function JadwalShiftMatriks({
         );
     }, [karyawanBelumDijadwalkan, cariBelumDijadwalkan, deptBelumDijadwalkan]);
 
-    const mulaiDrag = (e: React.DragEvent, payload: DragPayload) => {
-        setDragPayload(payload);
-        e.dataTransfer.setData('text/plain', JSON.stringify(payload));
-        e.dataTransfer.effectAllowed = 'move';
-    };
-
-    const selesaiDrag = () => {
-        setDragPayload(null);
-        setDropTargetKey(null);
-    };
-
-    const handleCellDrop = (
-        e: React.DragEvent,
-        targetShift: Shift,
-        targetPos: PosKerja | null,
-    ) => {
-        e.preventDefault();
-        setDropTargetKey(null);
-
-        if (!bisaKelola) {
-            return;
-        }
-
-        let payload: DragPayload | null = dragPayload;
-        const raw = e.dataTransfer.getData('text/plain');
-
-        if (raw) {
-            try {
-                payload = JSON.parse(raw) as DragPayload;
-            } catch {
-                // fallback ke state dragPayload
-            }
-        }
-
-        setDragPayload(null);
-
-        if (!payload) {
-            return;
-        }
-
-        if (payload.type === 'jadwal') {
-            onDropJadwal(payload.jadwalId, targetShift, targetPos);
-
-            return;
-        }
-
-        if (payload.type === 'karyawan') {
-            onDropKaryawan(payload.karyawanId, targetShift, targetPos);
-        }
-    };
-
     return (
         <div
             className={cn(
@@ -174,7 +178,7 @@ export function JadwalShiftMatriks({
             )}
         >
             {panelTarikTerbuka && bisaKelola && (
-                <aside className="flex flex-col gap-2 border-b bg-muted/20 p-3 lg:border-r lg:border-b-0">
+                <aside className="flex flex-col gap-2 border-b bg-muted/20 p-3 lg:sticky lg:top-2 lg:self-start lg:border-r lg:border-b-0">
                     <div>
                         <div className="text-xs font-semibold">
                             Belum Dijadwalkan ({karyawanBelumDijadwalkan.length}
@@ -227,17 +231,24 @@ export function JadwalShiftMatriks({
                             return (
                                 <div
                                     key={k.id}
-                                    draggable
-                                    onDragStart={(e) =>
-                                        mulaiDrag(e, {
-                                            type: 'karyawan',
-                                            karyawanId: k.id,
+                                    onPointerDown={(e) =>
+                                        handleDragPointerDown(e, {
+                                            payload: {
+                                                type: 'karyawan',
+                                                karyawanId: k.id,
+                                            },
+                                            label: k.simbol
+                                                ? `${k.nama} ${k.simbol}`
+                                                : k.nama,
+                                            sublabel: dept
+                                                ? `${k.nip} · ${dept.nama_departemen}`
+                                                : k.nip,
                                         })
                                     }
-                                    onDragEnd={selesaiDrag}
                                     className={cn(
-                                        'flex cursor-grab items-start gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs shadow-2xs active:cursor-grabbing',
-                                        isDragging && 'opacity-50',
+                                        'flex cursor-grab items-start gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs shadow-2xs select-none active:cursor-grabbing',
+                                        isDragging &&
+                                            'border-primary/40 opacity-40',
                                     )}
                                 >
                                     <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
@@ -272,7 +283,7 @@ export function JadwalShiftMatriks({
                             : 'Tidak ada pos kerja atau karyawan yang cocok dengan pencarian.'}
                     </p>
                 ) : (
-                    <div className="overflow-x-auto">
+                    <div ref={tableScrollRef} className="overflow-x-auto">
                         <table className="w-full border-collapse text-sm">
                             <thead>
                                 <tr className="border-b bg-muted/40">
@@ -384,45 +395,10 @@ export function JadwalShiftMatriks({
                                                 return (
                                                     <td
                                                         key={cellKey}
-                                                        onDragOver={(e) => {
-                                                            if (!bisaKelola) {
-                                                                return;
-                                                            }
-
-                                                            e.preventDefault();
-                                                            e.dataTransfer.dropEffect =
-                                                                'move';
-
-                                                            if (
-                                                                dropTargetKey !==
-                                                                cellKey
-                                                            ) {
-                                                                setDropTargetKey(
-                                                                    cellKey,
-                                                                );
-                                                            }
-                                                        }}
-                                                        onDragLeave={(e) => {
-                                                            if (
-                                                                !e.currentTarget.contains(
-                                                                    e.relatedTarget as Node | null,
-                                                                )
-                                                            ) {
-                                                                setDropTargetKey(
-                                                                    (prev) =>
-                                                                        prev ===
-                                                                        cellKey
-                                                                            ? null
-                                                                            : prev,
-                                                                );
-                                                            }
-                                                        }}
-                                                        onDrop={(e) =>
-                                                            handleCellDrop(
-                                                                e,
-                                                                shift,
-                                                                row.pos,
-                                                            )
+                                                        data-drop-cell-key={
+                                                            bisaKelola
+                                                                ? cellKey
+                                                                : undefined
                                                         }
                                                         className={cn(
                                                             'border-r p-2 align-top transition-colors last:border-r-0',
@@ -444,35 +420,42 @@ export function JadwalShiftMatriks({
                                                                             key={
                                                                                 jadwal.id
                                                                             }
-                                                                            draggable={
-                                                                                bisaKelola
-                                                                            }
-                                                                            onDragStart={
+                                                                            onPointerDown={
                                                                                 bisaKelola
                                                                                     ? (
                                                                                           e,
                                                                                       ) =>
-                                                                                          mulaiDrag(
+                                                                                          handleDragPointerDown(
                                                                                               e,
                                                                                               {
-                                                                                                  type: 'jadwal',
-                                                                                                  jadwalId:
-                                                                                                      jadwal.id,
+                                                                                                  payload:
+                                                                                                      {
+                                                                                                          type: 'jadwal',
+                                                                                                          jadwalId:
+                                                                                                              jadwal.id,
+                                                                                                      },
+                                                                                                  label: jadwal
+                                                                                                      .karyawan
+                                                                                                      ?.simbol
+                                                                                                      ? `${jadwal.karyawan.nama} ${jadwal.karyawan.simbol}`
+                                                                                                      : (jadwal
+                                                                                                            .karyawan
+                                                                                                            ?.nama ??
+                                                                                                        'Karyawan'),
+                                                                                                  sublabel:
+                                                                                                      jadwal
+                                                                                                          .karyawan
+                                                                                                          ?.nip,
                                                                                               },
                                                                                           )
-                                                                                    : undefined
-                                                                            }
-                                                                            onDragEnd={
-                                                                                bisaKelola
-                                                                                    ? selesaiDrag
                                                                                     : undefined
                                                                             }
                                                                             className={cn(
                                                                                 'group rounded-md border bg-background px-2 py-1.5 text-xs shadow-2xs',
                                                                                 bisaKelola &&
-                                                                                    'cursor-grab active:cursor-grabbing',
+                                                                                    'cursor-grab select-none active:cursor-grabbing',
                                                                                 isDragging &&
-                                                                                    'opacity-50',
+                                                                                    'border-primary/40 opacity-40',
                                                                             )}
                                                                         >
                                                                             <div className="flex items-start justify-between gap-1.5">
@@ -631,6 +614,49 @@ export function JadwalShiftMatriks({
                     </div>
                 )}
             </div>
+
+            {activeItem && (
+                <>
+                    {scrollDirection === 'up' && (
+                        <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-12 items-start justify-center bg-gradient-to-b from-primary/15 to-transparent pt-2">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-background/95 px-3 py-0.5 text-xs font-medium text-primary shadow-sm backdrop-blur">
+                                <ChevronUp className="size-3.5 animate-bounce" />
+                                Menggulir ke atas...
+                            </span>
+                        </div>
+                    )}
+                    {scrollDirection === 'down' && (
+                        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex h-12 items-end justify-center bg-gradient-to-t from-primary/15 to-transparent pb-2">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-background/95 px-3 py-0.5 text-xs font-medium text-primary shadow-sm backdrop-blur">
+                                <ChevronDown className="size-3.5 animate-bounce" />
+                                Menggulir ke bawah...
+                            </span>
+                        </div>
+                    )}
+                    <div
+                        ref={ghostRef}
+                        className="pointer-events-none fixed top-0 left-0 z-50 w-56 rounded-md border border-primary bg-background/95 px-2.5 py-2 text-xs shadow-lg ring-2 ring-primary/25 backdrop-blur"
+                        style={{ willChange: 'transform' }}
+                    >
+                        <div className="flex items-start gap-1.5">
+                            <GripVertical className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                            <div className="min-w-0 leading-tight">
+                                <div className="truncate font-semibold text-foreground">
+                                    {activeItem.label}
+                                </div>
+                                {activeItem.sublabel && (
+                                    <div className="truncate font-mono text-[11px] text-muted-foreground">
+                                        {activeItem.sublabel}
+                                    </div>
+                                )}
+                                <div className="mt-1 text-[10px] text-muted-foreground">
+                                    Lepas di sel tujuan &middot; Esc untuk batal
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
         </div>
     );
 }
