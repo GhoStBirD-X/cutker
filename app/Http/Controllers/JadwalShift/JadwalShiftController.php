@@ -14,6 +14,7 @@ use App\Models\Karyawan;
 use App\Models\PengajuanCuti;
 use App\Models\PosKerja;
 use App\Models\Shift;
+use App\Models\TemplateJadwalShift;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -92,10 +93,18 @@ class JadwalShiftController extends Controller
             default => collect(),
         };
 
+        $templates = $bisaKelola
+            ? TemplateJadwalShift::query()
+                ->withCount('items')
+                ->latest('id')
+                ->get(['id', 'nama', 'keterangan', 'created_at'])
+            : collect();
+
         return Inertia::render('jadwal-shift/calendar', [
             'jadwals' => $jadwals,
             'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
             'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
+            'templates' => $templates,
             'karyawans' => $karyawans,
             'departemens' => Departemen::all(),
             'filters' => ['bulan' => $bulan, 'tahun' => $tahun, 'departemen_id' => $departemenId],

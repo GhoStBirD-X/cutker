@@ -221,6 +221,14 @@ export type AppNotification = {
     created_at: string;
 };
 
+export type TemplateJadwalShift = {
+    id: number;
+    nama: string;
+    keterangan: string | null;
+    items_count: number;
+    created_at?: string;
+};
+
 export type JadwalShift = {
     id: number;
     karyawan_id: number;
