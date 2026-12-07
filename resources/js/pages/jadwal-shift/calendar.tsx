@@ -25,7 +25,9 @@ import InputError from '@/components/input-error';
 import { JadwalShiftEditDialog } from '@/components/jadwal-shift-edit-dialog';
 import { JadwalShiftMatriks } from '@/components/jadwal-shift-matriks';
 import type { PosRow } from '@/components/jadwal-shift-matriks';
+import { JadwalShiftPrintDialog } from '@/components/jadwal-shift-print-dialog';
 import { JadwalShiftPrintSheet } from '@/components/jadwal-shift-print-sheet';
+import type { PrintOrientasi } from '@/components/jadwal-shift-print-sheet';
 import { JadwalShiftSelDialog } from '@/components/jadwal-shift-sel-dialog';
 import { JadwalShiftTemplateDialog } from '@/components/jadwal-shift-template-dialog';
 import { LemburFormDialog } from '@/components/lembur-form-dialog';
@@ -240,6 +242,11 @@ export default function JadwalShiftCalendar() {
     const [departemenFormFilter, setDepartemenFormFilter] = useState('');
     const [posDialogOpen, setPosDialogOpen] = useState(false);
     const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+    const [printDialogOpen, setPrintDialogOpen] = useState(false);
+    const [printOrientasi, setPrintOrientasi] =
+        useState<PrintOrientasi>('landscape');
+    const [printJumlahHalaman, setPrintJumlahHalaman] = useState(1);
+    const printFitRef = useRef<(() => void) | null>(null);
     const [panelTarikTerbuka, setPanelTarikTerbuka] = useState(false);
 
     const [selDialogState, setSelDialogState] = useState<{
@@ -809,6 +816,36 @@ export default function JadwalShiftCalendar() {
         return rows;
     }, [jadwalTanggalTerpilih, lemburTanggalTerpilih, posKerjas]);
 
+    const totalBarisCetak = useMemo(() => {
+        let total = 0;
+
+        for (const row of matriksRowsSemua) {
+            let maxSlots = 1;
+
+            for (const shift of shifts) {
+                const count =
+                    (row.byShift.get(shift.id)?.length ?? 0) +
+                    (row.lemburByShift.get(shift.id)?.length ?? 0);
+
+                if (count > maxSlots) {
+                    maxSlots = count;
+                }
+            }
+
+            total += maxSlots;
+        }
+
+        return total;
+    }, [matriksRowsSemua, shifts]);
+
+    const handleMulaiCetak = () => {
+        setPrintDialogOpen(false);
+        window.setTimeout(() => {
+            printFitRef.current?.();
+            window.print();
+        }, 120);
+    };
+
     const matriksRowsTersaring = useMemo(() => {
         const kata = cariMatriks.trim().toLowerCase();
 
@@ -1113,7 +1150,7 @@ export default function JadwalShiftCalendar() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() => window.print()}
+                                onClick={() => setPrintDialogOpen(true)}
                             >
                                 <Printer className="size-4" />
                                 Cetak
@@ -2477,9 +2514,12 @@ export default function JadwalShiftCalendar() {
                                                                     value={
                                                                         lemburCatatan
                                                                     }
-                                                                    onChange={(e) =>
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
                                                                         setLemburCatatan(
-                                                                            e.target
+                                                                            e
+                                                                                .target
                                                                                 .value,
                                                                         )
                                                                     }
@@ -2516,7 +2556,9 @@ export default function JadwalShiftCalendar() {
                                                             </Button>
                                                         </div>
                                                         <LemburTulPreview
-                                                            jamLembur={lemburJam}
+                                                            jamLembur={
+                                                                lemburJam
+                                                            }
                                                             tanggal={
                                                                 jadwal.tanggal
                                                             }
@@ -2655,14 +2697,30 @@ export default function JadwalShiftCalendar() {
             </div>
 
             {bisaLihatSemuaDepartemen && (
-                <JadwalShiftPrintSheet
-                    selectedDate={selectedDate}
-                    tanggalLabel={tanggalTerpilihLabel}
-                    departemen={departemenSaatIni}
-                    shifts={shifts}
-                    rows={matriksRowsSemua}
-                    hariLiburDates={hariLiburSet}
-                />
+                <>
+                    <JadwalShiftPrintDialog
+                        open={printDialogOpen}
+                        onOpenChange={setPrintDialogOpen}
+                        tanggalLabel={tanggalTerpilihLabel}
+                        totalBodyRows={totalBarisCetak}
+                        orientasi={printOrientasi}
+                        onOrientasiChange={setPrintOrientasi}
+                        jumlahHalaman={printJumlahHalaman}
+                        onJumlahHalamanChange={setPrintJumlahHalaman}
+                        onPrint={handleMulaiCetak}
+                    />
+                    <JadwalShiftPrintSheet
+                        selectedDate={selectedDate}
+                        tanggalLabel={tanggalTerpilihLabel}
+                        departemen={departemenSaatIni}
+                        shifts={shifts}
+                        rows={matriksRowsSemua}
+                        hariLiburDates={hariLiburSet}
+                        orientasi={printOrientasi}
+                        jumlahHalaman={printJumlahHalaman}
+                        fitRef={printFitRef}
+                    />
+                </>
             )}
         </>
     );

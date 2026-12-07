@@ -746,7 +746,9 @@
     }
 
     [data-slot='sidebar'],
-    [data-sonner-toaster] {
+    [data-sonner-toaster],
+    [data-slot='dialog-overlay'],
+    [data-slot='dialog-content'] {
         display: none !important;
     }
 
@@ -765,17 +767,50 @@
     .jadwal-print-sheet {
         display: block !important;
         width: 100% !important;
-        height: var(--print-wrapper-height, auto) !important;
-        overflow: var(--print-wrapper-overflow, visible) !important;
+    }
+
+    .jadwal-print-page {
+        width: 100% !important;
+        height: var(--print-page-height, auto) !important;
+        overflow: var(--print-page-overflow, visible) !important;
         break-inside: avoid;
         page-break-inside: avoid;
     }
 
-    .jadwal-print-sheet-inner {
+    .jadwal-print-page-break {
+        break-after: page;
+        page-break-after: always;
+    }
+
+    .jadwal-print-page-inner {
         width: var(--print-inner-width, 100%);
         transform: var(--print-transform, none);
         transform-origin: top left;
     }
+}
+
+.jadwal-print-col-no {
+    width: 24px;
+}
+
+.jadwal-print-col-npk {
+    width: 54px;
+}
+
+.jadwal-print-col-pos {
+    width: 180px;
+}
+
+.jadwal-print-sheet[data-orientasi='portrait'] .jadwal-print-col-no {
+    width: 20px;
+}
+
+.jadwal-print-sheet[data-orientasi='portrait'] .jadwal-print-col-npk {
+    width: 44px;
+}
+
+.jadwal-print-sheet[data-orientasi='portrait'] .jadwal-print-col-pos {
+    width: 128px;
 }
 
 .jadwal-print-header {
