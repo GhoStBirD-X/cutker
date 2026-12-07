@@ -27,12 +27,11 @@ class ApprovalController extends Controller
 
         $user = $request->user();
         $karyawan = $user->karyawan;
+        $tab = $request->string('tab')->toString() === 'riwayat' ? 'riwayat' : 'pending';
         $search = (string) $request->string('search');
         $hanyaMendadak = $request->boolean('mendadak');
 
-        $approvals = Approval::query()
-            ->with(['pengajuanCuti.karyawan', 'pengajuanCuti.jenisCuti'])
-            ->where('status', StatusApproval::Pending)
+        $baseQuery = Approval::query()
             ->where(function ($query) use ($user, $karyawan) {
                 $query->where('approver_id', $karyawan?->id);
 
@@ -43,16 +42,40 @@ class ApprovalController extends Controller
                 if ($user->hasRole('manager')) {
                     $query->orWhere('level', ApprovalService::LEVEL_MANAGER);
                 }
-            })
+            });
+
+        $pendingCount = (clone $baseQuery)
+            ->where('status', StatusApproval::Pending)
+            ->count();
+
+        $riwayatCount = (clone $baseQuery)
+            ->whereIn('status', [StatusApproval::Disetujui, StatusApproval::Ditolak])
+            ->count();
+
+        $approvals = (clone $baseQuery)
+            ->with(['pengajuanCuti.karyawan', 'pengajuanCuti.jenisCuti', 'approver:id,nama'])
+            ->when(
+                $tab === 'riwayat',
+                fn ($query) => $query
+                    ->whereIn('status', [StatusApproval::Disetujui, StatusApproval::Ditolak])
+                    ->latest('tanggal_approval')
+                    ->latest('id'),
+                fn ($query) => $query
+                    ->where('status', StatusApproval::Pending)
+                    ->latest(),
+            )
             ->when($search, fn ($query) => $query->whereHas('pengajuanCuti.karyawan', fn ($karyawanQuery) => $karyawanQuery->where('nama', 'like', "%{$search}%")))
             ->when($hanyaMendadak, fn ($query) => $query->whereHas('pengajuanCuti', fn ($pengajuanQuery) => $pengajuanQuery->where('is_mendadak', true)))
-            ->latest()
             ->paginate($this->resolvePerPage($request))
             ->withQueryString();
 
         return Inertia::render('approval/index', [
             'approvals' => $approvals,
-            'filters' => ['search' => $search, 'mendadak' => $hanyaMendadak],
+            'filters' => ['tab' => $tab, 'search' => $search, 'mendadak' => $hanyaMendadak],
+            'counts' => [
+                'pending' => $pendingCount,
+                'riwayat' => $riwayatCount,
+            ],
         ]);
     }
 

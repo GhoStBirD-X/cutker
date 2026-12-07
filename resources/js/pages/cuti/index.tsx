@@ -1,4 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Printer } from 'lucide-react';
+import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
 import { Pagination } from '@/components/pagination';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -125,12 +127,14 @@ export default function CutiIndex() {
                             </p>
                         )}
                         {pengajuans.data.map((pengajuan) => (
-                            <Link
+                            <div
                                 key={pengajuan.id}
-                                href={cutiShow(pengajuan.id)}
-                                className="flex flex-col gap-2 p-4 text-sm hover:bg-accent sm:flex-row sm:items-center sm:justify-between"
+                                className="flex flex-col gap-2 p-4 text-sm transition-colors hover:bg-accent sm:flex-row sm:items-center sm:justify-between"
                             >
-                                <div>
+                                <Link
+                                    href={cutiShow(pengajuan.id)}
+                                    className="min-w-0 flex-1"
+                                >
                                     <div className="font-medium">
                                         {pengajuan.jenis_cuti?.nama_jenis}
                                     </div>
@@ -140,9 +144,30 @@ export default function CutiIndex() {
                                         {formatDate(pengajuan.tanggal_selesai)}{' '}
                                         ({pengajuan.jumlah_hari} hari)
                                     </div>
+                                </Link>
+                                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                    {pengajuan.status === 'disetujui' && (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7 gap-1 px-2 text-xs"
+                                        >
+                                            <a
+                                                href={PengajuanCutiController.surat.url(
+                                                    pengajuan.id,
+                                                )}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                <Printer className="size-3.5" />
+                                                Surat Cuti
+                                            </a>
+                                        </Button>
+                                    )}
+                                    <StatusBadge status={pengajuan.status} />
                                 </div>
-                                <StatusBadge status={pengajuan.status} />
-                            </Link>
+                            </div>
                         ))}
                     </CardContent>
                 </Card>

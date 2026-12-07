@@ -199,4 +199,69 @@ class SuratCutiPdfTest extends TestCase
         $this->assertStringContainsString('Hendra Wijaya', $html);
         $this->assertStringContainsString('All approvals are electronically generated and verified by the system', $html);
     }
+
+    public function test_approver_can_view_processed_approvals_in_riwayat_tab(): void
+    {
+        $departemen = Departemen::factory()->create();
+        $jabatan = Jabatan::factory()->create();
+        $kabag = $this->karyawanUser('kepala_bagian', [
+            'departemen_id' => $departemen->id,
+            'jabatan_id' => $jabatan->id,
+        ]);
+        $karyawanA = $this->karyawanUser('karyawan', [
+            'departemen_id' => $departemen->id,
+            'jabatan_id' => $jabatan->id,
+        ]);
+        $karyawanB = $this->karyawanUser('karyawan', [
+            'departemen_id' => $departemen->id,
+            'jabatan_id' => $jabatan->id,
+        ]);
+
+        $pengajuanPending = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawanA->karyawan->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        $pengajuanDisetujui = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawanB->karyawan->id,
+            'status' => StatusPengajuan::Disetujui,
+        ]);
+
+        $approvalPending = Approval::factory()->create([
+            'pengajuan_cuti_id' => $pengajuanPending->id,
+            'approver_id' => $kabag->karyawan->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Pending,
+        ]);
+        $approvalRiwayat = Approval::factory()->create([
+            'pengajuan_cuti_id' => $pengajuanDisetujui->id,
+            'approver_id' => $kabag->karyawan->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Disetujui,
+            'tanggal_approval' => now(),
+        ]);
+
+        // Default tab: hanya pending
+        $this->actingAs($kabag)
+            ->get(route('approval.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.tab', 'pending')
+                ->where('counts.pending', 1)
+                ->where('counts.riwayat', 1)
+                ->has('approvals.data', 1)
+                ->where('approvals.data.0.id', $approvalPending->id),
+            );
+
+        // Tab riwayat: menampilkan yang sudah diproses
+        $this->actingAs($kabag)
+            ->get(route('approval.index', ['tab' => 'riwayat']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.tab', 'riwayat')
+                ->where('counts.pending', 1)
+                ->where('counts.riwayat', 1)
+                ->has('approvals.data', 1)
+                ->where('approvals.data.0.id', $approvalRiwayat->id),
+            );
+    }
 }
