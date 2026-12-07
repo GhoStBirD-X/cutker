@@ -772,8 +772,8 @@
     }
 
     .jadwal-print-sheet-inner {
-        width: calc(100% / var(--print-scale, 1));
-        transform: scale(var(--print-scale, 1));
+        width: var(--print-inner-width, 100%);
+        transform: var(--print-transform, none);
         transform-origin: top left;
     }
 }

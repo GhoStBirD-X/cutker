@@ -32,10 +32,10 @@ type Props = {
     hariLiburDates?: ReadonlySet<string> | readonly string[];
 };
 
-// A4 landscape (297mm × 210mm). Target konservatif 277mm × 184mm agar muat 1 halaman
-// penuh baik di Chrome, Edge, maupun Firefox (termasuk jika margin/header bawaan aktif).
-const PRINT_MEASURE_WIDTH_MM = 277;
-const PRINT_TARGET_HEIGHT_MM = 184;
+// A4 landscape (297mm × 210mm). Target konservatif 272mm × 180mm agar muat 1 halaman
+// penuh baik di Chrome, Edge, maupun Firefox (termasuk jika margin default 0.5in & header/footer aktif).
+const PRINT_MEASURE_WIDTH_MM = 272;
+const PRINT_TARGET_HEIGHT_MM = 180;
 const CSS_PX_PER_MM = 96 / 25.4;
 
 const MAX_FONT_PX = 10.5;
@@ -170,17 +170,21 @@ export function JadwalShiftPrintSheet({
             root.style.pointerEvents = 'none';
         }
 
-        root.style.setProperty('--print-scale', '1');
+        root.style.setProperty('--print-inner-width', '100%');
+        root.style.setProperty('--print-transform', 'none');
         root.style.setProperty('--print-wrapper-height', 'auto');
         root.style.setProperty('--print-wrapper-overflow', 'visible');
         inner.style.width = '100%';
         inner.style.transform = 'none';
 
-        const measuredWidthPx =
-            root.getBoundingClientRect().width ||
-            PRINT_MEASURE_WIDTH_MM * CSS_PX_PER_MM;
-        const pxPerMm = measuredWidthPx / PRINT_MEASURE_WIDTH_MM;
-        const targetHeightPx = PRINT_TARGET_HEIGHT_MM * pxPerMm;
+        const measureWidthPx = PRINT_MEASURE_WIDTH_MM * CSS_PX_PER_MM;
+        const targetHeightPx = PRINT_TARGET_HEIGHT_MM * CSS_PX_PER_MM;
+        const measuredWidthPx = wasHidden
+            ? measureWidthPx
+            : Math.min(
+                  root.getBoundingClientRect().width || measureWidthPx,
+                  287 * CSS_PX_PER_MM,
+              );
 
         // 1. Cari ukuran huruf native terbesar yang muat 1 halaman tanpa transform/scale
         //    agar semua garis tabel 1px tetap tajam dan tidak pecah halaman di Firefox/Chrome.
@@ -272,14 +276,20 @@ export function JadwalShiftPrintSheet({
         }
 
         if (fallbackScale < 0.999) {
-            root.style.setProperty('--print-scale', fallbackScale.toFixed(4));
+            const scaleStr = fallbackScale.toFixed(4);
+            root.style.setProperty(
+                '--print-inner-width',
+                `${(100 / fallbackScale).toFixed(4)}%`,
+            );
+            root.style.setProperty('--print-transform', `scale(${scaleStr})`);
             root.style.setProperty(
                 '--print-wrapper-height',
                 `${scaledHeightPx}px`,
             );
             root.style.setProperty('--print-wrapper-overflow', 'hidden');
         } else {
-            root.style.setProperty('--print-scale', '1');
+            root.style.setProperty('--print-inner-width', '100%');
+            root.style.setProperty('--print-transform', 'none');
             root.style.setProperty('--print-wrapper-height', 'auto');
             root.style.setProperty('--print-wrapper-overflow', 'visible');
         }
