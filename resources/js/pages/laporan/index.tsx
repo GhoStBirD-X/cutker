@@ -1,6 +1,14 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { AlertTriangle, BarChart3, Calculator, Download, Utensils } from 'lucide-react';
+import {
+    AlertTriangle,
+    BarChart3,
+    Calculator,
+    Download,
+    Printer,
+    Utensils,
+} from 'lucide-react';
 import { useState } from 'react';
+import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
 import { Pagination } from '@/components/pagination';
 import { StatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
@@ -267,7 +275,26 @@ export default function LaporanIndex() {
                                             </div>
                                         )}
                                 </div>
-                                <div className="flex shrink-0 gap-2">
+                                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                    {pengajuan.status === 'disetujui' && (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7 gap-1 px-2 text-xs"
+                                        >
+                                            <a
+                                                href={PengajuanCutiController.surat.url(
+                                                    pengajuan.id,
+                                                )}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                <Printer className="size-3.5" />
+                                                Surat Cuti
+                                            </a>
+                                        </Button>
+                                    )}
                                     {pengajuan.is_mendadak && (
                                         <Badge
                                             variant="outline"
@@ -297,8 +324,9 @@ export default function LaporanIndex() {
                         Acuan <strong>PP 35/2021</strong> (Ps. 26, 29, 31): Hari
                         kerja jam ke-1 = <strong>1,5&times;</strong>, jam ke-2
                         dst. = <strong>2&times;</strong> (batas 4 jam/hari &amp;
-                        18 jam/minggu); <strong>Sabtu, Minggu &amp; Tanggal
-                        Merah</strong> (melalui penugasan OT): jam 1&ndash;7 ={' '}
+                        18 jam/minggu);{' '}
+                        <strong>Sabtu, Minggu &amp; Tanggal Merah</strong>{' '}
+                        (melalui penugasan OT): jam 1&ndash;7 ={' '}
                         <strong>2&times;</strong>, jam ke-8 ={' '}
                         <strong>3&times;</strong> (8 jam ={' '}
                         <strong>17 TUL</strong>), jam ke-9 dst. ={' '}
@@ -388,7 +416,8 @@ export default function LaporanIndex() {
                                                     className="gap-1 border-amber-300 bg-amber-100 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
                                                 >
                                                     <AlertTriangle className="size-3" />
-                                                    Ada minggu &gt; 18 jam/minggu
+                                                    Ada minggu &gt; 18
+                                                    jam/minggu
                                                 </Badge>
                                             )}
                                         </div>

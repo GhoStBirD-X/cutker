@@ -3,6 +3,10 @@
 use App\Http\Controllers\Cuti\PengajuanCutiController;
 use Illuminate\Support\Facades\Route;
 
+Route::middleware(['auth', 'verified'])->prefix('cuti')->name('cuti.')->group(function () {
+    Route::get('/{pengajuan}/surat', [PengajuanCutiController::class, 'surat'])->name('surat');
+});
+
 Route::middleware(['auth', 'verified', 'karyawan.linked'])->prefix('cuti')->name('cuti.')->group(function () {
     Route::get('/', [PengajuanCutiController::class, 'index'])->name('index');
     Route::get('/ajukan', [PengajuanCutiController::class, 'create'])->name('create');

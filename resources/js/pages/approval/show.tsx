@@ -5,11 +5,13 @@ import {
     FileText,
     History,
     Paperclip,
+    Printer,
     Users,
     Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
 import ApprovalController from '@/actions/App/Http/Controllers/Approval/ApprovalController';
+import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { RiwayatApprovalList } from '@/components/riwayat-approval-list';
@@ -118,7 +120,21 @@ export default function ApprovalShow() {
                             {approvalLevelLabel(approval.level)})
                         </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {pengajuan && pengajuan.status === 'disetujui' && (
+                            <Button asChild variant="outline" size="sm">
+                                <a
+                                    href={PengajuanCutiController.surat.url(
+                                        pengajuan.id,
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <Printer className="size-4" />
+                                    Cetak Surat Cuti
+                                </a>
+                            </Button>
+                        )}
                         {pengajuan?.is_mendadak && (
                             <Badge
                                 variant="outline"

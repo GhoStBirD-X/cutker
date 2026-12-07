@@ -1,5 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { Archive, FileText, History, Paperclip } from 'lucide-react';
+import { Archive, FileText, History, Paperclip, Printer } from 'lucide-react';
 import { useState } from 'react';
 import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
 import { konfirmasi } from '@/components/confirm-dialog';
@@ -73,7 +73,21 @@ export default function CutiShow() {
                             Diajukan oleh {pengajuan.karyawan?.nama}
                         </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {pengajuan.status === 'disetujui' && (
+                            <Button asChild variant="outline" size="sm">
+                                <a
+                                    href={PengajuanCutiController.surat.url(
+                                        pengajuan.id,
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <Printer className="size-4" />
+                                    Cetak Surat Cuti
+                                </a>
+                            </Button>
+                        )}
                         {pengajuan.is_mendadak && (
                             <Badge
                                 variant="outline"

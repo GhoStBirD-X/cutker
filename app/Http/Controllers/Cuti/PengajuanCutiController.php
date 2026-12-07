@@ -11,8 +11,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Cuti\StorePengajuanCutiRequest;
 use App\Models\PengajuanCuti;
 use App\Services\PengajuanCutiService;
+use App\Services\SaldoCutiService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -129,5 +132,54 @@ class PengajuanCutiController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Pengajuan cuti berhasil dibatalkan.']);
 
         return back();
+    }
+
+    public function surat(Request $request, PengajuanCuti $pengajuan, SaldoCutiService $saldoCutiService): HttpResponse
+    {
+        $this->authorize('view', $pengajuan);
+
+        abort_if(
+            $pengajuan->status !== StatusPengajuan::Disetujui,
+            403,
+            'Surat cuti hanya dapat dicetak untuk pengajuan yang sudah disetujui.',
+        );
+
+        $pengajuan->load([
+            'karyawan.departemen',
+            'karyawan.jabatan',
+            'jenisCuti',
+            'alasanCuti',
+            'approvals' => fn ($query) => $query->orderBy('level'),
+            'approvals.approver',
+        ]);
+
+        $saldoAktif = $saldoCutiService->untukPeriodeAktif($pengajuan->karyawan, $pengajuan->jenisCuti);
+
+        $nomorSurat = sprintf(
+            'SIC/%s/%s/%04d',
+            $pengajuan->tanggal_pengajuan->format('Y'),
+            $pengajuan->tanggal_pengajuan->format('m'),
+            $pengajuan->id,
+        );
+
+        $logoPath = resource_path('js/images/logo-kkp-full.png');
+        $logoDataUri = is_file($logoPath)
+            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPath))
+            : null;
+
+        $pdf = Pdf::loadView('cuti.surat-pdf', [
+            'pengajuan' => $pengajuan,
+            'saldoAktif' => $saldoAktif,
+            'nomorSurat' => $nomorSurat,
+            'logoDataUri' => $logoDataUri,
+            'dicetakPada' => now(),
+        ])->setPaper('a4', 'portrait');
+
+        $nipAman = preg_replace('/[^A-Za-z0-9_-]/', '', $pengajuan->karyawan->nip) ?: (string) $pengajuan->karyawan_id;
+        $namaFile = sprintf('surat-cuti-%s-%s.pdf', $nipAman, $pengajuan->tanggal_mulai->format('Y-m-d'));
+
+        return $request->boolean('download')
+            ? $pdf->download($namaFile)
+            : $pdf->stream($namaFile);
     }
 }
