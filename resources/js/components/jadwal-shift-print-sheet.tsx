@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { Fragment, useCallback, useEffect, useRef } from 'react';
 import logoFull from '@/images/logo-kkp-full.png';
 import {
     formatJamShift,
@@ -32,103 +32,55 @@ type Props = {
     hariLiburDates?: ReadonlySet<string> | readonly string[];
 };
 
-type DensityPreset = {
-    logoClass: string;
-    headerClass: string;
-    deptClass: string;
-    titleClass: string;
-    dateClass: string;
-    tableClass: string;
-    headCellClass: string;
-    headSubClass: string;
-    cellPadClass: string;
-    posCellClass: string;
-    otBadgeClass: string;
-    footerClass: string;
-    footerNoteClass: string;
-    signatureGapClass: string;
-};
-
-// A4 landscape (297mm × 210mm) dengan margin cetak 5mm -> area cetak 287mm × 200mm.
-// Sisakan buffer 3mm pada tinggi (197mm) agar pembulatan browser tidak membuat halaman ke-2 kosong.
-const PRINT_PAGE_WIDTH_MM = 287;
-const PRINT_TARGET_HEIGHT_MM = 197;
+// A4 landscape (297mm × 210mm). Target konservatif 277mm × 184mm agar muat 1 halaman
+// penuh baik di Chrome, Edge, maupun Firefox (termasuk jika margin/header bawaan aktif).
+const PRINT_MEASURE_WIDTH_MM = 277;
+const PRINT_TARGET_HEIGHT_MM = 184;
 const CSS_PX_PER_MM = 96 / 25.4;
 
-function pilihKepadatanCetak(totalBodyRows: number): DensityPreset {
-    if (totalBodyRows <= 30) {
-        return {
-            logoClass: 'h-10',
-            headerClass: 'mb-2 pb-1.5',
-            deptClass: 'text-[11px]',
-            titleClass: 'text-base',
-            dateClass: 'text-xs',
-            tableClass: 'text-[10.5px] leading-tight',
-            headCellClass: 'px-1 py-1',
-            headSubClass: 'text-[9px]',
-            cellPadClass: 'px-1 py-0.5',
-            posCellClass: 'px-1.5 py-0.5',
-            otBadgeClass: 'px-1 text-[8px]',
-            footerClass: 'mt-2 text-[10px]',
-            footerNoteClass: 'text-[9px]',
-            signatureGapClass: 'mt-8',
-        };
-    }
+const MAX_FONT_PX = 10.5;
+const MIN_NATIVE_FONT_PX = 4.5;
 
-    if (totalBodyRows <= 45) {
-        return {
-            logoClass: 'h-9',
-            headerClass: 'mb-1.5 pb-1',
-            deptClass: 'text-[10.5px]',
-            titleClass: 'text-sm',
-            dateClass: 'text-[11px]',
-            tableClass: 'text-[9.5px] leading-[1.15]',
-            headCellClass: 'px-1 py-0.5',
-            headSubClass: 'text-[8.5px]',
-            cellPadClass: 'px-1 py-[1.5px]',
-            posCellClass: 'px-1.5 py-[1.5px]',
-            otBadgeClass: 'px-1 text-[7.5px]',
-            footerClass: 'mt-1.5 text-[9.5px]',
-            footerNoteClass: 'text-[8.5px]',
-            signatureGapClass: 'mt-6',
-        };
-    }
+function terapkanTipografiCetak(root: HTMLElement, fontPx: number): void {
+    const t = Math.max(0, Math.min(1, (fontPx - 5.0) / (MAX_FONT_PX - 5.0)));
 
-    if (totalBodyRows <= 62) {
-        return {
-            logoClass: 'h-8',
-            headerClass: 'mb-1 pb-1',
-            deptClass: 'text-[10px]',
-            titleClass: 'text-sm',
-            dateClass: 'text-[10.5px]',
-            tableClass: 'text-[8.5px] leading-[1.1]',
-            headCellClass: 'px-1 py-0.5',
-            headSubClass: 'text-[8px]',
-            cellPadClass: 'px-1 py-px',
-            posCellClass: 'px-1 py-px',
-            otBadgeClass: 'px-0.5 text-[7px]',
-            footerClass: 'mt-1.5 text-[9px]',
-            footerNoteClass: 'text-[8px]',
-            signatureGapClass: 'mt-5',
-        };
-    }
+    const lineHeight = 1.02 + 0.18 * t;
+    const padY = 2.2 * t * t;
+    const logoH = Math.round(24 + 16 * t);
+    const headerPb = 2 + 4 * t;
+    const headerMb = 3 + 5 * t;
+    const deptSize = 8 + 3 * t;
+    const titleSize = 11 + 5 * t;
+    const dateSize = 8.5 + 3.5 * t;
+    const thSize = Math.max(fontPx, 6.5 + 3.5 * t);
+    const thSubSize = Math.max(fontPx * 0.85, 5.5 + 3 * t);
+    const thPadY = 1 + 2.5 * t;
+    const otSize = Math.max(4.5, fontPx * 0.78);
+    const footerMt = 3 + 5 * t;
+    const footerSize = 7.5 + 2.5 * t;
+    const footerNoteSize = 6.5 + 2.5 * t;
+    const sigGap = Math.round(16 + 16 * t);
 
-    return {
-        logoClass: 'h-7',
-        headerClass: 'mb-1 pb-0.5',
-        deptClass: 'text-[9.5px]',
-        titleClass: 'text-xs',
-        dateClass: 'text-[10px]',
-        tableClass: 'text-[8px] leading-[1.05]',
-        headCellClass: 'px-0.5 py-0.5',
-        headSubClass: 'text-[7.5px]',
-        cellPadClass: 'px-1 py-[0.5px]',
-        posCellClass: 'px-1 py-[0.5px]',
-        otBadgeClass: 'px-0.5 text-[6.5px]',
-        footerClass: 'mt-1 text-[8.5px]',
-        footerNoteClass: 'text-[7.5px]',
-        signatureGapClass: 'mt-4',
-    };
+    root.style.setProperty('--print-font-size', `${fontPx.toFixed(2)}px`);
+    root.style.setProperty('--print-line-height', lineHeight.toFixed(3));
+    root.style.setProperty('--print-pad-y', `${padY.toFixed(2)}px`);
+    root.style.setProperty('--print-logo-h', `${logoH}px`);
+    root.style.setProperty('--print-header-pb', `${headerPb.toFixed(1)}px`);
+    root.style.setProperty('--print-header-mb', `${headerMb.toFixed(1)}px`);
+    root.style.setProperty('--print-dept-size', `${deptSize.toFixed(1)}px`);
+    root.style.setProperty('--print-title-size', `${titleSize.toFixed(1)}px`);
+    root.style.setProperty('--print-date-size', `${dateSize.toFixed(1)}px`);
+    root.style.setProperty('--print-th-size', `${thSize.toFixed(2)}px`);
+    root.style.setProperty('--print-th-sub-size', `${thSubSize.toFixed(2)}px`);
+    root.style.setProperty('--print-th-pad-y', `${thPadY.toFixed(1)}px`);
+    root.style.setProperty('--print-ot-size', `${otSize.toFixed(2)}px`);
+    root.style.setProperty('--print-footer-mt', `${footerMt.toFixed(1)}px`);
+    root.style.setProperty('--print-footer-size', `${footerSize.toFixed(1)}px`);
+    root.style.setProperty(
+        '--print-footer-note-size',
+        `${footerNoteSize.toFixed(1)}px`,
+    );
+    root.style.setProperty('--print-sig-gap', `${sigGap}px`);
 }
 
 export function JadwalShiftPrintSheet({
@@ -198,8 +150,6 @@ export function JadwalShiftPrintSheet({
         totalBodyRows += rowMaxSlots;
     }
 
-    const density = pilihKepadatanCetak(totalBodyRows);
-
     const sesuaikanSatuHalaman = useCallback(() => {
         const root = rootRef.current;
         const inner = innerRef.current;
@@ -215,32 +165,70 @@ export function JadwalShiftPrintSheet({
             root.style.position = 'fixed';
             root.style.left = '-100000px';
             root.style.top = '0';
-            root.style.width = `${PRINT_PAGE_WIDTH_MM}mm`;
+            root.style.width = `${PRINT_MEASURE_WIDTH_MM}mm`;
             root.style.visibility = 'hidden';
             root.style.pointerEvents = 'none';
         }
 
         root.style.setProperty('--print-scale', '1');
         root.style.setProperty('--print-wrapper-height', 'auto');
+        root.style.setProperty('--print-wrapper-overflow', 'visible');
         inner.style.width = '100%';
         inner.style.transform = 'none';
 
         const measuredWidthPx =
             root.getBoundingClientRect().width ||
-            PRINT_PAGE_WIDTH_MM * CSS_PX_PER_MM;
-        const pxPerMm = measuredWidthPx / PRINT_PAGE_WIDTH_MM;
+            PRINT_MEASURE_WIDTH_MM * CSS_PX_PER_MM;
+        const pxPerMm = measuredWidthPx / PRINT_MEASURE_WIDTH_MM;
         const targetHeightPx = PRINT_TARGET_HEIGHT_MM * pxPerMm;
 
-        const naturalHeight = inner.scrollHeight;
-        const naturalWidth = inner.scrollWidth;
+        // 1. Cari ukuran huruf native terbesar yang muat 1 halaman tanpa transform/scale
+        //    agar semua garis tabel 1px tetap tajam dan tidak pecah halaman di Firefox/Chrome.
+        terapkanTipografiCetak(root, MAX_FONT_PX);
 
-        let finalScale = 1;
-        let finalHeight = naturalHeight;
+        let fitsNatively =
+            inner.scrollHeight <= targetHeightPx &&
+            inner.scrollWidth <= measuredWidthPx + 1;
 
-        if (
-            naturalHeight > targetHeightPx ||
-            naturalWidth > measuredWidthPx + 1
-        ) {
+        if (!fitsNatively) {
+            terapkanTipografiCetak(root, MIN_NATIVE_FONT_PX);
+
+            const fitsAtMin =
+                inner.scrollHeight <= targetHeightPx &&
+                inner.scrollWidth <= measuredWidthPx + 1;
+
+            if (fitsAtMin) {
+                let low = MIN_NATIVE_FONT_PX;
+                let high = MAX_FONT_PX;
+                let best = MIN_NATIVE_FONT_PX;
+
+                for (let iter = 0; iter < 8; iter++) {
+                    const mid = (low + high) / 2;
+                    terapkanTipografiCetak(root, mid);
+
+                    if (
+                        inner.scrollHeight <= targetHeightPx &&
+                        inner.scrollWidth <= measuredWidthPx + 1
+                    ) {
+                        best = mid;
+                        low = mid;
+                    } else {
+                        high = mid;
+                    }
+                }
+
+                terapkanTipografiCetak(root, best);
+                fitsNatively = true;
+            }
+        }
+
+        // 2. Fallback skala proporsional hanya jika jumlah baris sangat ekstrem (> ~120 baris)
+        let fallbackScale = 1;
+        let scaledHeightPx = 0;
+
+        if (!fitsNatively) {
+            const naturalHeight = inner.scrollHeight;
+            const naturalWidth = inner.scrollWidth;
             const scaleY =
                 naturalHeight > targetHeightPx
                     ? targetHeightPx / naturalHeight
@@ -249,43 +237,25 @@ export function JadwalShiftPrintSheet({
                 naturalWidth > measuredWidthPx
                     ? measuredWidthPx / naturalWidth
                     : 1;
-            let candidateScale = Math.min(1, scaleY, scaleX);
+            let candidateScale = Math.max(0.1, Math.min(1, scaleY, scaleX));
 
-            // Pelebaran inner = 100% / scale agar saat di-scale tetap memenuhi lebar penuh A4
             inner.style.width = `${100 / candidateScale}%`;
             let widenedHeight = inner.scrollHeight;
 
             if (widenedHeight * candidateScale > targetHeightPx) {
-                candidateScale = Math.min(
-                    candidateScale,
-                    targetHeightPx / widenedHeight,
+                candidateScale = Math.max(
+                    0.1,
+                    Math.min(candidateScale, targetHeightPx / widenedHeight),
                 );
                 inner.style.width = `${100 / candidateScale}%`;
                 widenedHeight = inner.scrollHeight;
-            } else if (widenedHeight < naturalHeight) {
-                // Jika baris yang tadinya wrap menjadi 1 baris setelah dilebarkan, coba skala sedikit lebih besar agar lebih jelas
-                const refinedScale = Math.min(
-                    1,
-                    targetHeightPx / widenedHeight,
-                );
-
-                if (refinedScale > candidateScale + 0.01) {
-                    inner.style.width = `${100 / refinedScale}%`;
-                    const refinedHeight = inner.scrollHeight;
-                    const refinedWidth = inner.scrollWidth;
-
-                    if (
-                        refinedHeight * refinedScale <= targetHeightPx &&
-                        refinedWidth * refinedScale <= measuredWidthPx + 1
-                    ) {
-                        candidateScale = refinedScale;
-                        widenedHeight = refinedHeight;
-                    }
-                }
             }
 
-            finalScale = Math.max(0.1, candidateScale);
-            finalHeight = widenedHeight;
+            fallbackScale = candidateScale;
+            scaledHeightPx = Math.min(
+                Math.floor(targetHeightPx),
+                Math.ceil(widenedHeight * candidateScale),
+            );
         }
 
         inner.style.width = '';
@@ -301,15 +271,17 @@ export function JadwalShiftPrintSheet({
             root.style.pointerEvents = '';
         }
 
-        if (finalScale < 0.999) {
-            root.style.setProperty('--print-scale', finalScale.toFixed(4));
+        if (fallbackScale < 0.999) {
+            root.style.setProperty('--print-scale', fallbackScale.toFixed(4));
             root.style.setProperty(
                 '--print-wrapper-height',
-                `${Math.ceil(finalHeight * finalScale)}px`,
+                `${scaledHeightPx}px`,
             );
+            root.style.setProperty('--print-wrapper-overflow', 'hidden');
         } else {
             root.style.setProperty('--print-scale', '1');
             root.style.setProperty('--print-wrapper-height', 'auto');
+            root.style.setProperty('--print-wrapper-overflow', 'visible');
         }
     }, []);
 
@@ -356,76 +328,53 @@ export function JadwalShiftPrintSheet({
             className="jadwal-print-sheet hidden text-black print:block"
         >
             <div ref={innerRef} className="jadwal-print-sheet-inner">
-                <div
-                    className={cn(
-                        'flex items-center justify-between border-b-2 border-black',
-                        density.headerClass,
-                    )}
-                >
+                <div className="jadwal-print-header flex items-center justify-between border-b-2 border-black">
                     <div className="flex items-center gap-3">
                         <img
                             src={logoFull}
                             alt="PT Karya Komponen Presisi"
                             onLoad={sesuaikanSatuHalaman}
-                            className={cn(density.logoClass, 'w-auto')}
+                            className="jadwal-print-logo"
                         />
                         {departemen && (
-                            <div
-                                className={cn(
-                                    'border-l border-black/30 pl-3 leading-tight font-medium',
-                                    density.deptClass,
-                                )}
-                            >
+                            <div className="jadwal-print-dept border-l border-black/30 pl-3 font-medium">
                                 Departemen: {departemen.nama_departemen}
                             </div>
                         )}
                     </div>
                     <div className="text-right">
-                        <div
-                            className={cn(
-                                'font-bold tracking-wide',
-                                density.titleClass,
-                            )}
-                        >
+                        <div className="jadwal-print-title font-bold tracking-wide">
                             DAFTAR SHIFT
                         </div>
-                        <div
-                            className={cn(
-                                'font-medium capitalize',
-                                density.dateClass,
-                            )}
-                        >
+                        <div className="jadwal-print-date font-medium capitalize">
                             Tanggal: {tanggalLabel}
                         </div>
                     </div>
                 </div>
 
-                <table
-                    className={cn(
-                        'w-full border-collapse border border-black',
-                        density.tableClass,
-                    )}
-                >
+                <table className="jadwal-print-table border border-black">
+                    <colgroup>
+                        {shifts.map((shift) => (
+                            <Fragment key={`col-${shift.id}`}>
+                                <col className="w-[24px]" />
+                                <col />
+                                <col className="w-[54px]" />
+                            </Fragment>
+                        ))}
+                        <col className="w-[180px]" />
+                    </colgroup>
                     <thead>
                         <tr className="bg-slate-100">
                             {shifts.map((shift, idx) => (
                                 <th
                                     key={shift.id}
                                     colSpan={3}
-                                    className={cn(
-                                        'border border-black text-center font-bold',
-                                        density.headCellClass,
-                                    )}
+                                    className="jadwal-print-th border border-black text-center font-bold"
                                 >
                                     <div>
                                         Shift {idx + 1} ({shift.nama_shift})
                                     </div>
-                                    <div
-                                        className={cn(
-                                            'font-normal',
-                                            density.headSubClass,
-                                        )}
-                                    >
+                                    <div className="jadwal-print-th-sub font-normal">
                                         (
                                         {formatJamShift(
                                             shift,
@@ -441,48 +390,24 @@ export function JadwalShiftPrintSheet({
                             ))}
                             <th
                                 rowSpan={2}
-                                className={cn(
-                                    'w-48 border border-black text-center font-bold',
-                                    density.headCellClass,
-                                )}
+                                className="jadwal-print-th border border-black text-center font-bold"
                             >
                                 Pos Kerja
                             </th>
                         </tr>
                         <tr className="bg-slate-50">
                             {shifts.map((shift) => (
-                                <th
-                                    key={`${shift.id}-sub`}
-                                    colSpan={3}
-                                    className="border border-black p-0"
-                                >
-                                    <div className="grid grid-cols-[24px_1fr_58px]">
-                                        <span
-                                            className={cn(
-                                                'border-r border-black text-center font-semibold',
-                                                density.cellPadClass,
-                                            )}
-                                        >
-                                            No
-                                        </span>
-                                        <span
-                                            className={cn(
-                                                'border-r border-black text-center font-semibold',
-                                                density.cellPadClass,
-                                            )}
-                                        >
-                                            Nama
-                                        </span>
-                                        <span
-                                            className={cn(
-                                                'text-center font-semibold',
-                                                density.cellPadClass,
-                                            )}
-                                        >
-                                            NPK
-                                        </span>
-                                    </div>
-                                </th>
+                                <Fragment key={`${shift.id}-sub`}>
+                                    <th className="jadwal-print-td border border-black text-center font-semibold">
+                                        No
+                                    </th>
+                                    <th className="jadwal-print-td border border-black text-center font-semibold">
+                                        Nama
+                                    </th>
+                                    <th className="jadwal-print-td border border-black text-center font-semibold">
+                                        NPK
+                                    </th>
+                                </Fragment>
                             ))}
                         </tr>
                     </thead>
@@ -514,81 +439,77 @@ export function JadwalShiftPrintSheet({
                                                       ? slot.lembur.karyawan
                                                       : undefined;
 
+                                            const otBgClass = isOtSlot
+                                                ? 'bg-yellow-200/80'
+                                                : undefined;
+
                                             return (
-                                                <td
+                                                <Fragment
                                                     key={`${row.key}-${slotIdx}-${shift.id}`}
-                                                    colSpan={3}
-                                                    className={cn(
-                                                        'border border-black p-0 align-middle',
-                                                        isOtSlot &&
-                                                            'bg-yellow-200/80',
-                                                    )}
                                                 >
-                                                    <div className="grid grid-cols-[24px_1fr_58px] items-stretch">
-                                                        <span
-                                                            className={cn(
-                                                                'border-r border-black text-center',
-                                                                density.cellPadClass,
-                                                            )}
-                                                        >
-                                                            {slot
-                                                                ? nomorSlot.get(
-                                                                      slot.key,
-                                                                  )
-                                                                : ''}
-                                                        </span>
-                                                        <span
-                                                            className={cn(
-                                                                'border-r border-black break-words',
-                                                                density.cellPadClass,
-                                                            )}
-                                                        >
-                                                            {karyawan?.nama ??
-                                                                ''}
-                                                            {karyawan?.simbol
-                                                                ? ` ${karyawan.simbol}`
-                                                                : ''}
-                                                            {slot?.kind ===
-                                                                'lembur' && (
-                                                                <strong
-                                                                    className={cn(
-                                                                        'ml-1 inline-block rounded border border-amber-700/60 bg-amber-300/70 whitespace-nowrap',
-                                                                        density.otBadgeClass,
-                                                                    )}
-                                                                >
-                                                                    OT{' '}
-                                                                    {formatPoinTul(
-                                                                        tulByLemburId.get(
-                                                                            slot
-                                                                                .lembur
-                                                                                .id,
-                                                                        ) ?? 0,
-                                                                    )}
-                                                                </strong>
-                                                            )}
-                                                            {slot?.kind ===
-                                                                'jadwal' &&
-                                                                slot.jadwal
-                                                                    .cuti_pending &&
-                                                                ' [Cuti?]'}
-                                                        </span>
-                                                        <span
-                                                            className={cn(
-                                                                'text-center font-mono whitespace-nowrap',
-                                                                density.cellPadClass,
-                                                            )}
-                                                        >
-                                                            {karyawan?.nip ??
-                                                                ''}
-                                                        </span>
-                                                    </div>
-                                                </td>
+                                                    <td
+                                                        className={cn(
+                                                            'jadwal-print-td border border-black text-center align-middle',
+                                                            otBgClass,
+                                                        )}
+                                                    >
+                                                        {slot
+                                                            ? nomorSlot.get(
+                                                                  slot.key,
+                                                              )
+                                                            : '\u00A0'}
+                                                    </td>
+                                                    <td
+                                                        className={cn(
+                                                            'jadwal-print-td border border-black align-middle break-words',
+                                                            otBgClass,
+                                                        )}
+                                                    >
+                                                        {karyawan ? (
+                                                            <>
+                                                                {karyawan.nama}
+                                                                {karyawan.simbol
+                                                                    ? ` ${karyawan.simbol}`
+                                                                    : ''}
+                                                                {slot?.kind ===
+                                                                    'lembur' && (
+                                                                    <strong className="jadwal-print-ot ml-1 inline-block rounded border border-amber-700/60 bg-amber-300/70 whitespace-nowrap">
+                                                                        OT{' '}
+                                                                        {formatPoinTul(
+                                                                            tulByLemburId.get(
+                                                                                slot
+                                                                                    .lembur
+                                                                                    .id,
+                                                                            ) ??
+                                                                                0,
+                                                                        )}
+                                                                    </strong>
+                                                                )}
+                                                                {slot?.kind ===
+                                                                    'jadwal' &&
+                                                                    slot.jadwal
+                                                                        .cuti_pending &&
+                                                                    ' [Cuti?]'}
+                                                            </>
+                                                        ) : (
+                                                            '\u00A0'
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        className={cn(
+                                                            'jadwal-print-td border border-black text-center align-middle font-mono whitespace-nowrap',
+                                                            otBgClass,
+                                                        )}
+                                                    >
+                                                        {karyawan?.nip ??
+                                                            '\u00A0'}
+                                                    </td>
+                                                </Fragment>
                                             );
                                         })}
                                         <td
                                             className={cn(
-                                                'border border-black font-medium break-words',
-                                                density.posCellClass,
+                                                'jadwal-print-pos border border-black align-middle font-medium break-words',
                                                 style.printBgClass,
                                             )}
                                         >
@@ -601,12 +522,7 @@ export function JadwalShiftPrintSheet({
                     </tbody>
                 </table>
 
-                <div
-                    className={cn(
-                        'flex items-start justify-between gap-4',
-                        density.footerClass,
-                    )}
-                >
+                <div className="jadwal-print-footer flex items-start justify-between gap-4">
                     <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                             <span className="inline-block h-2.5 w-4 border border-black bg-yellow-200/80" />
@@ -618,12 +534,7 @@ export function JadwalShiftPrintSheet({
                                     : ''}
                             </span>
                         </div>
-                        <div
-                            className={cn(
-                                'text-neutral-700',
-                                density.footerNoteClass,
-                            )}
-                        >
+                        <div className="jadwal-print-footer-note text-neutral-700">
                             Penugasan OT tampil pada Pos Kerja tempat OT
                             dilaksanakan (terpisah dari pos shift reguler bila
                             berbeda).
@@ -632,34 +543,19 @@ export function JadwalShiftPrintSheet({
                     <div className="grid shrink-0 grid-cols-3 gap-6 text-center">
                         <div>
                             <div>Dibuat</div>
-                            <div
-                                className={cn(
-                                    'border-t border-black px-4 pt-0.5 whitespace-nowrap',
-                                    density.signatureGapClass,
-                                )}
-                            >
+                            <div className="jadwal-print-sig-line border-t border-black px-4 pt-0.5 whitespace-nowrap">
                                 Koordinator Shift
                             </div>
                         </div>
                         <div>
                             <div>Disetujui</div>
-                            <div
-                                className={cn(
-                                    'border-t border-black px-4 pt-0.5 whitespace-nowrap',
-                                    density.signatureGapClass,
-                                )}
-                            >
+                            <div className="jadwal-print-sig-line border-t border-black px-4 pt-0.5 whitespace-nowrap">
                                 Section Head
                             </div>
                         </div>
                         <div>
                             <div>Mengetahui</div>
-                            <div
-                                className={cn(
-                                    'border-t border-black px-4 pt-0.5 whitespace-nowrap',
-                                    density.signatureGapClass,
-                                )}
-                            >
+                            <div className="jadwal-print-sig-line border-t border-black px-4 pt-0.5 whitespace-nowrap">
                                 HRD / Manager
                             </div>
                         </div>

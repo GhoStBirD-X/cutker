@@ -766,7 +766,7 @@
         display: block !important;
         width: 100% !important;
         height: var(--print-wrapper-height, auto) !important;
-        overflow: visible !important;
+        overflow: var(--print-wrapper-overflow, visible) !important;
         break-inside: avoid;
         page-break-inside: avoid;
     }
@@ -776,4 +776,76 @@
         transform: scale(var(--print-scale, 1));
         transform-origin: top left;
     }
+}
+
+.jadwal-print-header {
+    margin-bottom: var(--print-header-mb, 6px);
+    padding-bottom: var(--print-header-pb, 4px);
+}
+
+.jadwal-print-logo {
+    height: var(--print-logo-h, 34px);
+    width: auto;
+}
+
+.jadwal-print-dept {
+    font-size: var(--print-dept-size, 10px);
+    line-height: 1.15;
+}
+
+.jadwal-print-title {
+    font-size: var(--print-title-size, 14px);
+    line-height: 1.15;
+}
+
+.jadwal-print-date {
+    font-size: var(--print-date-size, 10.5px);
+    line-height: 1.15;
+}
+
+.jadwal-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--print-font-size, 9px);
+    line-height: var(--print-line-height, 1.12);
+}
+
+.jadwal-print-th {
+    font-size: var(--print-th-size, 9.5px);
+    line-height: 1.12;
+    padding: var(--print-th-pad-y, 2px) 3px;
+}
+
+.jadwal-print-th-sub {
+    font-size: var(--print-th-sub-size, 8px);
+    line-height: 1.1;
+}
+
+.jadwal-print-td {
+    padding: var(--print-pad-y, 1px) 3px;
+}
+
+.jadwal-print-pos {
+    padding: var(--print-pad-y, 1px) 4px;
+}
+
+.jadwal-print-ot {
+    font-size: var(--print-ot-size, 7px);
+    line-height: 1.05;
+    padding: 0 2px;
+}
+
+.jadwal-print-footer {
+    margin-top: var(--print-footer-mt, 6px);
+    font-size: var(--print-footer-size, 9px);
+    line-height: 1.15;
+}
+
+.jadwal-print-footer-note {
+    font-size: var(--print-footer-note-size, 8px);
+    line-height: 1.15;
+}
+
+.jadwal-print-sig-line {
+    margin-top: var(--print-sig-gap, 24px);
 }
