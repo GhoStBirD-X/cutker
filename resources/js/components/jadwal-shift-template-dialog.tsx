@@ -54,6 +54,8 @@ function rentangSeninJumat(
     };
 }
 
+const ROTASI_TUKAR_1_3_ACAK_2 = 'tukar_1_3_acak_2';
+
 function labelRotasiShift(shifts: Shift[], rotasi: number): string {
     if (rotasi === 0) {
         return 'Sama persis seperti template (tanpa rotasi)';
@@ -71,6 +73,14 @@ function labelRotasiShift(shifts: Shift[], rotasi: number): string {
         .join(', ');
 
     return `Geser +${rotasi} shift (${contoh})`;
+}
+
+function labelRotasiTukar13Acak2(shifts: Shift[]): string {
+    if (shifts.length < 3) {
+        return 'Tukar Shift 1 ↔ 3 & Shift 2 acak 3 orang';
+    }
+
+    return `Tukar Shift 1 ↔ 3 & Shift 2 acak (${shifts[0].nama_shift} ↔ ${shifts[2].nama_shift}, ${shifts[1].nama_shift} 3 org acak)`;
 }
 
 export function JadwalShiftTemplateDialog({
@@ -516,7 +526,90 @@ export function JadwalShiftTemplateDialog({
                                                         )}
                                                     </option>
                                                 ))}
+                                                {shifts.length >= 3 && (
+                                                    <option
+                                                        value={
+                                                            ROTASI_TUKAR_1_3_ACAK_2
+                                                        }
+                                                    >
+                                                        {labelRotasiTukar13Acak2(
+                                                            shifts,
+                                                        )}
+                                                    </option>
+                                                )}
                                             </NativeSelect>
+                                            {applyForm.data.rotasi_shift ===
+                                                ROTASI_TUKAR_1_3_ACAK_2 &&
+                                                shifts.length >= 3 && (
+                                                    <div className="rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2 text-xs text-muted-foreground">
+                                                        <p className="font-medium text-foreground">
+                                                            Aturan rotasi ini:
+                                                        </p>
+                                                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                                                            <li>
+                                                                {
+                                                                    shifts[0]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                →{' '}
+                                                                {
+                                                                    shifts[2]
+                                                                        .nama_shift
+                                                                }
+                                                                ,{' '}
+                                                                {
+                                                                    shifts[2]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                →{' '}
+                                                                {
+                                                                    shifts[0]
+                                                                        .nama_shift
+                                                                }
+                                                                , dan{' '}
+                                                                {
+                                                                    shifts[1]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                lama →{' '}
+                                                                {
+                                                                    shifts[2]
+                                                                        .nama_shift
+                                                                }
+                                                                .
+                                                            </li>
+                                                            <li>
+                                                                {
+                                                                    shifts[1]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                baru diisi 3
+                                                                orang acak dari{' '}
+                                                                {
+                                                                    shifts[0]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                sebelumnya: 1
+                                                                orang pos{' '}
+                                                                <span className="font-medium text-foreground">
+                                                                    Buffing 1
+                                                                </span>
+                                                                , 1 orang pos{' '}
+                                                                <span className="font-medium text-foreground">
+                                                                    Buffing 2
+                                                                </span>
+                                                                , dan 1 orang
+                                                                pos{' '}
+                                                                <span className="font-medium text-foreground">
+                                                                    Final
+                                                                </span>{' '}
+                                                                (tetap sama
+                                                                selama rentang
+                                                                tanggal).
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+                                                )}
                                             <InputError
                                                 message={
                                                     applyForm.errors
