@@ -730,24 +730,50 @@
 @media print {
     @page {
         size: A4 landscape;
-        margin: 8mm;
+        margin: 5mm;
     }
 
+    html,
     body {
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
         background: #ffffff !important;
         color: #000000 !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }
 
-    [data-slot='sidebar'] {
+    [data-slot='sidebar'],
+    [data-sonner-toaster] {
         display: none !important;
     }
 
+    [data-slot='sidebar-wrapper'],
     [data-slot='sidebar-inset'] {
+        min-height: 0 !important;
+        height: auto !important;
         margin: 0 !important;
+        padding: 0 !important;
         border-radius: 0 !important;
         box-shadow: none !important;
+        overflow: visible !important;
         background: #ffffff !important;
+    }
+
+    .jadwal-print-sheet {
+        display: block !important;
+        width: 100% !important;
+        height: var(--print-wrapper-height, auto) !important;
+        overflow: visible !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .jadwal-print-sheet-inner {
+        width: calc(100% / var(--print-scale, 1));
+        transform: scale(var(--print-scale, 1));
+        transform-origin: top left;
     }
 }
