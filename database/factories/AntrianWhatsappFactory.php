@@ -31,4 +31,14 @@ class AntrianWhatsappFactory extends Factory
             'terkirim_pada' => now(),
         ]);
     }
+
+    public function gagal(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'status' => StatusAntrianWhatsapp::Gagal,
+            'percobaan' => 10,
+            'error_terakhir' => 'HTTP 500',
+            'terkirim_pada' => null,
+        ]);
+    }
 }

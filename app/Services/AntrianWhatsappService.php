@@ -104,6 +104,35 @@ class AntrianWhatsappService
         return $terkirim;
     }
 
+    /**
+     * Kirim ulang satu pesan dari antrian (dipicu manual dari halaman monitoring
+     * Antrean WhatsApp). Mengembalikan null jika berhasil, atau string error jika gagal.
+     */
+    public function kirimUlangItem(AntrianWhatsapp $item): ?string
+    {
+        $error = $this->kirimKeEvolution($item->nomor, $item->pesan);
+        $item->percobaan++;
+
+        if ($error === null) {
+            $item->fill([
+                'status' => StatusAntrianWhatsapp::Terkirim,
+                'error_terakhir' => null,
+                'terkirim_pada' => now(),
+            ])->save();
+
+            return null;
+        }
+
+        $item->fill([
+            'status' => $item->percobaan >= self::MAKSIMAL_PERCOBAAN
+                ? StatusAntrianWhatsapp::Gagal
+                : StatusAntrianWhatsapp::Pending,
+            'error_terakhir' => $error,
+        ])->save();
+
+        return $error;
+    }
+
     public function terhubung(): bool
     {
         try {
@@ -202,7 +231,7 @@ class AntrianWhatsappService
         return "{$baseUrl}/{$endpoint}/{$instance}";
     }
 
-    protected function keNomorInternasional(string $nomor): string
+    public function keNomorInternasional(string $nomor): string
     {
         $nomor = preg_replace('/\D/', '', $nomor);
 

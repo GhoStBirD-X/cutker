@@ -11,6 +11,7 @@ import {
     LayoutGrid,
     ListChecks,
     MapPin,
+    MessageSquareText,
     TimerOff,
     UserCheck,
     UserPen,
@@ -33,6 +34,7 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as antrianWhatsappIndex } from '@/routes/antrian-whatsapp';
 import { index as approvalIndex } from '@/routes/approval';
 import {
     create as cutiCreate,
@@ -173,6 +175,11 @@ function buildNavGroups(roles: Role[]): NavGroup[] {
                     title: 'Cuti Massal',
                     href: cutiMassalIndex(),
                     icon: CalendarRange,
+                },
+                {
+                    title: 'Antrean WhatsApp',
+                    href: antrianWhatsappIndex(),
+                    icon: MessageSquareText,
                 },
             ],
         });
