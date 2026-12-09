@@ -1179,145 +1179,189 @@ export default function JadwalShiftCalendar() {
     return (
         <>
             <Head title="Jadwal Shift" />
-            <div className="flex flex-1 flex-col gap-4 p-4 print:hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h1 className="flex items-center gap-2 text-xl font-semibold">
-                            <CalendarDays className="size-5 text-primary" />
-                            Jadwal Shift
-                        </h1>
-                        {departemenTerkunci && departemenSaatIni && (
-                            <p className="text-sm text-muted-foreground">
-                                Departemen {departemenSaatIni.nama_departemen}
-                            </p>
-                        )}
+            <div className="flex w-full min-w-0 flex-1 flex-col gap-3.5 overflow-x-hidden p-3 sm:gap-4 sm:p-4 print:hidden">
+                <div className="space-y-2.5">
+                    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="min-w-0">
+                            <h1 className="flex items-center gap-2 text-lg font-semibold sm:text-xl">
+                                <CalendarDays className="size-5 shrink-0 text-primary" />
+                                Jadwal Shift
+                            </h1>
+                            {departemenTerkunci && departemenSaatIni && (
+                                <p className="text-xs text-muted-foreground sm:text-sm">
+                                    Departemen{' '}
+                                    {departemenSaatIni.nama_departemen}
+                                </p>
+                            )}
+                        </div>
+
+                        {/* Navigasi Periode, Tanggal & Filter Departemen */}
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                            <div className="flex items-center justify-between gap-1 rounded-md border bg-card p-1 sm:w-auto">
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-7"
+                                    onClick={() =>
+                                        gantiPeriode(
+                                            bulanSebelumnya.bulan,
+                                            bulanSebelumnya.tahun,
+                                        )
+                                    }
+                                    aria-label="Bulan sebelumnya"
+                                >
+                                    <ChevronLeft className="size-4" />
+                                </Button>
+                                <span className="min-w-32 text-center text-sm font-medium">
+                                    {NAMA_BULAN[filters.bulan - 1]}{' '}
+                                    {filters.tahun}
+                                </span>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-7"
+                                    onClick={() =>
+                                        gantiPeriode(
+                                            bulanBerikutnya.bulan,
+                                            bulanBerikutnya.tahun,
+                                        )
+                                    }
+                                    aria-label="Bulan berikutnya"
+                                >
+                                    <ChevronRight className="size-4" />
+                                </Button>
+                            </div>
+
+                            <div
+                                className={cn(
+                                    'grid gap-2 sm:flex sm:items-center',
+                                    bisaPilihDepartemen
+                                        ? 'grid-cols-2'
+                                        : 'grid-cols-1',
+                                )}
+                            >
+                                <Input
+                                    type="date"
+                                    value={selectedDate}
+                                    onChange={(e) =>
+                                        pilihTanggalKalender(e.target.value)
+                                    }
+                                    className="h-9 min-w-0 sm:w-auto"
+                                    aria-label="Lompat ke tanggal"
+                                />
+
+                                {bisaPilihDepartemen && (
+                                    <NativeSelect
+                                        wrapperClassName="min-w-0 sm:w-auto"
+                                        value={filters.departemen_id ?? ''}
+                                        onChange={(e) =>
+                                            gantiDepartemen(e.target.value)
+                                        }
+                                    >
+                                        <option value="">
+                                            Semua Departemen
+                                        </option>
+                                        {departemens.map((d) => (
+                                            <option key={d.id} value={d.id}>
+                                                {d.nama_departemen}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                )}
+                            </div>
+                        </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                                gantiPeriode(
-                                    bulanSebelumnya.bulan,
-                                    bulanSebelumnya.tahun,
-                                )
-                            }
-                        >
-                            &larr;
-                        </Button>
-                        <span className="min-w-32 text-center text-sm font-medium">
-                            {NAMA_BULAN[filters.bulan - 1]} {filters.tahun}
-                        </span>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                                gantiPeriode(
-                                    bulanBerikutnya.bulan,
-                                    bulanBerikutnya.tahun,
-                                )
-                            }
-                        >
-                            &rarr;
-                        </Button>
-                        <Input
-                            type="date"
-                            value={selectedDate}
-                            onChange={(e) =>
-                                pilihTanggalKalender(e.target.value)
-                            }
-                            className="h-9 w-auto"
-                            aria-label="Lompat ke tanggal"
-                        />
 
-                        {bisaPilihDepartemen && (
-                            <NativeSelect
-                                wrapperClassName="sm:w-auto"
-                                value={filters.departemen_id ?? ''}
-                                onChange={(e) =>
-                                    gantiDepartemen(e.target.value)
-                                }
-                            >
-                                <option value="">Semua Departemen</option>
-                                {departemens.map((d) => (
-                                    <option key={d.id} value={d.id}>
-                                        {d.nama_departemen}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        )}
-
-                        {bisaLihatSemuaDepartemen && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setPrintDialogOpen(true)}
-                            >
-                                <Printer className="size-4" />
-                                Cetak
-                            </Button>
-                        )}
-
-                        {bisaKelola && (
-                            <>
+                    {/* Bar Aksi Cepat */}
+                    {(bisaLihatSemuaDepartemen || bisaKelola) && (
+                        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+                            {bisaLihatSemuaDepartemen && (
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    asChild
+                                    className="h-8 justify-center gap-1.5 text-xs sm:h-8"
+                                    onClick={() => setPrintDialogOpen(true)}
                                 >
-                                    <Link href={izinLemburIndex()}>
-                                        <TimerOff className="size-4" />
-                                        Izin Lembur
-                                        {izinLemburPendingCount > 0 && (
+                                    <Printer className="size-3.5 shrink-0" />
+                                    <span>Cetak</span>
+                                </Button>
+                            )}
+
+                            {bisaKelola && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 justify-center gap-1.5 text-xs"
+                                        asChild
+                                    >
+                                        <Link href={izinLemburIndex()}>
+                                            <TimerOff className="size-3.5 shrink-0" />
+                                            <span className="truncate">
+                                                Izin Lembur
+                                            </span>
+                                            {izinLemburPendingCount > 0 && (
+                                                <Badge
+                                                    variant="destructive"
+                                                    className="ml-0.5 h-4 px-1.5 text-[10px]"
+                                                >
+                                                    {izinLemburPendingCount}
+                                                </Badge>
+                                            )}
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 justify-center gap-1.5 text-xs"
+                                        onClick={() => setOjtDialogOpen(true)}
+                                    >
+                                        <GraduationCap className="size-3.5 shrink-0" />
+                                        <span className="truncate">
+                                            Peserta OJT
+                                        </span>
+                                        {pesertaOjtsAktif.length > 0 && (
                                             <Badge
-                                                variant="destructive"
+                                                variant="secondary"
                                                 className="ml-0.5 h-4 px-1.5 text-[10px]"
                                             >
-                                                {izinLemburPendingCount}
+                                                {pesertaOjtsAktif.length}
                                             </Badge>
                                         )}
-                                    </Link>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setOjtDialogOpen(true)}
-                                >
-                                    <GraduationCap className="size-4" />
-                                    Peserta OJT
-                                    {pesertaOjtsAktif.length > 0 && (
-                                        <Badge
-                                            variant="secondary"
-                                            className="ml-0.5 h-4 px-1.5 text-[10px]"
-                                        >
-                                            {pesertaOjtsAktif.length}
-                                        </Badge>
-                                    )}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setTemplateDialogOpen(true)}
-                                >
-                                    <Copy className="size-4" />
-                                    Template
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setPosDialogOpen(true)}
-                                >
-                                    <MapPin className="size-4" />
-                                    Kelola Pos Kerja
-                                </Button>
-                            </>
-                        )}
-                    </div>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 justify-center gap-1.5 text-xs"
+                                        onClick={() =>
+                                            setTemplateDialogOpen(true)
+                                        }
+                                    >
+                                        <Copy className="size-3.5 shrink-0" />
+                                        <span className="truncate">
+                                            Template
+                                        </span>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="col-span-2 h-8 justify-center gap-1.5 text-xs sm:col-span-1"
+                                        onClick={() => setPosDialogOpen(true)}
+                                    >
+                                        <MapPin className="size-3.5 shrink-0" />
+                                        <span className="truncate">
+                                            Kelola Pos Kerja
+                                        </span>
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {bisaKelola && (
@@ -1665,19 +1709,19 @@ export default function JadwalShiftCalendar() {
                     </Collapsible>
                 )}
 
-                <div className="flex items-center gap-1">
+                <div className="flex min-w-0 items-center gap-1">
                     <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="shrink-0"
+                        className="hidden shrink-0 sm:inline-flex"
                         onClick={() => scrollStrip('kiri')}
                     >
                         <ChevronLeft className="size-4" />
                     </Button>
                     <div
                         ref={stripRef}
-                        className="flex flex-1 gap-2 overflow-x-auto scroll-smooth pb-1"
+                        className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto scroll-smooth pb-1 sm:gap-2"
                     >
                         {tanggalBulanIni.map((tanggal) => {
                             const items = jadwalPerTanggal.get(tanggal) ?? [];
@@ -1709,7 +1753,7 @@ export default function JadwalShiftCalendar() {
                                     data-tanggal={tanggal}
                                     onClick={() => setSelectedDate(tanggal)}
                                     className={cn(
-                                        'flex shrink-0 flex-col items-center gap-0.5 rounded-lg border px-3 py-2 text-center transition-colors',
+                                        'flex shrink-0 snap-center flex-col items-center gap-0.5 rounded-lg border px-2.5 py-1.5 text-center transition-colors sm:px-3 sm:py-2',
                                         isSelected
                                             ? 'border-primary bg-primary text-primary-foreground'
                                             : 'border-border bg-card hover:bg-accent',
@@ -1796,7 +1840,7 @@ export default function JadwalShiftCalendar() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="shrink-0"
+                        className="hidden shrink-0 sm:inline-flex"
                         onClick={() => scrollStrip('kanan')}
                     >
                         <ChevronRight className="size-4" />
@@ -1985,8 +2029,8 @@ export default function JadwalShiftCalendar() {
                         )}
                     </Card>
                 ) : (
-                    <Card className="overflow-hidden">
-                        <CardHeader className="space-y-3">
+                    <Card className="min-w-0 overflow-hidden">
+                        <CardHeader className="space-y-3 p-3.5 sm:p-6">
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex flex-wrap items-center gap-2">
                                     {viewMode === 'daftar' &&
@@ -2025,7 +2069,7 @@ export default function JadwalShiftCalendar() {
                                     </div>
                                 </div>
 
-                                <div className="inline-flex self-start rounded-md border bg-muted/40 p-0.5 sm:self-auto">
+                                <div className="grid w-full grid-cols-3 rounded-md border bg-muted/40 p-0.5 sm:inline-flex sm:w-auto">
                                     <Button
                                         type="button"
                                         size="sm"
@@ -2034,10 +2078,10 @@ export default function JadwalShiftCalendar() {
                                                 ? 'default'
                                                 : 'ghost'
                                         }
-                                        className="h-7 gap-1.5 px-2.5 text-xs"
+                                        className="h-7 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5"
                                         onClick={() => setViewMode('matriks')}
                                     >
-                                        <Table2 className="size-3.5" />
+                                        <Table2 className="size-3.5 shrink-0" />
                                         Matriks
                                     </Button>
                                     <Button
@@ -2048,11 +2092,13 @@ export default function JadwalShiftCalendar() {
                                                 ? 'default'
                                                 : 'ghost'
                                         }
-                                        className="h-7 gap-1.5 px-2.5 text-xs"
+                                        className="h-7 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5"
                                         onClick={() => setViewMode('ot')}
                                     >
-                                        <Clock className="size-3.5" />
-                                        Daftar OT
+                                        <Clock className="size-3.5 shrink-0" />
+                                        <span className="truncate">
+                                            OT
+                                        </span>
                                         {ringkasanOtHariIni.jumlahPersonel >
                                             0 && (
                                             <span className="rounded bg-orange-200 px-1 text-[10px] font-semibold text-orange-950 dark:bg-orange-900 dark:text-orange-100">
@@ -2070,24 +2116,24 @@ export default function JadwalShiftCalendar() {
                                                 ? 'default'
                                                 : 'ghost'
                                         }
-                                        className="h-7 gap-1.5 px-2.5 text-xs"
+                                        className="h-7 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5"
                                         onClick={() => setViewMode('daftar')}
                                     >
-                                        <List className="size-3.5" />
+                                        <List className="size-3.5 shrink-0" />
                                         Daftar
                                     </Button>
                                 </div>
                             </div>
 
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex flex-1 flex-wrap items-center gap-3">
+                                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
                                     <Input
                                         placeholder="Cari nama, NPK, atau pos kerja..."
                                         value={cariMatriks}
                                         onChange={(e) =>
                                             setCariMatriks(e.target.value)
                                         }
-                                        className="h-8 max-w-xs text-sm"
+                                        className="h-8 w-full text-sm sm:max-w-xs"
                                     />
                                     {viewMode === 'matriks' && (
                                         <>
@@ -2113,7 +2159,7 @@ export default function JadwalShiftCalendar() {
                                                             ? 'default'
                                                             : 'outline'
                                                     }
-                                                    className="h-8 gap-1.5 text-xs"
+                                                    className="hidden h-8 gap-1.5 text-xs md:inline-flex"
                                                     onClick={() =>
                                                         setPanelTarikTerbuka(
                                                             (v) => !v,
@@ -2122,9 +2168,8 @@ export default function JadwalShiftCalendar() {
                                                 >
                                                     <Users className="size-3.5" />
                                                     Belum dijadwalkan (
-                                                    {
-                                                        karyawanBelumDijadwalkan.length
-                                                    }
+                                                    {karyawanBelumDijadwalkan.length +
+                                                        ojtBelumDijadwalkan.length}
                                                     )
                                                 </Button>
                                             )}
@@ -2135,7 +2180,7 @@ export default function JadwalShiftCalendar() {
                                             type="button"
                                             size="sm"
                                             variant="outline"
-                                            className="h-8 gap-1.5 border-orange-300 bg-orange-50 text-xs text-orange-900 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-200"
+                                            className="ml-auto h-8 gap-1.5 border-orange-300 bg-orange-50 text-xs text-orange-900 hover:bg-orange-100 sm:ml-0 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-200"
                                             onClick={() => bukaTambahOt()}
                                         >
                                             <Plus className="size-3.5" />
@@ -2148,7 +2193,7 @@ export default function JadwalShiftCalendar() {
                                     jumlahJadwalTerpilih > 0 && (
                                         <div className="flex flex-wrap items-center gap-2">
                                             <NativeSelect
-                                                wrapperClassName="w-56"
+                                                wrapperClassName="w-full sm:w-56"
                                                 className="h-8 text-xs"
                                                 value={posMassalId}
                                                 onChange={(e) =>
@@ -2395,12 +2440,12 @@ export default function JadwalShiftCalendar() {
                                                 </div>
                                             </div>
                                             {bisaKelola && (
-                                                <div className="flex shrink-0 items-center gap-1">
+                                                <div className="flex shrink-0 items-center gap-1.5 border-t pt-2 sm:border-t-0 sm:pt-0">
                                                     <Button
                                                         type="button"
                                                         size="sm"
                                                         variant="outline"
-                                                        className="h-7 gap-1 px-2 text-xs"
+                                                        className="h-7 flex-1 gap-1 px-2 text-xs sm:flex-none"
                                                         onClick={() =>
                                                             bukaEditOt(lembur)
                                                         }
@@ -2412,7 +2457,7 @@ export default function JadwalShiftCalendar() {
                                                         type="button"
                                                         size="sm"
                                                         variant="ghost"
-                                                        className="h-7 px-2 text-xs text-destructive"
+                                                        className="h-7 flex-1 px-2 text-xs text-destructive sm:flex-none"
                                                         onClick={() =>
                                                             hapusLembur(lembur)
                                                         }
@@ -2586,9 +2631,9 @@ export default function JadwalShiftCalendar() {
                                                         })()}
                                                     </div>
                                                     {bisaKelola && (
-                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                        <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                                                             <NativeSelect
-                                                                wrapperClassName="w-56"
+                                                                wrapperClassName="min-w-0 flex-1 sm:w-56 sm:flex-none"
                                                                 className={cn(
                                                                     'h-8 text-xs',
                                                                     jadwal.pos_kerja_id &&

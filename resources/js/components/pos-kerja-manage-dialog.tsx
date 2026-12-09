@@ -147,7 +147,7 @@ export function PosKerjaManageDialog({ open, onOpenChange, posKerjas }: Props) {
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="sm:max-w-xl">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>Kelola &amp; Urutkan Pos Kerja</DialogTitle>
                     <DialogDescription>

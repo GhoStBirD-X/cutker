@@ -135,6 +135,9 @@ export function JadwalShiftMatriks({
 }: Props) {
     const [cariBelumDijadwalkan, setCariBelumDijadwalkan] = useState('');
     const [deptBelumDijadwalkan, setDeptBelumDijadwalkan] = useState('');
+    const [mobileShiftFilter, setMobileShiftFilter] = useState<number | 'all'>(
+        'all',
+    );
     const [draggedPosId, setDraggedPosId] = useState<number | null>(null);
     const [dragOverPosId, setDragOverPosId] = useState<number | null>(null);
     const tableScrollRef = useRef<HTMLDivElement | null>(null);
@@ -458,7 +461,397 @@ export function JadwalShiftMatriks({
                             : 'Tidak ada pos kerja atau karyawan yang cocok dengan pencarian.'}
                     </p>
                 ) : (
-                    <div ref={tableScrollRef} className="overflow-x-auto">
+                    <>
+                        {/* Mobile View: Pos Kerja Cards + Shift Filter Pills */}
+                        <div className="space-y-3 p-3 md:hidden">
+                            <div className="flex gap-1.5 overflow-x-auto pb-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileShiftFilter('all')}
+                                    className={cn(
+                                        'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                                        mobileShiftFilter === 'all'
+                                            ? 'border-primary bg-primary text-primary-foreground'
+                                            : 'bg-background text-muted-foreground hover:bg-accent',
+                                    )}
+                                >
+                                    Semua Shift
+                                </button>
+                                {shifts.map((shift, idx) => {
+                                    const active =
+                                        mobileShiftFilter === shift.id;
+
+                                    return (
+                                        <button
+                                            key={shift.id}
+                                            type="button"
+                                            onClick={() =>
+                                                setMobileShiftFilter(shift.id)
+                                            }
+                                            className={cn(
+                                                'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                                                active
+                                                    ? 'border-primary bg-primary text-primary-foreground'
+                                                    : 'bg-background text-foreground hover:bg-accent',
+                                            )}
+                                        >
+                                            <span>
+                                                S{idx + 1} · {shift.nama_shift}
+                                            </span>
+                                            <span
+                                                className={cn(
+                                                    'rounded-full px-1.5 text-[10px] font-bold tabular-nums',
+                                                    active
+                                                        ? 'bg-primary-foreground/20 text-primary-foreground'
+                                                        : 'bg-muted text-muted-foreground',
+                                                )}
+                                            >
+                                                {jumlahPerShift.get(shift.id) ??
+                                                    0}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="space-y-3">
+                                {rows.map((row) => {
+                                    const style = row.pos
+                                        ? getPosKerjaStyle(row.pos.nama_pos)
+                                        : {
+                                              borderClass: 'border-l-amber-400',
+                                              printBgClass: 'bg-amber-50/40',
+                                              rowClass:
+                                                  'bg-amber-50/40 dark:bg-amber-950/20',
+                                          };
+                                    const visibleShifts =
+                                        mobileShiftFilter === 'all'
+                                            ? shifts
+                                            : shifts.filter(
+                                                  (s) =>
+                                                      s.id ===
+                                                      mobileShiftFilter,
+                                              );
+
+                                    return (
+                                        <div
+                                            key={`m-${row.key}`}
+                                            className={cn(
+                                                'overflow-hidden rounded-lg border border-l-4 bg-card',
+                                                style.borderClass,
+                                            )}
+                                        >
+                                            <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2">
+                                                <div className="min-w-0">
+                                                    <div className="truncate text-sm font-semibold">
+                                                        {row.namaPos}
+                                                    </div>
+                                                    {row.pos?.keterangan && (
+                                                        <div className="truncate text-[11px] text-muted-foreground">
+                                                            {row.pos.keterangan}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="shrink-0 text-[11px] tabular-nums"
+                                                >
+                                                    {row.total} org
+                                                </Badge>
+                                            </div>
+
+                                            <div className="divide-y">
+                                                {visibleShifts.map(
+                                                    (shift, sIdx) => {
+                                                        const shiftIndex =
+                                                            shifts.findIndex(
+                                                                (s) =>
+                                                                    s.id ===
+                                                                    shift.id,
+                                                            );
+                                                        const items =
+                                                            row.byShift.get(
+                                                                shift.id,
+                                                            ) ?? [];
+                                                        const otItems =
+                                                            row.lemburByShift.get(
+                                                                shift.id,
+                                                            ) ?? [];
+
+                                                        return (
+                                                            <div
+                                                                key={`m-${row.key}-${shift.id}`}
+                                                                className="p-2.5"
+                                                            >
+                                                                <div className="mb-2 flex items-center justify-between gap-2">
+                                                                    <div className="min-w-0">
+                                                                        <span
+                                                                            className={cn(
+                                                                                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold',
+                                                                                SHIFT_HEADER_CLASS[
+                                                                                    shift
+                                                                                        .nama_shift
+                                                                                ] ??
+                                                                                    'bg-muted text-foreground',
+                                                                            )}
+                                                                        >
+                                                                            Shift{' '}
+                                                                            {(shiftIndex >=
+                                                                            0
+                                                                                ? shiftIndex
+                                                                                : sIdx) +
+                                                                                1}{' '}
+                                                                            &middot;{' '}
+                                                                            {
+                                                                                shift.nama_shift
+                                                                            }
+                                                                        </span>
+                                                                        <span className="ml-1.5 text-[11px] text-muted-foreground">
+                                                                            {formatJamShift(
+                                                                                shift,
+                                                                                selectedDate,
+                                                                                '-',
+                                                                            )}
+                                                                        </span>
+                                                                    </div>
+                                                                    {bisaKelola && (
+                                                                        <div className="flex shrink-0 items-center gap-1">
+                                                                            <Button
+                                                                                type="button"
+                                                                                size="sm"
+                                                                                variant="outline"
+                                                                                className="h-6 gap-0.5 px-2 text-[11px]"
+                                                                                onClick={() =>
+                                                                                    onTambahSel(
+                                                                                        shift,
+                                                                                        row.pos,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <Plus className="size-3" />
+                                                                                Tambah
+                                                                            </Button>
+                                                                            <Button
+                                                                                type="button"
+                                                                                size="sm"
+                                                                                variant="outline"
+                                                                                className="h-6 gap-0.5 border-orange-300 bg-orange-50/70 px-1.5 text-[11px] text-orange-900 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200"
+                                                                                onClick={() =>
+                                                                                    onTambahOtSel(
+                                                                                        shift,
+                                                                                        row.pos,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <Clock className="size-3" />
+                                                                                OT
+                                                                            </Button>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+
+                                                                {items.length ===
+                                                                    0 &&
+                                                                otItems.length ===
+                                                                    0 ? (
+                                                                    <p className="py-1 text-xs text-muted-foreground/70">
+                                                                        Belum
+                                                                        ada
+                                                                        personel.
+                                                                    </p>
+                                                                ) : (
+                                                                    <div className="space-y-1.5">
+                                                                        {items.map(
+                                                                            (
+                                                                                jadwal,
+                                                                            ) => {
+                                                                                const info =
+                                                                                    jadwalPesertaInfo(
+                                                                                        jadwal,
+                                                                                    );
+
+                                                                                return (
+                                                                                    <div
+                                                                                        key={`m-j-${jadwal.id}`}
+                                                                                        className={cn(
+                                                                                            'flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-2 text-xs',
+                                                                                            info.isOjt &&
+                                                                                                'border-teal-200 bg-teal-50/40 dark:border-teal-900 dark:bg-teal-950/20',
+                                                                                        )}
+                                                                                    >
+                                                                                        <div className="min-w-0 flex-1">
+                                                                                            <div className="flex flex-wrap items-center gap-1 font-medium">
+                                                                                                <span className="truncate">
+                                                                                                    {
+                                                                                                        info.nama
+                                                                                                    }
+                                                                                                </span>
+                                                                                                {info.simbol && (
+                                                                                                    <span className="font-semibold text-primary">
+                                                                                                        {
+                                                                                                            info.simbol
+                                                                                                        }
+                                                                                                    </span>
+                                                                                                )}
+                                                                                                {info.isOjt && (
+                                                                                                    <Badge
+                                                                                                        variant="outline"
+                                                                                                        className="h-4 border-teal-300 bg-teal-50 px-1 text-[9px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                                                                    >
+                                                                                                        OJT
+                                                                                                    </Badge>
+                                                                                                )}
+                                                                                                {jadwal.cuti_pending && (
+                                                                                                    <Badge
+                                                                                                        variant="outline"
+                                                                                                        className="h-4 border-yellow-300 bg-yellow-100 px-1 text-[9px] text-yellow-900 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-300"
+                                                                                                    >
+                                                                                                        Cuti
+                                                                                                        pending
+                                                                                                    </Badge>
+                                                                                                )}
+                                                                                            </div>
+                                                                                            {info.nip && (
+                                                                                                <div className="font-mono text-[11px] text-muted-foreground">
+                                                                                                    {
+                                                                                                        info.nip
+                                                                                                    }
+                                                                                                </div>
+                                                                                            )}
+                                                                                        </div>
+                                                                                        {bisaKelola && (
+                                                                                            <div className="flex shrink-0 items-center gap-0.5">
+                                                                                                <Button
+                                                                                                    type="button"
+                                                                                                    size="icon"
+                                                                                                    variant="ghost"
+                                                                                                    className="size-7 text-muted-foreground hover:text-foreground"
+                                                                                                    onClick={() =>
+                                                                                                        onEditJadwal(
+                                                                                                            jadwal,
+                                                                                                        )
+                                                                                                    }
+                                                                                                    aria-label={`Edit jadwal ${info.nama}`}
+                                                                                                >
+                                                                                                    <Pencil className="size-3.5" />
+                                                                                                </Button>
+                                                                                                <Button
+                                                                                                    type="button"
+                                                                                                    size="icon"
+                                                                                                    variant="ghost"
+                                                                                                    className="size-7 text-muted-foreground hover:text-destructive"
+                                                                                                    onClick={() =>
+                                                                                                        onHapusJadwal(
+                                                                                                            jadwal,
+                                                                                                        )
+                                                                                                    }
+                                                                                                    aria-label={`Hapus jadwal ${info.nama}`}
+                                                                                                >
+                                                                                                    <Trash2 className="size-3.5" />
+                                                                                                </Button>
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                );
+                                                                            },
+                                                                        )}
+
+                                                                        {otItems.map(
+                                                                            (
+                                                                                lembur,
+                                                                            ) => {
+                                                                                const poinTul =
+                                                                                    tulByLemburId.get(
+                                                                                        lembur.id,
+                                                                                    ) ??
+                                                                                    0;
+
+                                                                                return (
+                                                                                    <div
+                                                                                        key={`m-ot-${lembur.id}`}
+                                                                                        className="flex items-center justify-between gap-2 rounded-md border border-orange-300 bg-orange-50/90 px-2.5 py-2 text-xs dark:border-orange-800 dark:bg-orange-950/50"
+                                                                                    >
+                                                                                        <div className="min-w-0 flex-1">
+                                                                                            <div className="flex flex-wrap items-center gap-1 font-medium">
+                                                                                                <Badge
+                                                                                                    variant="outline"
+                                                                                                    className="h-4 border-orange-400 bg-orange-200/80 px-1 text-[9px] text-orange-950 dark:border-orange-700 dark:bg-orange-900 dark:text-orange-100"
+                                                                                                >
+                                                                                                    OT{' '}
+                                                                                                    {formatPoinTul(
+                                                                                                        poinTul,
+                                                                                                    )}
+                                                                                                </Badge>
+                                                                                                <span className="truncate">
+                                                                                                    {
+                                                                                                        lembur
+                                                                                                            .karyawan
+                                                                                                            ?.nama
+                                                                                                    }
+                                                                                                </span>
+                                                                                            </div>
+                                                                                            {lembur.catatan && (
+                                                                                                <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                                                                                    {
+                                                                                                        lembur.catatan
+                                                                                                    }
+                                                                                                </div>
+                                                                                            )}
+                                                                                        </div>
+                                                                                        {bisaKelola && (
+                                                                                            <div className="flex shrink-0 items-center gap-0.5">
+                                                                                                <Button
+                                                                                                    type="button"
+                                                                                                    size="icon"
+                                                                                                    variant="ghost"
+                                                                                                    className="size-7 text-muted-foreground hover:text-foreground"
+                                                                                                    onClick={() =>
+                                                                                                        onEditLembur(
+                                                                                                            lembur,
+                                                                                                        )
+                                                                                                    }
+                                                                                                    aria-label={`Edit OT ${lembur.karyawan?.nama}`}
+                                                                                                >
+                                                                                                    <Pencil className="size-3.5" />
+                                                                                                </Button>
+                                                                                                <Button
+                                                                                                    type="button"
+                                                                                                    size="icon"
+                                                                                                    variant="ghost"
+                                                                                                    className="size-7 text-muted-foreground hover:text-destructive"
+                                                                                                    onClick={() =>
+                                                                                                        onHapusLembur(
+                                                                                                            lembur,
+                                                                                                        )
+                                                                                                    }
+                                                                                                    aria-label={`Hapus OT ${lembur.karyawan?.nama}`}
+                                                                                                >
+                                                                                                    <Trash2 className="size-3.5" />
+                                                                                                </Button>
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                );
+                                                                            },
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    },
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Desktop View: Full Interactive Matrix Table */}
+                        <div
+                            ref={tableScrollRef}
+                            className="hidden overflow-x-auto md:block"
+                        >
                         <table className="w-full border-collapse text-sm">
                             <thead>
                                 <tr className="border-b bg-muted/40">
@@ -1066,6 +1459,7 @@ export function JadwalShiftMatriks({
                             </tbody>
                         </table>
                     </div>
+                    </>
                 )}
             </div>
 

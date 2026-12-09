@@ -208,7 +208,7 @@ export function JadwalShiftSelDialog({
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="sm:max-w-xl">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>
                         Tambah ke {shift?.nama_shift ?? 'Shift'} &middot;{' '}

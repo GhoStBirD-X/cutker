@@ -73,7 +73,7 @@ export function JadwalShiftPrintDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md print:hidden">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md print:hidden">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Printer className="size-4 text-primary" />
