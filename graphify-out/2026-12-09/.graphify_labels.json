@@ -17,7 +17,6 @@
   "74": "psr-4",
   "75": "laravel",
   "77": "logging.php",
-  "81": "2026_08_28_150006_alter_kuota_default_and_add_masa_kerja_minimal_bulan_to_jenis_cutis_table.php",
   "96": "excel.php",
   "108": "Config",
   "109": "General",
@@ -39,7 +38,6 @@
   "128": "PengajuanCutiFormTest",
   "131": "id/auth.php",
   "132": "pagination.php",
-  "136": "2026_08_28_154730_add_jam_lembur_and_catatan_lembur_to_jadwal_shifts_table.php",
   "138": "passwords.php",
   "139": "validation.php",
   "141": "vite.config.ts",
@@ -47,7 +45,6 @@
   "145": "2026_10_06_180701_add_tinjauan_siklus_ke_konfirmasi_kontrak_cutis_table.php",
   "153": "2026_08_27_141757_create_jadwal_shifts_table.php",
   "157": "placeholder-pattern.tsx",
-  "161": "2026_09_05_172002_add_khusus_gender_ke_jenis_cutis_table.php",
   "165": "2026_10_09_011032_add_avatar_path_to_users_table.php",
   "167": "setup-deploy-info.sh",
   "179": "CutiMassalTest"

@@ -213,4 +213,72 @@ class AntrianWhatsappManagementTest extends TestCase
             ->assertInertiaFlash('toast.type', 'error');
         $this->assertDatabaseHas('antrian_whatsapps', ['id' => $terkirim->id]);
     }
+
+    public function test_hrd_can_edit_unsent_message_and_optionally_send_immediately(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $item = AntrianWhatsapp::factory()->gagal()->create([
+            'nomor' => '6281200000001',
+            'pesan' => 'Pesan lama',
+        ]);
+
+        // Edit teks & nomor (08... dinormalisasi ke 628...) tanpa langsung kirim
+        $this->actingAs($hrd)
+            ->patch(route('antrian-whatsapp.update', $item), [
+                'nomor' => '0812-3456-7890',
+                'pesan' => 'Pesan hasil revisi HRD',
+            ])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors()
+            ->assertInertiaFlash('toast.type', 'success');
+
+        $item->refresh();
+        $this->assertSame('6281234567890', $item->nomor);
+        $this->assertSame('Pesan hasil revisi HRD', $item->pesan);
+        $this->assertSame(StatusAntrianWhatsapp::Gagal, $item->status);
+
+        // Simpan & langsung kirim
+        Http::fake([
+            'http://evolution.test/message/sendText/*' => Http::response(['key' => ['id' => 'ok']], 201),
+        ]);
+
+        $this->actingAs($hrd)
+            ->patch(route('antrian-whatsapp.update', $item), [
+                'nomor' => '6281234567890',
+                'pesan' => 'Pesan final siap kirim',
+                'kirim_sekarang' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors()
+            ->assertInertiaFlash('toast.type', 'success');
+
+        $item->refresh();
+        $this->assertSame('Pesan final siap kirim', $item->pesan);
+        $this->assertSame(StatusAntrianWhatsapp::Terkirim, $item->status);
+        $this->assertNotNull($item->terkirim_pada);
+        Http::assertSent(fn ($request) => $request['text'] === 'Pesan final siap kirim' && $request['number'] === '6281234567890');
+
+        // Pesan yang sudah terkirim tidak boleh diedit
+        $this->actingAs($hrd)
+            ->patch(route('antrian-whatsapp.update', $item), [
+                'pesan' => 'Coba ubah yang sudah terkirim',
+            ])
+            ->assertRedirect()
+            ->assertInertiaFlash('toast.type', 'error');
+
+        $this->assertSame('Pesan final siap kirim', $item->fresh()->pesan);
+    }
+
+    public function test_update_validates_pesan_and_nomor(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $item = AntrianWhatsapp::factory()->create();
+
+        $this->actingAs($hrd)
+            ->patch(route('antrian-whatsapp.update', $item), [
+                'nomor' => 'bukan-nomor',
+                'pesan' => '',
+            ])
+            ->assertSessionHasErrors(['nomor', 'pesan']);
+    }
 }

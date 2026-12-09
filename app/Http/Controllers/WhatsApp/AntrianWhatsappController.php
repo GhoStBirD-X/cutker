@@ -5,6 +5,7 @@ namespace App\Http\Controllers\WhatsApp;
 use App\Enums\StatusAntrianWhatsapp;
 use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\WhatsApp\UpdateAntrianWhatsappRequest;
 use App\Models\AntrianWhatsapp;
 use App\Models\Karyawan;
 use App\Services\AntrianWhatsappService;
@@ -106,6 +107,67 @@ class AntrianWhatsappController extends Controller
             ],
             'filters' => $filters,
         ]);
+    }
+
+    public function update(UpdateAntrianWhatsappRequest $request, AntrianWhatsapp $antrianWhatsapp): RedirectResponse
+    {
+        if ($antrianWhatsapp->status === StatusAntrianWhatsapp::Terkirim) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Pesan yang sudah terkirim tidak dapat diedit.',
+            ]);
+
+            return back();
+        }
+
+        $data = $request->validated();
+        $payload = [
+            'pesan' => trim($data['pesan']),
+        ];
+
+        if (array_key_exists('nomor', $data)) {
+            $nomor = $this->antrianWhatsappService->keNomorInternasional((string) $data['nomor']);
+
+            if ($nomor !== '') {
+                $payload['nomor'] = $nomor;
+            }
+        }
+
+        $antrianWhatsapp->update($payload);
+
+        if (! empty($data['kirim_sekarang'])) {
+            if (! config('services.evolution.enabled')) {
+                Inertia::flash('toast', [
+                    'type' => 'warning',
+                    'message' => 'Pesan disimpan, tetapi notifikasi WhatsApp sedang dimatikan (NOTIFIKASI_WHATSAPP=false).',
+                ]);
+
+                return back();
+            }
+
+            $error = $this->antrianWhatsappService->kirimUlangItem($antrianWhatsapp);
+
+            if ($error === null) {
+                Inertia::flash('toast', [
+                    'type' => 'success',
+                    'message' => "Pesan diperbarui dan berhasil dikirim ke {$antrianWhatsapp->nomor}.",
+                ]);
+            } else {
+                Inertia::flash('toast', [
+                    'type' => 'error',
+                    'message' => "Pesan diperbarui, tetapi gagal dikirim ke {$antrianWhatsapp->nomor}: {$error}",
+                ]);
+            }
+
+            return back();
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Isi pesan WhatsApp berhasil diperbarui.',
+        ]);
+
+        return back();
     }
 
     public function kirimUlang(AntrianWhatsapp $antrianWhatsapp): RedirectResponse
