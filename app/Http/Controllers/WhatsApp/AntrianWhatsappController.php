@@ -9,6 +9,7 @@ use App\Http\Requests\WhatsApp\UpdateAntrianWhatsappRequest;
 use App\Models\AntrianWhatsapp;
 use App\Models\Karyawan;
 use App\Services\AntrianWhatsappService;
+use App\Services\TemplatePesanWhatsappService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -18,7 +19,10 @@ class AntrianWhatsappController extends Controller
 {
     use HasPerPage;
 
-    public function __construct(public AntrianWhatsappService $antrianWhatsappService) {}
+    public function __construct(
+        public AntrianWhatsappService $antrianWhatsappService,
+        public TemplatePesanWhatsappService $templatePesanWhatsappService,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -105,6 +109,7 @@ class AntrianWhatsappController extends Controller
                 'instance' => (string) config('services.evolution.instance'),
                 'maksimal_percobaan' => AntrianWhatsappService::MAKSIMAL_PERCOBAAN,
             ],
+            'templates' => $this->templatePesanWhatsappService->semuaUntukUi(),
             'filters' => $filters,
         ]);
     }

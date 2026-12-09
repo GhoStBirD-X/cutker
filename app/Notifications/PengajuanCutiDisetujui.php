@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\PengajuanCuti;
 use App\Notifications\Channels\WhatsAppChannel;
+use App\Services\TemplatePesanWhatsappService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -48,10 +49,17 @@ class PengajuanCutiDisetujui extends Notification
     {
         $pengajuan = $this->pengajuanCuti;
 
-        return "Pengajuan Cuti Disetujui\n\n".
-            "Pengajuan {$pengajuan->jenisCuti->nama_jenis} Anda selama {$pengajuan->jumlah_hari} hari telah *disetujui final*.\n".
-            "Cuti dapat digunakan pada tanggal *{$pengajuan->tanggal_mulai->toDateString()} s/d {$pengajuan->tanggal_selesai->toDateString()}*.\n\n".
-            'Lihat detail: '.url('/cuti/'.$pengajuan->id);
+        return app(TemplatePesanWhatsappService::class)->render(
+            TemplatePesanWhatsappService::PENGAJUAN_CUTI_DISETUJUI,
+            [
+                'nama_karyawan' => $pengajuan->karyawan->nama,
+                'jenis_cuti' => $pengajuan->jenisCuti->nama_jenis,
+                'jumlah_hari' => $pengajuan->jumlah_hari,
+                'tanggal_mulai' => $pengajuan->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $pengajuan->tanggal_selesai->toDateString(),
+                'link' => url('/cuti/'.$pengajuan->id),
+            ],
+        );
     }
 
     /**

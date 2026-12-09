@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\PengajuanCuti;
 use App\Notifications\Channels\WhatsAppChannel;
+use App\Services\TemplatePesanWhatsappService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -48,17 +49,19 @@ class PengajuanCutiDiajukan extends Notification
     {
         $pengajuan = $this->pengajuanCuti;
 
-        $pesan = "Pengajuan Cuti Baru\n\n".
-            "Karyawan: *{$pengajuan->karyawan->nama}*\n".
-            "Jenis Cuti: {$pengajuan->jenisCuti->nama_jenis}\n".
-            "Tanggal: {$pengajuan->tanggal_mulai->toDateString()} s/d {$pengajuan->tanggal_selesai->toDateString()}\n".
-            "Alasan: {$pengajuan->alasan}\n";
-
-        if ($pengajuan->lampiran) {
-            $pesan .= self::KETERANGAN_LAMPIRAN."\n";
-        }
-
-        return $pesan."\n".'Tinjau: '.url('/approval');
+        return app(TemplatePesanWhatsappService::class)->render(
+            TemplatePesanWhatsappService::PENGAJUAN_CUTI_DIAJUKAN,
+            [
+                'nama_karyawan' => $pengajuan->karyawan->nama,
+                'jenis_cuti' => $pengajuan->jenisCuti->nama_jenis,
+                'jumlah_hari' => $pengajuan->jumlah_hari,
+                'tanggal_mulai' => $pengajuan->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $pengajuan->tanggal_selesai->toDateString(),
+                'alasan' => $pengajuan->alasan,
+                'baris_lampiran' => $pengajuan->lampiran ? self::KETERANGAN_LAMPIRAN : '',
+                'link' => url('/approval'),
+            ],
+        );
     }
 
     /**

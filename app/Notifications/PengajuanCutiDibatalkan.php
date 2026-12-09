@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\PengajuanCuti;
 use App\Notifications\Channels\WhatsAppChannel;
+use App\Services\TemplatePesanWhatsappService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -42,12 +43,17 @@ class PengajuanCutiDibatalkan extends Notification
     {
         $pengajuan = $this->pengajuanCuti;
 
-        return "Pengajuan Cuti Dibatalkan\n\n".
-            "Karyawan: *{$pengajuan->karyawan->nama}*\n".
-            "Jenis Cuti: {$pengajuan->jenisCuti->nama_jenis}\n".
-            "Tanggal: {$pengajuan->tanggal_mulai->toDateString()} s/d {$pengajuan->tanggal_selesai->toDateString()}\n\n".
-            "Pengajuan ini *dibatalkan oleh pengaju* dan tidak perlu diproses lagi.\n\n".
-            'Lihat: '.url('/approval');
+        return app(TemplatePesanWhatsappService::class)->render(
+            TemplatePesanWhatsappService::PENGAJUAN_CUTI_DIBATALKAN,
+            [
+                'nama_karyawan' => $pengajuan->karyawan->nama,
+                'jenis_cuti' => $pengajuan->jenisCuti->nama_jenis,
+                'jumlah_hari' => $pengajuan->jumlah_hari,
+                'tanggal_mulai' => $pengajuan->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $pengajuan->tanggal_selesai->toDateString(),
+                'link' => url('/approval'),
+            ],
+        );
     }
 
     /**

@@ -4,6 +4,7 @@ import {
     CheckCircle2,
     Clock,
     Eye,
+    FileCode2,
     Filter,
     MessageSquareText,
     Pencil,
@@ -21,6 +22,8 @@ import AntrianWhatsappController from '@/actions/App/Http/Controllers/WhatsApp/A
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Pagination } from '@/components/pagination';
+import { TemplatePesanWhatsappPanel } from '@/components/template-pesan-whatsapp-panel';
+import type { TemplatePesanWhatsappItem } from '@/components/template-pesan-whatsapp-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -83,6 +86,7 @@ type PageProps = {
         instance: string;
         maksimal_percobaan: number;
     };
+    templates: TemplatePesanWhatsappItem[];
     filters: {
         status: string | null;
         search: string | null;
@@ -119,8 +123,12 @@ function buildQueryParams(form: FilterForm): Record<string, string> {
 }
 
 export default function AntrianWhatsappIndex() {
-    const { antrians, summary, whatsappStatus, filters } =
+    const { antrians, summary, whatsappStatus, templates = [], filters } =
         usePage<PageProps>().props;
+
+    const [activeTab, setActiveTab] = useState<'antrean' | 'template'>(
+        'antrean',
+    );
 
     const [form, setForm] = useState<FilterForm>({
         status: filters.status ?? '',
@@ -366,6 +374,68 @@ export default function AntrianWhatsappIndex() {
                     </div>
                 )}
 
+                {/* Tab Switcher */}
+                <div className="border-b pb-3">
+                    <div
+                        role="tablist"
+                        aria-label="Bagian Antrean WhatsApp"
+                        className="grid w-full grid-cols-2 rounded-lg bg-muted p-1 sm:inline-flex sm:w-auto"
+                    >
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'antrean'}
+                            onClick={() => setActiveTab('antrean')}
+                            className={cn(
+                                'inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all sm:text-sm',
+                                activeTab === 'antrean'
+                                    ? 'bg-background text-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <MessageSquareText className="size-3.5 shrink-0 sm:size-4" />
+                            <span>Antrean</span>
+                            <Badge
+                                variant={
+                                    summary.belum_terkirim > 0
+                                        ? 'destructive'
+                                        : 'secondary'
+                                }
+                                className="h-5 px-1.5 text-[10px]"
+                            >
+                                {summary.belum_terkirim > 0
+                                    ? summary.belum_terkirim
+                                    : summary.total}
+                            </Badge>
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'template'}
+                            onClick={() => setActiveTab('template')}
+                            className={cn(
+                                'inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all sm:text-sm',
+                                activeTab === 'template'
+                                    ? 'bg-background text-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <FileCode2 className="size-3.5 shrink-0 sm:size-4" />
+                            <span>Template Pesan</span>
+                            <Badge
+                                variant="secondary"
+                                className="h-5 px-1.5 text-[10px]"
+                            >
+                                {templates.length}
+                            </Badge>
+                        </button>
+                    </div>
+                </div>
+
+                {activeTab === 'template' ? (
+                    <TemplatePesanWhatsappPanel templates={templates} />
+                ) : (
+                    <>
                 {/* Summary KPI Strip */}
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
                     <button
@@ -988,6 +1058,8 @@ export default function AntrianWhatsappIndex() {
                     links={antrians.links}
                     perPage={antrians.per_page}
                 />
+                    </>
+                )}
             </div>
 
             {/* Detail Pesan Dialog */}

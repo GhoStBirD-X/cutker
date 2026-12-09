@@ -6,6 +6,7 @@ use App\Models\Karyawan;
 use App\Models\PengajuanCuti;
 use App\Notifications\Channels\WhatsAppChannel;
 use App\Services\ApprovalService;
+use App\Services\TemplatePesanWhatsappService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -55,16 +56,22 @@ class PengajuanCutiDiteruskan extends Notification
     {
         $pengajuan = $this->pengajuanCuti;
 
-        $pesan = "Update Pengajuan Cuti\n\n".
-            "Pengajuan {$pengajuan->jenisCuti->nama_jenis} Anda ({$pengajuan->tanggal_mulai->toDateString()} s/d {$pengajuan->tanggal_selesai->toDateString()}) ".
-            "telah *disetujui {$this->namaLevelDisetujui()}* ({$this->approver->nama}).\n".
-            "Saat ini menunggu persetujuan *{$this->namaLevelBerikutnya()}*.\n";
-
-        if ($this->catatan) {
-            $pesan .= "Catatan: {$this->catatan}\n";
-        }
-
-        return $pesan."\nLihat detail: ".url('/cuti/'.$pengajuan->id);
+        return app(TemplatePesanWhatsappService::class)->render(
+            TemplatePesanWhatsappService::PENGAJUAN_CUTI_DITERUSKAN,
+            [
+                'nama_karyawan' => $pengajuan->karyawan->nama,
+                'jenis_cuti' => $pengajuan->jenisCuti->nama_jenis,
+                'jumlah_hari' => $pengajuan->jumlah_hari,
+                'tanggal_mulai' => $pengajuan->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $pengajuan->tanggal_selesai->toDateString(),
+                'level_disetujui' => $this->namaLevelDisetujui(),
+                'nama_approver' => $this->approver->nama,
+                'level_berikutnya' => $this->namaLevelBerikutnya(),
+                'catatan' => $this->catatan ?? '',
+                'baris_catatan' => $this->catatan ? "Catatan: {$this->catatan}" : '',
+                'link' => url('/cuti/'.$pengajuan->id),
+            ],
+        );
     }
 
     /**
