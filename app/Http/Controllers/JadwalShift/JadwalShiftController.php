@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\JadwalShift;
 
 use App\Enums\StatusIzinLembur;
+use App\Enums\StatusKaryawan;
 use App\Enums\StatusPengajuan;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\JadwalShift\StoreJadwalShiftRequest;
@@ -104,14 +105,28 @@ class JadwalShiftController extends Controller
         // jadi tidak perlu daftar ini.
         $karyawans = match (true) {
             ! $bisaKelola => collect(),
-            $bisaLihatSemua => Karyawan::query()->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
-            $bisaLihatDepartemen => Karyawan::query()->where('departemen_id', $karyawan->departemen_id)->orderBy('nama')->orderBy('nip')->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
+            $bisaLihatSemua => Karyawan::query()
+                ->where('status', StatusKaryawan::Aktif)
+                ->orderBy('nama')
+                ->orderBy('nip')
+                ->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
+            $bisaLihatDepartemen => Karyawan::query()
+                ->where('status', StatusKaryawan::Aktif)
+                ->where('departemen_id', $karyawan->departemen_id)
+                ->orderBy('nama')
+                ->orderBy('nip')
+                ->get(['id', 'nip', 'nama', 'simbol', 'departemen_id']),
             default => collect(),
         };
 
         $templates = $bisaKelola
             ? TemplateJadwalShift::query()
-                ->withCount('items')
+                ->withCount([
+                    'items' => fn ($query) => $query->whereHas(
+                        'karyawan',
+                        fn ($q) => $q->where('status', StatusKaryawan::Aktif),
+                    ),
+                ])
                 ->latest('id')
                 ->get(['id', 'nama', 'keterangan', 'created_at'])
             : collect();

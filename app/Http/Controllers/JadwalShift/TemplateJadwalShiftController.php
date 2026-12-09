@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\JadwalShift;
 
+use App\Enums\StatusKaryawan;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\JadwalShift\StoreTemplateJadwalShiftRequest;
 use App\Http\Requests\JadwalShift\TerapkanTemplateJadwalShiftRequest;
@@ -27,6 +28,7 @@ class TemplateJadwalShiftController extends Controller
 
         $jadwals = JadwalShift::query()
             ->whereDate('tanggal', $tanggal)
+            ->whereHas('karyawan', fn ($q) => $q->where('status', StatusKaryawan::Aktif))
             ->when(
                 ! empty($data['departemen_id']),
                 fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $data['departemen_id'])),
@@ -35,7 +37,7 @@ class TemplateJadwalShiftController extends Controller
 
         if ($jadwals->isEmpty()) {
             throw ValidationException::withMessages([
-                'tanggal' => 'Tidak ada jadwal shift pada tanggal ini untuk dijadikan template.',
+                'tanggal' => 'Tidak ada jadwal shift karyawan aktif pada tanggal ini untuk dijadikan template.',
             ]);
         }
 
@@ -68,14 +70,18 @@ class TemplateJadwalShiftController extends Controller
     public function terapkan(TerapkanTemplateJadwalShiftRequest $request, TemplateJadwalShift $templateJadwalShift): RedirectResponse
     {
         $data = $request->validated();
+        $totalItems = $templateJadwalShift->items()->count();
         $items = $templateJadwalShift->items()
+            ->whereHas('karyawan', fn ($query) => $query->where('status', StatusKaryawan::Aktif))
             ->with(['posKerja:id,nama_pos', 'karyawan:id,nama'])
             ->get(['karyawan_id', 'shift_id', 'pos_kerja_id']);
 
         if ($items->isEmpty()) {
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => 'Template ini tidak memiliki data karyawan untuk diterapkan.',
+                'message' => $totalItems > 0
+                    ? 'Template ini tidak memiliki karyawan aktif untuk diterapkan.'
+                    : 'Template ini tidak memiliki data karyawan untuk diterapkan.',
             ]);
 
             return back();
@@ -117,7 +123,12 @@ class TemplateJadwalShiftController extends Controller
         });
 
         $jumlahHari = $awal->diffInDays($akhir) + 1;
+        $jumlahDilewati = $totalItems - $items->count();
         $pesan = "Template \"{$templateJadwalShift->nama}\" berhasil diterapkan untuk {$items->count()} karyawan selama {$jumlahHari} hari.";
+
+        if ($jumlahDilewati > 0) {
+            $pesan .= " ({$jumlahDilewati} karyawan nonaktif dilewati.)";
+        }
 
         if ($rotasi === self::ROTASI_TUKAR_1_3_ACAK_2) {
             if ($terpilihShift2 !== []) {

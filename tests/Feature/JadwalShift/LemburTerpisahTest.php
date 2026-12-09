@@ -5,6 +5,7 @@ namespace Tests\Feature\JadwalShift;
 use App\Enums\StatusIzinLembur;
 use App\Models\IzinLembur;
 use App\Models\JadwalShift;
+use App\Models\Karyawan;
 use App\Models\Lembur;
 use App\Models\PosKerja;
 use App\Models\Shift;
@@ -313,5 +314,28 @@ class LemburTerpisahTest extends TestCase
                 ->where('lemburSummary.0.poin_tul_hari_libur', 15)
                 ->where('lemburSummary.0.total_poin_tul', 16)
             );
+    }
+
+    public function test_store_lembur_rejects_nonaktif_karyawan(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawanNonaktif = Karyawan::factory()->nonaktif()->create();
+        $shift = Shift::factory()->create();
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.lembur.store'), [
+            'karyawan_ids' => [$karyawanNonaktif->id],
+            'tanggal' => '2030-01-03',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 2,
+        ])->assertSessionHasErrors('karyawan_ids');
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.lembur.store'), [
+            'karyawan_id' => $karyawanNonaktif->id,
+            'tanggal' => '2030-01-03',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 2,
+        ])->assertSessionHasErrors('karyawan_id');
+
+        $this->assertDatabaseCount('lemburs', 0);
     }
 }

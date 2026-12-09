@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\JadwalShift;
 
+use App\Enums\StatusKaryawan;
 use App\Http\Controllers\JadwalShift\TemplateJadwalShiftController;
 use App\Models\Departemen;
 use App\Models\Jabatan;
@@ -388,5 +389,110 @@ class TemplateJadwalShiftTest extends TestCase
         $this->actingAs($karyawan)
             ->delete(route('jadwal-shift.template.destroy', $template))
             ->assertForbidden();
+    }
+
+    public function test_saving_template_excludes_nonaktif_karyawan(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawanAktif = Karyawan::factory()->create(['status' => StatusKaryawan::Aktif]);
+        $karyawanNonaktif = Karyawan::factory()->nonaktif()->create();
+        $shift = Shift::factory()->create();
+        $tanggalCampuran = now()->startOfWeek()->toDateString();
+        $tanggalKhususNonaktif = now()->startOfWeek()->addDay()->toDateString();
+
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawanAktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggalCampuran,
+        ]);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawanNonaktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggalCampuran,
+        ]);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawanNonaktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggalKhususNonaktif,
+        ]);
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.template.store'), [
+            'nama' => 'Pola Aktif Saja',
+            'tanggal' => $tanggalCampuran,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $template = TemplateJadwalShift::query()->where('nama', 'Pola Aktif Saja')->firstOrFail();
+        $this->assertDatabaseCount('template_jadwal_shift_items', 1);
+        $this->assertDatabaseHas('template_jadwal_shift_items', [
+            'template_jadwal_shift_id' => $template->id,
+            'karyawan_id' => $karyawanAktif->id,
+        ]);
+        $this->assertDatabaseMissing('template_jadwal_shift_items', [
+            'template_jadwal_shift_id' => $template->id,
+            'karyawan_id' => $karyawanNonaktif->id,
+        ]);
+
+        // Tanggal yang hanya punya karyawan nonaktif ditolak
+        $this->actingAs($koordinator)->post(route('jadwal-shift.template.store'), [
+            'nama' => 'Pola Nonaktif Saja',
+            'tanggal' => $tanggalKhususNonaktif,
+        ])->assertSessionHasErrors('tanggal');
+    }
+
+    public function test_applying_template_skips_karyawan_who_became_nonaktif(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawanAktif = Karyawan::factory()->create(['status' => StatusKaryawan::Aktif]);
+        $karyawanNonaktif = Karyawan::factory()->create(['status' => StatusKaryawan::Aktif]);
+        $shift = Shift::factory()->create();
+
+        $template = TemplateJadwalShift::query()->create(['nama' => 'Pola Lama']);
+        $template->items()->createMany([
+            ['karyawan_id' => $karyawanAktif->id, 'shift_id' => $shift->id, 'pos_kerja_id' => null],
+            ['karyawan_id' => $karyawanNonaktif->id, 'shift_id' => $shift->id, 'pos_kerja_id' => null],
+        ]);
+
+        // Karyawan kedua dinonaktifkan setelah template tersimpan
+        $karyawanNonaktif->update(['status' => StatusKaryawan::Nonaktif]);
+
+        // Hitungan items_count pada halaman index hanya menghitung karyawan aktif
+        $this->actingAs($hrd)
+            ->get(route('jadwal-shift.index', ['bulan' => now()->month, 'tahun' => now()->year]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('templates.0.id', $template->id)
+                ->where('templates.0.items_count', 1)
+            );
+
+        $targetTanggal = now()->addDays(5)->toDateString();
+
+        $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
+            'tanggal_mulai' => $targetTanggal,
+            'tanggal_selesai' => $targetTanggal,
+            'rotasi_shift' => 0,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', [
+            'karyawan_id' => $karyawanAktif->id,
+            'tanggal' => $targetTanggal,
+        ]);
+        $this->assertDatabaseMissing('jadwal_shifts', [
+            'karyawan_id' => $karyawanNonaktif->id,
+            'tanggal' => $targetTanggal,
+        ]);
+
+        // Jika seluruh karyawan dalam template sudah nonaktif, tidak ada jadwal baru yang dibuat
+        $karyawanAktif->update(['status' => StatusKaryawan::Nonaktif]);
+        $tanggalBerikutnya = now()->addDays(6)->toDateString();
+
+        $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
+            'tanggal_mulai' => $tanggalBerikutnya,
+            'tanggal_selesai' => $tanggalBerikutnya,
+            'rotasi_shift' => 0,
+        ])->assertRedirect()->assertInertiaFlash('toast.type', 'error');
+
+        $this->assertDatabaseMissing('jadwal_shifts', [
+            'tanggal' => $tanggalBerikutnya,
+        ]);
     }
 }

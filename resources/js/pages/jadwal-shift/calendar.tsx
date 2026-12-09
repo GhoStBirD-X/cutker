@@ -2597,7 +2597,11 @@ export default function JadwalShiftCalendar() {
                             shifts={shifts}
                             selectedDate={selectedDate}
                             tanggalLabel={tanggalTerpilihLabel}
-                            jumlahJadwalHariIni={jadwalTanggalTerpilih.length}
+                            jumlahJadwalHariIni={
+                                jadwalTanggalTerpilih.filter(
+                                    (j) => j.karyawan?.status !== 'nonaktif',
+                                ).length
+                            }
                             departemenId={filters.departemen_id}
                             onApplied={(tanggalMulai) => {
                                 if (tanggalMulai) {

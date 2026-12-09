@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\JadwalShift;
 
+use App\Enums\StatusKaryawan;
 use App\Models\HariLibur;
 use App\Models\JadwalShift;
+use App\Models\Karyawan;
 use App\Models\PosKerja;
 use App\Models\Shift;
 use Database\Seeders\RoleSeeder;
@@ -686,5 +688,51 @@ class JadwalShiftManagementTest extends TestCase
                 ->where('shifts.0.jam_selesai_jumat', '16:30')
                 ->where('hariLiburDates', ['2030-05-01'])
             );
+    }
+
+    public function test_index_excludes_nonaktif_karyawan_from_karyawan_options_but_keeps_existing_jadwals(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawanAktif = Karyawan::factory()->create(['status' => StatusKaryawan::Aktif]);
+        $karyawanNonaktif = Karyawan::factory()->nonaktif()->create();
+        $shift = Shift::factory()->create();
+        $tanggal = now()->startOfMonth()->addDays(2)->toDateString();
+
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawanNonaktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggal,
+        ]);
+
+        $this->actingAs($koordinator)
+            ->get(route('jadwal-shift.index', [
+                'bulan' => now()->month,
+                'tahun' => now()->year,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('jadwals', 1)
+                ->where('jadwals.0.karyawan_id', $karyawanNonaktif->id)
+                ->where('karyawans', fn ($karyawans) => collect($karyawans)->contains('id', $karyawanAktif->id)
+                    && ! collect($karyawans)->contains('id', $karyawanNonaktif->id))
+            );
+    }
+
+    public function test_store_rejects_nonaktif_karyawan(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawanAktif = Karyawan::factory()->create(['status' => StatusKaryawan::Aktif]);
+        $karyawanNonaktif = Karyawan::factory()->nonaktif()->create();
+        $shift = Shift::factory()->create();
+        $tanggal = now()->addDay()->toDateString();
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.store'), [
+            'karyawan_ids' => [$karyawanAktif->id, $karyawanNonaktif->id],
+            'shift_id' => $shift->id,
+            'tanggal_mulai' => $tanggal,
+            'tanggal_selesai' => $tanggal,
+        ])->assertSessionHasErrors('karyawan_ids');
+
+        $this->assertDatabaseCount('jadwal_shifts', 0);
     }
 }

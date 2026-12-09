@@ -238,22 +238,23 @@ export function JadwalShiftEditDialog({
                                     <Clock className="size-3.5 text-orange-600" />
                                     Penugasan OT Terpisah
                                 </span>
-                                {onTambahOtUntukKaryawan && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 gap-1 px-2 text-xs"
-                                        onClick={() => {
-                                            const target = jadwal;
-                                            handleOpenChange(false);
-                                            onTambahOtUntukKaryawan(target);
-                                        }}
-                                    >
-                                        <Plus className="size-3" />
-                                        Tambah OT
-                                    </Button>
-                                )}
+                                {onTambahOtUntukKaryawan &&
+                                    jadwal.karyawan?.status !== 'nonaktif' && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 px-2 text-xs"
+                                            onClick={() => {
+                                                const target = jadwal;
+                                                handleOpenChange(false);
+                                                onTambahOtUntukKaryawan(target);
+                                            }}
+                                        >
+                                            <Plus className="size-3" />
+                                            Tambah OT
+                                        </Button>
+                                    )}
                             </div>
                             {lemburKaryawanHariIni.length === 0 ? (
                                 <p className="text-[11px] text-muted-foreground">
