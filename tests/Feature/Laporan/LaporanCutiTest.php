@@ -2,13 +2,20 @@
 
 namespace Tests\Feature\Laporan;
 
+use App\Enums\StatusApproval;
+use App\Enums\StatusPengajuan;
 use App\Models\AlasanCuti;
+use App\Models\Approval;
+use App\Models\Departemen;
 use App\Models\HariLibur;
+use App\Models\Jabatan;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
+use App\Models\Karyawan;
 use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\Shift;
+use App\Services\ApprovalService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -295,5 +302,227 @@ class LaporanCutiTest extends TestCase
 
         $response->assertOk();
         $response->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_status_filter_supports_pending_non_pending_and_specific_status(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create([
+            'departemen_id' => $hrd->karyawan->departemen_id,
+            'jabatan_id' => $hrd->karyawan->jabatan_id,
+        ]);
+        $jenisCuti = JenisCuti::factory()->create();
+
+        $pending = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        $disetujui = PengajuanCuti::factory()->disetujui()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+        ]);
+        $ditolak = PengajuanCuti::factory()->ditolak()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+        ]);
+
+        // Filter hanya pending
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['status' => 'pending']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 1)
+                ->where('pengajuans.data.0.id', $pending->id)
+                ->where('cutiSummary.total', 3)
+                ->where('cutiSummary.pending', 1)
+                ->where('cutiSummary.non_pending', 2)
+                ->where('cutiSummary.disetujui', 1)
+                ->where('cutiSummary.ditolak', 1)
+            );
+
+        // Filter tidak pending (sudah diproses)
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['status' => 'non_pending']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 2)
+                ->where('pengajuans.data', fn ($rows) => collect($rows)->pluck('id')->sort()->values()->all() === collect([$disetujui->id, $ditolak->id])->sort()->values()->all())
+            );
+
+        // Filter status spesifik disetujui
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['status' => 'disetujui']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 1)
+                ->where('pengajuans.data.0.id', $disetujui->id)
+            );
+    }
+
+    public function test_approval_level_filter_and_summary_show_current_pending_stage(): void
+    {
+        $departemen = Departemen::factory()->create();
+        $jabatan = Jabatan::factory()->create();
+        $jenisCuti = JenisCuti::factory()->create();
+
+        $hrd = $this->karyawanUser('hrd', ['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+        $kabag = $this->karyawanUser('kepala_bagian', [
+            'nama' => 'Pak Budi Kabag',
+            'departemen_id' => $departemen->id,
+            'jabatan_id' => $jabatan->id,
+        ])->karyawan;
+        $manager = $this->karyawanUser('manager', ['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id])->karyawan;
+        $karyawan = Karyawan::factory()->create(['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+
+        $menungguKabag = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguKabag->id,
+            'approver_id' => $kabag->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Pending,
+        ]);
+
+        $menungguHrd = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguHrd->id,
+            'approver_id' => $kabag->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Disetujui,
+            'tanggal_approval' => now(),
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguHrd->id,
+            'approver_id' => $hrd->karyawan->id,
+            'level' => ApprovalService::LEVEL_HRD,
+            'status' => StatusApproval::Pending,
+        ]);
+
+        $menungguManager = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguManager->id,
+            'approver_id' => $kabag->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Disetujui,
+            'tanggal_approval' => now(),
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguManager->id,
+            'approver_id' => $hrd->karyawan->id,
+            'level' => ApprovalService::LEVEL_HRD,
+            'status' => StatusApproval::Disetujui,
+            'tanggal_approval' => now(),
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $menungguManager->id,
+            'approver_id' => $manager->id,
+            'level' => ApprovalService::LEVEL_MANAGER,
+            'status' => StatusApproval::Pending,
+        ]);
+
+        // Filter menunggu Kepala Bagian + verifikasi eager-loaded approvals & ringkasan per level
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['approval_level' => ApprovalService::LEVEL_KEPALA_BAGIAN]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 1)
+                ->where('pengajuans.data.0.id', $menungguKabag->id)
+                ->where('pengajuans.data.0.approvals.0.level', ApprovalService::LEVEL_KEPALA_BAGIAN)
+                ->where('pengajuans.data.0.approvals.0.status', StatusApproval::Pending->value)
+                ->where('pengajuans.data.0.approvals.0.approver.nama', 'Pak Budi Kabag')
+                ->where('cutiSummary.pending_per_level.1', 1)
+                ->where('cutiSummary.pending_per_level.2', 1)
+                ->where('cutiSummary.pending_per_level.3', 1)
+            );
+
+        // Filter menunggu HRD
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['approval_level' => ApprovalService::LEVEL_HRD]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 1)
+                ->where('pengajuans.data.0.id', $menungguHrd->id)
+                ->has('pengajuans.data.0.approvals', 2)
+            );
+
+        // Filter menunggu Manager
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', ['approval_level' => ApprovalService::LEVEL_MANAGER]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('pengajuans.data', 1)
+                ->where('pengajuans.data.0.id', $menungguManager->id)
+                ->has('pengajuans.data.0.approvals', 3)
+            );
+    }
+
+    public function test_exports_include_tahap_approval_and_respect_status_filter(): void
+    {
+        $departemen = Departemen::factory()->create();
+        $jabatan = Jabatan::factory()->create();
+        $jenisCuti = JenisCuti::factory()->create();
+
+        $hrd = $this->karyawanUser('hrd', ['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+        $kabag = $this->karyawanUser('kepala_bagian', [
+            'nama' => 'Ibu Sari Kabag',
+            'departemen_id' => $departemen->id,
+            'jabatan_id' => $jabatan->id,
+        ])->karyawan;
+        $karyawan = Karyawan::factory()->create(['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+
+        $pending = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'status' => StatusPengajuan::Pending,
+        ]);
+        Approval::factory()->create([
+            'pengajuan_cuti_id' => $pending->id,
+            'approver_id' => $kabag->id,
+            'level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            'status' => StatusApproval::Pending,
+        ]);
+
+        PengajuanCuti::factory()->disetujui()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+        ]);
+
+        $response = $this->actingAs($hrd)->get(route('laporan.export.excel', [
+            'status' => 'pending',
+            'approval_level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+        ]));
+
+        $response->assertOk();
+        $sheet = IOFactory::load($response->getFile()->getPathname())->getActiveSheet();
+
+        $this->assertSame('Tahap Approval', $sheet->getCell('M1')->getValue());
+        $this->assertSame('Menunggu Kepala Bagian (Ibu Sari Kabag)', $sheet->getCell('M2')->getValue());
+        $this->assertSame(2, $sheet->getHighestRow());
+
+        $view = $this->view('laporan.cuti-pdf', [
+            'pengajuans' => PengajuanCuti::query()
+                ->whereKey($pending->id)
+                ->with(['karyawan.departemen', 'jenisCuti', 'alasanCuti', 'approvals.approver'])
+                ->get(),
+            'filters' => [
+                'status' => 'pending',
+                'approval_level' => ApprovalService::LEVEL_KEPALA_BAGIAN,
+            ],
+        ]);
+
+        $view->assertSee('Tahap Approval');
+        $view->assertSee('Menunggu Kepala Bagian (Ibu Sari Kabag)');
     }
 }

@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\StatusApproval;
 use App\Enums\StatusPengajuan;
+use App\Services\ApprovalService;
 use Database\Factories\PengajuanCutiFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -103,5 +105,73 @@ class PengajuanCuti extends Model
     public function cutiMassal(): BelongsTo
     {
         return $this->belongsTo(CutiMassal::class);
+    }
+
+    /**
+     * Ringkasan singkat tahap approval saat ini untuk laporan dan ekspor.
+     */
+    public function ringkasanTahapApproval(): string
+    {
+        if ($this->status === StatusPengajuan::Ditampung) {
+            return 'Belum masuk approval (Ditampung)';
+        }
+
+        if ($this->cuti_massal_id !== null) {
+            return 'Cuti Massal (otomatis)';
+        }
+
+        $approvals = $this->approvals->sortBy('level')->values();
+
+        if ($this->status === StatusPengajuan::Pending) {
+            $pending = $approvals->firstWhere('status', StatusApproval::Pending);
+
+            if (! $pending) {
+                return 'Menunggu approval';
+            }
+
+            $levelLabel = ApprovalService::namaLevel($pending->level);
+
+            if ($pending->level === ApprovalService::LEVEL_KEPALA_BAGIAN && $pending->approver) {
+                return "Menunggu {$levelLabel} ({$pending->approver->nama})";
+            }
+
+            return "Menunggu {$levelLabel}";
+        }
+
+        if ($this->status === StatusPengajuan::Ditolak) {
+            $ditolak = $approvals->firstWhere('status', StatusApproval::Ditolak);
+
+            if (! $ditolak) {
+                return 'Ditolak';
+            }
+
+            $levelLabel = ApprovalService::namaLevel($ditolak->level);
+            $nama = $ditolak->approver?->nama;
+
+            return $nama ? "Ditolak {$levelLabel} ({$nama})" : "Ditolak {$levelLabel}";
+        }
+
+        if ($this->status === StatusPengajuan::Dibatalkan) {
+            return 'Dibatalkan pengaju';
+        }
+
+        if ($approvals->isEmpty()) {
+            return 'Disetujui otomatis';
+        }
+
+        $terakhir = $approvals->last();
+
+        if ($approvals->count() === 1 && $terakhir->level === ApprovalService::LEVEL_HRD) {
+            $nama = $terakhir->approver?->nama;
+
+            return $nama ? "Dicatat HRD ({$nama})" : 'Dicatat HRD';
+        }
+
+        $levelSelesai = $approvals
+            ->where('status', StatusApproval::Disetujui)
+            ->map(fn (Approval $approval): string => ApprovalService::namaLevel($approval->level))
+            ->implode(' → ');
+
+        return $levelSelesai !== '' ? "Selesai ({$levelSelesai})" : 'Disetujui';
     }
 }

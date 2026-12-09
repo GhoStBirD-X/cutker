@@ -20,6 +20,14 @@
         Dicetak: {{ now()->format('d M Y H:i') }}
         @if ($filters['dari'] ?? null) &middot; Dari: {{ $filters['dari'] }} @endif
         @if ($filters['sampai'] ?? null) &middot; Sampai: {{ $filters['sampai'] }} @endif
+        @if (($filters['status'] ?? null) === 'non_pending')
+            &middot; Status: Tidak Pending (Sudah Diproses)
+        @elseif ($filters['status'] ?? null)
+            &middot; Status: {{ \App\Enums\StatusPengajuan::tryFrom($filters['status'])?->label() ?? $filters['status'] }}
+        @endif
+        @if ($filters['approval_level'] ?? null)
+            &middot; Tahap: Menunggu {{ \App\Services\ApprovalService::namaLevel((int) $filters['approval_level']) }}
+        @endif
     </p>
 
     <table>
@@ -32,6 +40,7 @@
                 <th>Tanggal Selesai</th>
                 <th>Jumlah Hari</th>
                 <th>Status</th>
+                <th>Tahap Approval</th>
                 <th>Alasan</th>
             </tr>
         </thead>
@@ -45,6 +54,7 @@
                     <td>{{ $pengajuan->tanggal_selesai->toDateString() }}</td>
                     <td>{{ $pengajuan->jumlah_hari }}</td>
                     <td>{{ $pengajuan->status->label() }}</td>
+                    <td>{{ $pengajuan->ringkasanTahapApproval() }}</td>
                     <td>
                         @if ($pengajuan->alasanCuti)
                             <div class="sub-alasan">{{ $pengajuan->alasanCuti->nama_alasan }}</div>
@@ -57,7 +67,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="8">Tidak ada data pengajuan cuti pada periode ini.</td>
+                    <td colspan="9">Tidak ada data pengajuan cuti pada periode ini.</td>
                 </tr>
             @endforelse
         </tbody>

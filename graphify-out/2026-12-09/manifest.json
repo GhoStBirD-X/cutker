@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Approval/ApprovalController.php": {
-    "mtime": 1791792612.0141945,
-    "seen": 1791796944.9144802,
-    "ast_hash": "afc6fda205a5e73711076526e6f44a5f",
+    "mtime": 1796631268.961819,
+    "seen": 1796786759.4924188,
+    "ast_hash": "d745c8f978cacfb0aca8d8ae70c2d1c9",
     "semantic_hash": ""
   },
   "app/Http/Controllers/Concerns/HasPerPage.php": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Cuti/PengajuanCutiController.php": {
-    "mtime": 1793515158.0532856,
-    "seen": 1793515321.867359,
-    "ast_hash": "bcf4cb15262daed754e12faf9710da35",
+    "mtime": 1796629363.3974674,
+    "seen": 1796786759.4924526,
+    "ast_hash": "832dffe21b7ceafddc2b30b7f0b9e6d6",
     "semantic_hash": ""
   },
   "app/Http/Controllers/DashboardController.php": {
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/JadwalShift/JadwalShiftController.php": {
-    "mtime": 1796307819.3973916,
-    "seen": 1796308372.466568,
-    "ast_hash": "fcaa4c606b3d3cd3175ece0d44320613",
+    "mtime": 1796786608.8498604,
+    "seen": 1796786759.492464,
+    "ast_hash": "63db3ec4af1a238bc127a0a6ce996a18",
     "semantic_hash": ""
   },
   "app/Http/Controllers/Laporan/LaporanCutiController.php": {
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/StoreJadwalShiftRequest.php": {
-    "mtime": 1796270797.9953666,
-    "seen": 1796271223.070311,
-    "ast_hash": "283d9a62744950275099cd070af983b2",
+    "mtime": 1796786608.8978598,
+    "seen": 1796786759.4925702,
+    "ast_hash": "58899ff45be52852ae5707cfb2af9b2e",
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/UpdateLemburRequest.php": {
@@ -1704,15 +1704,15 @@
     "semantic_hash": ""
   },
   "resources/js/pages/approval/index.tsx": {
-    "mtime": 1791792612.0881824,
-    "seen": 1791796944.9151294,
-    "ast_hash": "80f32a84dbf8859302eaf6df8ede30ce",
+    "mtime": 1796631352.9755008,
+    "seen": 1796786759.4937818,
+    "ast_hash": "72e88b86d95d228c0985f146ffd9e635",
     "semantic_hash": ""
   },
   "resources/js/pages/approval/show.tsx": {
-    "mtime": 1792123123.5809085,
-    "seen": 1792123226.4476616,
-    "ast_hash": "270e3ab4044988013bbcfb9e3e9a48bc",
+    "mtime": 1796629446.6362832,
+    "seen": 1796786759.493785,
+    "ast_hash": "6a17c2ab1e86e72c0a3e701002b33779",
     "semantic_hash": ""
   },
   "resources/js/pages/auth/confirm-password.tsx": {
@@ -1758,9 +1758,9 @@
     "semantic_hash": ""
   },
   "resources/js/pages/cuti/index.tsx": {
-    "mtime": 1793515186.7177749,
-    "seen": 1793515321.8677096,
-    "ast_hash": "749ede2b0872bf54bc837304b3f61b82",
+    "mtime": 1796631269.020818,
+    "seen": 1796786759.493815,
+    "ast_hash": "b0c6758c263cbda3294d214c8afc72da",
     "semantic_hash": ""
   },
   "resources/js/pages/cuti/kompensasi/index.tsx": {
@@ -1794,9 +1794,9 @@
     "semantic_hash": ""
   },
   "resources/js/pages/cuti/show.tsx": {
-    "mtime": 1793515684.2338555,
-    "seen": 1793515769.545207,
-    "ast_hash": "758346e8df6ffe8ec7420577c3a43151",
+    "mtime": 1796629446.6042836,
+    "seen": 1796786759.4938405,
+    "ast_hash": "d65c1f99ec4c35887412e88a11375632",
     "semantic_hash": ""
   },
   "resources/js/pages/dashboard.tsx": {
@@ -1806,15 +1806,15 @@
     "semantic_hash": ""
   },
   "resources/js/pages/jadwal-shift/calendar.tsx": {
-    "mtime": 1796311765.0347445,
-    "seen": 1796311862.982789,
-    "ast_hash": "78a70e6b666ea0d9f9acd7de962b0824",
+    "mtime": 1796786623.0547554,
+    "seen": 1796786759.4938507,
+    "ast_hash": "9f80183c34ab2a71832a9a5300829333",
     "semantic_hash": ""
   },
   "resources/js/pages/laporan/index.tsx": {
-    "mtime": 1796311695.6047294,
-    "seen": 1796311862.9827917,
-    "ast_hash": "a809ffedf7d134bcc2014bd66bf98c9b",
+    "mtime": 1796629757.801867,
+    "seen": 1796786759.4938576,
+    "ast_hash": "423fca55aeb7c597fcee30d22e84f8d6",
     "semantic_hash": ""
   },
   "resources/js/pages/laporan/saldo-cuti-riwayat.tsx": {
@@ -1986,9 +1986,9 @@
     "semantic_hash": ""
   },
   "routes/cuti.php": {
-    "mtime": 1793515158.0537689,
-    "seen": 1793515321.867751,
-    "ast_hash": "9d0a73a31ea1086997af24473d303e9d",
+    "mtime": 1796629363.3694677,
+    "seen": 1796786759.4939718,
+    "ast_hash": "bb36e93761004b580c6bd9d6a7e913b2",
     "semantic_hash": ""
   },
   "routes/jadwal-shift.php": {
@@ -2154,9 +2154,9 @@
     "semantic_hash": ""
   },
   "tests/Feature/JadwalShift/JadwalShiftManagementTest.php": {
-    "mtime": 1796301759.7199123,
-    "seen": 1796301845.0257783,
-    "ast_hash": "3fa5a520c68c2be21182a80089cbcfb9",
+    "mtime": 1796786654.8777409,
+    "seen": 1796786759.4941292,
+    "ast_hash": "64f599acca7decc340849662a5a637e9",
     "semantic_hash": ""
   },
   "tests/Feature/Laporan/LaporanCutiTest.php": {
@@ -2904,15 +2904,15 @@
     "semantic_hash": ""
   },
   "resources/js/components/jadwal-shift-edit-dialog.tsx": {
-    "mtime": 1796311694.3367474,
-    "seen": 1796311862.9826374,
-    "ast_hash": "46f8adcdc887513850ad3d01e8c19b3b",
+    "mtime": 1796786623.0017555,
+    "seen": 1796786759.4934409,
+    "ast_hash": "838b7430997668dd56987c92b697dd1d",
     "semantic_hash": ""
   },
   "resources/js/components/jadwal-shift-print-sheet.tsx": {
-    "mtime": 1796311693.0807652,
-    "seen": 1796311862.98264,
-    "ast_hash": "f0dc42b2fedbac7ebedf9a264475cc47",
+    "mtime": 1796628302.6400738,
+    "seen": 1796786759.4934564,
+    "ast_hash": "93df37b60a0e2a5045d5010422b11331",
     "semantic_hash": ""
   },
   "resources/js/components/jadwal-shift-sel-dialog.tsx": {
@@ -2928,9 +2928,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/JadwalShift/TemplateJadwalShiftController.php": {
-    "mtime": 1796285105.7182345,
-    "seen": 1796285521.924732,
-    "ast_hash": "80447125aef8aeaa170f2312850fe8f0",
+    "mtime": 1796786608.960859,
+    "seen": 1796786759.4924736,
+    "ast_hash": "35e92a144d6acd743525040f1ac341a5",
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/StoreTemplateJadwalShiftRequest.php": {
@@ -2940,9 +2940,9 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/TerapkanTemplateJadwalShiftRequest.php": {
-    "mtime": 1796285104.2472572,
-    "seen": 1796285521.9247644,
-    "ast_hash": "a04171082be8e7474df129a927d970ac",
+    "mtime": 1796623791.3741271,
+    "seen": 1796786759.4925823,
+    "ast_hash": "98514a416983b48e55c12187f16b19e8",
     "semantic_hash": ""
   },
   "app/Models/TemplateJadwalShift.php": {
@@ -2970,15 +2970,15 @@
     "semantic_hash": ""
   },
   "resources/js/components/jadwal-shift-template-dialog.tsx": {
-    "mtime": 1796285176.7961419,
-    "seen": 1796285521.9250286,
-    "ast_hash": "5fb18a2c33b2c116b52b3f3e85201798",
+    "mtime": 1796623823.366718,
+    "seen": 1796786759.4934638,
+    "ast_hash": "eeb55862d3a2a98bca8cbba000131d4f",
     "semantic_hash": ""
   },
   "tests/Feature/JadwalShift/TemplateJadwalShiftTest.php": {
-    "mtime": 1796285428.3602748,
-    "seen": 1796285521.9252515,
-    "ast_hash": "18466be338042d42938bebb6aa73f294",
+    "mtime": 1796786654.944741,
+    "seen": 1796786759.494136,
+    "ast_hash": "f1330dea7afdbdfb0db23fd64d496f94",
     "semantic_hash": ""
   },
   "app/Enums/StatusIzinLembur.php": {
@@ -3102,9 +3102,9 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/StoreLemburRequest.php": {
-    "mtime": 1796307687.6012123,
-    "seen": 1796308372.4665933,
-    "ast_hash": "954f2ad74a4d6e3037ba983242a527e8",
+    "mtime": 1796786608.9988587,
+    "seen": 1796786759.4925745,
+    "ast_hash": "21e26465152e0aec247adcecbb5c2552",
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/UpdateLemburEntryRequest.php": {
@@ -3144,15 +3144,33 @@
     "semantic_hash": ""
   },
   "tests/Feature/JadwalShift/LemburTerpisahTest.php": {
-    "mtime": 1796311801.456228,
-    "seen": 1796311862.9828932,
-    "ast_hash": "6cf19bf24093b0cdfee3b34d4002d346",
+    "mtime": 1796786655.0327408,
+    "seen": 1796786759.4941328,
+    "ast_hash": "9b5c466c6741a8996c3c1d399e244ea6",
     "semantic_hash": ""
   },
   "database/migrations/2026_12_03_152524_alter_jam_lembur_precision_to_four_decimals.php": {
     "mtime": 1796311582.3783355,
     "seen": 1796311862.9825833,
     "ast_hash": "ca42ba085e857c5e228859d0794d9387",
+    "semantic_hash": ""
+  },
+  "resources/js/components/jadwal-shift-print-dialog.tsx": {
+    "mtime": 1796628302.684073,
+    "seen": 1796786759.493451,
+    "ast_hash": "103b78ba10408ecb4f27622fccb7abe7",
+    "semantic_hash": ""
+  },
+  "resources/views/cuti/surat-pdf.blade.php": {
+    "mtime": 1796629363.4324667,
+    "seen": 1796786759.493953,
+    "ast_hash": "d123e45121097fd1ce575db97c6b79a1",
+    "semantic_hash": ""
+  },
+  "tests/Feature/Cuti/SuratCutiPdfTest.php": {
+    "mtime": 1796631307.4152155,
+    "seen": 1796786759.4941015,
+    "ast_hash": "07754c7310701fcb2401f8fa37f314d3",
     "semantic_hash": ""
   },
   "package-lock.json": {
