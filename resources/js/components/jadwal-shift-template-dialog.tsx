@@ -1,11 +1,12 @@
 import { router, useForm } from '@inertiajs/react';
 import { CalendarPlus, Copy, RotateCw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import TemplateJadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/TemplateJadwalShiftController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -54,7 +55,7 @@ function rentangSeninJumat(
     };
 }
 
-const ROTASI_TUKAR_1_3_ACAK_2 = 'tukar_1_3_acak_2';
+const ROTASI_TUKAR_1_3_PILIH_2 = 'tukar_1_3_pilih_2';
 
 function labelRotasiShift(shifts: Shift[], rotasi: number): string {
     if (rotasi === 0) {
@@ -75,12 +76,12 @@ function labelRotasiShift(shifts: Shift[], rotasi: number): string {
     return `Geser +${rotasi} shift (${contoh})`;
 }
 
-function labelRotasiTukar13Acak2(shifts: Shift[]): string {
+function labelRotasiTukar13Pilih2(shifts: Shift[]): string {
     if (shifts.length < 3) {
-        return 'Tukar Shift 1 ↔ 3 & Shift 2 acak 3 orang';
+        return 'Tukar Shift 1 ↔ 3 (opsional pilih Shift 2)';
     }
 
-    return `Tukar Shift 1 ↔ 3 & Shift 2 acak (${shifts[0].nama_shift} ↔ ${shifts[2].nama_shift}, ${shifts[1].nama_shift} 3 org acak)`;
+    return `Tukar ${shifts[0].nama_shift} ↔ ${shifts[2].nama_shift} (opsional pilih orang ke ${shifts[1].nama_shift})`;
 }
 
 export function JadwalShiftTemplateDialog({
@@ -97,6 +98,7 @@ export function JadwalShiftTemplateDialog({
     const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(
         null,
     );
+    const [cariShift1, setCariShift1] = useState('');
 
     const saveForm = useForm({
         nama: '',
@@ -109,6 +111,7 @@ export function JadwalShiftTemplateDialog({
         tanggal_mulai: selectedDate,
         tanggal_selesai: selectedDate,
         rotasi_shift: '0',
+        shift_2_item_ids: [] as number[],
     });
 
     const handleOpenChange = (nextOpen: boolean) => {
@@ -127,8 +130,10 @@ export function JadwalShiftTemplateDialog({
                 tanggal_mulai: mingguDepan.mulai,
                 tanggal_selesai: mingguDepan.selesai,
                 rotasi_shift: '0',
+                shift_2_item_ids: [],
             });
             setSelectedTemplateId(templates[0]?.id ?? null);
+            setCariShift1('');
         }
 
         onOpenChange(nextOpen);
@@ -156,6 +161,64 @@ export function JadwalShiftTemplateDialog({
         templates[0] ??
         null;
 
+    const shift1Id = shifts[0]?.id ?? null;
+
+    const kandidatShift1 = useMemo(() => {
+        if (!activeTemplate?.items || shift1Id === null) {
+            return [];
+        }
+
+        const kata = cariShift1.trim().toLowerCase();
+
+        return activeTemplate.items
+            .filter((item) => item.shift_id === shift1Id)
+            .map((item) => {
+                const nama =
+                    item.karyawan?.nama ?? item.peserta_ojt?.nama ?? 'Peserta';
+                const simbol =
+                    item.karyawan?.simbol ?? item.peserta_ojt?.simbol ?? null;
+                const isOjt = item.peserta_ojt_id !== null;
+                const posNama = item.pos_kerja?.nama_pos ?? null;
+
+                return {
+                    id: item.id,
+                    nama,
+                    simbol,
+                    nip: item.karyawan?.nip ?? null,
+                    isOjt,
+                    posNama,
+                };
+            })
+            .filter(
+                (k) =>
+                    kata === '' ||
+                    k.nama.toLowerCase().includes(kata) ||
+                    (k.posNama ?? '').toLowerCase().includes(kata) ||
+                    (k.nip ?? '').toLowerCase().includes(kata),
+            )
+            .sort(
+                (a, b) =>
+                    (a.posNama ?? 'ZZZ').localeCompare(b.posNama ?? 'ZZZ') ||
+                    a.nama.localeCompare(b.nama),
+            );
+    }, [activeTemplate, shift1Id, cariShift1]);
+
+    const toggleShift2Item = (itemId: number) => {
+        const current = applyForm.data.shift_2_item_ids;
+        applyForm.setData(
+            'shift_2_item_ids',
+            current.includes(itemId)
+                ? current.filter((id) => id !== itemId)
+                : [...current, itemId],
+        );
+    };
+
+    const pilihTemplate = (templateId: number) => {
+        setSelectedTemplateId(templateId);
+        setCariShift1('');
+        applyForm.setData('shift_2_item_ids', []);
+    };
+
     const submitApply = (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -164,6 +227,14 @@ export function JadwalShiftTemplateDialog({
         }
 
         const tanggalMulai = applyForm.data.tanggal_mulai;
+
+        applyForm.transform((formData) => ({
+            ...formData,
+            shift_2_item_ids:
+                formData.rotasi_shift === ROTASI_TUKAR_1_3_PILIH_2
+                    ? formData.shift_2_item_ids
+                    : [],
+        }));
 
         applyForm.post(
             TemplateJadwalShiftController.terapkan.url(activeTemplate.id),
@@ -194,6 +265,7 @@ export function JadwalShiftTemplateDialog({
                     onSuccess: () => {
                         if (selectedTemplateId === template.id) {
                             setSelectedTemplateId(null);
+                            applyForm.setData('shift_2_item_ids', []);
                         }
                     },
                 },
@@ -214,6 +286,10 @@ export function JadwalShiftTemplateDialog({
         (_, idx) => idx,
     );
 
+    const isTukar13 =
+        applyForm.data.rotasi_shift === ROTASI_TUKAR_1_3_PILIH_2 &&
+        shifts.length >= 3;
+
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -225,7 +301,7 @@ export function JadwalShiftTemplateDialog({
                     <DialogDescription>
                         Simpan susunan jadwal hari ini sebagai template pola
                         shift, lalu terapkan ke minggu berikutnya (termasuk opsi
-                        rotasi shift otomatis).
+                        rotasi shift).
                     </DialogDescription>
                 </DialogHeader>
 
@@ -323,7 +399,7 @@ export function JadwalShiftTemplateDialog({
                                                     type="button"
                                                     className="min-w-0 flex-1 text-left"
                                                     onClick={() =>
-                                                        setSelectedTemplateId(
+                                                        pilihTemplate(
                                                             template.id,
                                                         )
                                                     }
@@ -381,7 +457,7 @@ export function JadwalShiftTemplateDialog({
                                                     {activeTemplate.nama}
                                                 </span>{' '}
                                                 ({activeTemplate.items_count}{' '}
-                                                karyawan)
+                                                orang)
                                             </div>
                                             <div className="flex flex-wrap gap-1">
                                                 <Button
@@ -498,7 +574,7 @@ export function JadwalShiftTemplateDialog({
                                             </div>
                                         </div>
 
-                                        <div className="grid gap-1">
+                                        <div className="grid gap-1.5">
                                             <Label
                                                 htmlFor="apply_rotasi_shift"
                                                 className="flex items-center gap-1.5 text-xs"
@@ -511,12 +587,22 @@ export function JadwalShiftTemplateDialog({
                                                 value={
                                                     applyForm.data.rotasi_shift
                                                 }
-                                                onChange={(e) =>
+                                                onChange={(e) => {
+                                                    const nextRotasi =
+                                                        e.target.value;
                                                     applyForm.setData(
-                                                        'rotasi_shift',
-                                                        e.target.value,
-                                                    )
-                                                }
+                                                        (prev) => ({
+                                                            ...prev,
+                                                            rotasi_shift:
+                                                                nextRotasi,
+                                                            shift_2_item_ids:
+                                                                nextRotasi ===
+                                                                ROTASI_TUKAR_1_3_PILIH_2
+                                                                    ? prev.shift_2_item_ids
+                                                                    : [],
+                                                        }),
+                                                    );
+                                                }}
                                             >
                                                 {opsiRotasi.map((r) => (
                                                     <option key={r} value={r}>
@@ -529,87 +615,196 @@ export function JadwalShiftTemplateDialog({
                                                 {shifts.length >= 3 && (
                                                     <option
                                                         value={
-                                                            ROTASI_TUKAR_1_3_ACAK_2
+                                                            ROTASI_TUKAR_1_3_PILIH_2
                                                         }
                                                     >
-                                                        {labelRotasiTukar13Acak2(
+                                                        {labelRotasiTukar13Pilih2(
                                                             shifts,
                                                         )}
                                                     </option>
                                                 )}
                                             </NativeSelect>
-                                            {applyForm.data.rotasi_shift ===
-                                                ROTASI_TUKAR_1_3_ACAK_2 &&
-                                                shifts.length >= 3 && (
-                                                    <div className="rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2 text-xs text-muted-foreground">
+
+                                            {isTukar13 && (
+                                                <div className="space-y-2 rounded-md border border-primary/20 bg-background p-2.5 text-xs">
+                                                    <div className="space-y-0.5 text-muted-foreground">
                                                         <p className="font-medium text-foreground">
-                                                            Aturan rotasi ini:
+                                                            Pilih orang dari{' '}
+                                                            {
+                                                                shifts[0]
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            untuk dipindahkan ke{' '}
+                                                            {
+                                                                shifts[1]
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            (opsional):
                                                         </p>
-                                                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                                                            <li>
-                                                                {
-                                                                    shifts[0]
-                                                                        .nama_shift
-                                                                }{' '}
-                                                                →{' '}
-                                                                {
-                                                                    shifts[2]
-                                                                        .nama_shift
-                                                                }
-                                                                ,{' '}
-                                                                {
-                                                                    shifts[2]
-                                                                        .nama_shift
-                                                                }{' '}
-                                                                →{' '}
-                                                                {
-                                                                    shifts[0]
-                                                                        .nama_shift
-                                                                }
-                                                                , dan{' '}
-                                                                {
-                                                                    shifts[1]
-                                                                        .nama_shift
-                                                                }{' '}
-                                                                lama →{' '}
-                                                                {
-                                                                    shifts[2]
-                                                                        .nama_shift
-                                                                }
-                                                                .
-                                                            </li>
-                                                            <li>
-                                                                {
-                                                                    shifts[1]
-                                                                        .nama_shift
-                                                                }{' '}
-                                                                baru diisi 3
-                                                                orang acak dari{' '}
-                                                                {
-                                                                    shifts[0]
-                                                                        .nama_shift
-                                                                }{' '}
-                                                                sebelumnya: 1
-                                                                orang pos{' '}
-                                                                <span className="font-medium text-foreground">
-                                                                    Buffing 1
-                                                                </span>
-                                                                , 1 orang pos{' '}
-                                                                <span className="font-medium text-foreground">
-                                                                    Buffing 2
-                                                                </span>
-                                                                , dan 1 orang
-                                                                pos{' '}
-                                                                <span className="font-medium text-foreground">
-                                                                    Final
-                                                                </span>{' '}
-                                                                (tetap sama
-                                                                selama rentang
-                                                                tanggal).
-                                                            </li>
-                                                        </ul>
+                                                        <p className="text-[11px]">
+                                                            Jika tidak ada yang
+                                                            dipilih, seluruh{' '}
+                                                            {
+                                                                shifts[0]
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            →{' '}
+                                                            {
+                                                                shifts[2]
+                                                                    .nama_shift
+                                                            }
+                                                            ,{' '}
+                                                            {
+                                                                shifts[2]
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            →{' '}
+                                                            {
+                                                                shifts[0]
+                                                                    .nama_shift
+                                                            }
+                                                            , dan{' '}
+                                                            {
+                                                                shifts[1]
+                                                                    .nama_shift
+                                                            }{' '}
+                                                            lama →{' '}
+                                                            {
+                                                                shifts[2]
+                                                                    .nama_shift
+                                                            }
+                                                            .
+                                                        </p>
                                                     </div>
-                                                )}
+
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <Input
+                                                            value={cariShift1}
+                                                            onChange={(e) =>
+                                                                setCariShift1(
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            placeholder={`Cari nama atau pos di ${shifts[0].nama_shift}...`}
+                                                            className="h-7 flex-1 text-xs"
+                                                        />
+                                                        <div className="flex items-center gap-1.5">
+                                                            <Badge
+                                                                variant={
+                                                                    applyForm
+                                                                        .data
+                                                                        .shift_2_item_ids
+                                                                        .length >
+                                                                    0
+                                                                        ? 'default'
+                                                                        : 'secondary'
+                                                                }
+                                                                className="h-6 text-[11px]"
+                                                            >
+                                                                {
+                                                                    applyForm
+                                                                        .data
+                                                                        .shift_2_item_ids
+                                                                        .length
+                                                                }{' '}
+                                                                ke{' '}
+                                                                {
+                                                                    shifts[1]
+                                                                        .nama_shift
+                                                                }
+                                                            </Badge>
+                                                            {applyForm.data
+                                                                .shift_2_item_ids
+                                                                .length > 0 && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-6 px-1.5 text-[11px]"
+                                                                    onClick={() =>
+                                                                        applyForm.setData(
+                                                                            'shift_2_item_ids',
+                                                                            [],
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    Reset
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="max-h-40 divide-y overflow-y-auto rounded border">
+                                                        {kandidatShift1.length ===
+                                                        0 ? (
+                                                            <p className="p-2 text-center text-[11px] text-muted-foreground">
+                                                                Tidak ada
+                                                                peserta{' '}
+                                                                {
+                                                                    shifts[0]
+                                                                        .nama_shift
+                                                                }{' '}
+                                                                yang cocok.
+                                                            </p>
+                                                        ) : (
+                                                            kandidatShift1.map(
+                                                                (k) => (
+                                                                    <label
+                                                                        key={
+                                                                            k.id
+                                                                        }
+                                                                        className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-accent"
+                                                                    >
+                                                                        <div className="flex min-w-0 items-center gap-2">
+                                                                            <Checkbox
+                                                                                checked={applyForm.data.shift_2_item_ids.includes(
+                                                                                    k.id,
+                                                                                )}
+                                                                                onCheckedChange={() =>
+                                                                                    toggleShift2Item(
+                                                                                        k.id,
+                                                                                    )
+                                                                                }
+                                                                            />
+                                                                            <span className="truncate font-medium">
+                                                                                {
+                                                                                    k.nama
+                                                                                }
+                                                                                {k.simbol
+                                                                                    ? ` ${k.simbol}`
+                                                                                    : ''}
+                                                                            </span>
+                                                                            {k.isOjt && (
+                                                                                <Badge
+                                                                                    variant="outline"
+                                                                                    className="h-4 border-teal-300 bg-teal-50 px-1 text-[9px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                                                >
+                                                                                    OJT
+                                                                                </Badge>
+                                                                            )}
+                                                                        </div>
+                                                                        {k.posNama && (
+                                                                            <span className="shrink-0 truncate text-[11px] text-muted-foreground">
+                                                                                {
+                                                                                    k.posNama
+                                                                                }
+                                                                            </span>
+                                                                        )}
+                                                                    </label>
+                                                                ),
+                                                            )
+                                                        )}
+                                                    </div>
+                                                    <InputError
+                                                        message={
+                                                            applyForm.errors
+                                                                .shift_2_item_ids
+                                                        }
+                                                    />
+                                                </div>
+                                            )}
+
                                             <InputError
                                                 message={
                                                     applyForm.errors

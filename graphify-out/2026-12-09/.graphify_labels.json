@@ -48,7 +48,6 @@
   "153": "2026_08_27_141757_create_jadwal_shifts_table.php",
   "157": "placeholder-pattern.tsx",
   "161": "2026_09_05_172002_add_khusus_gender_ke_jenis_cutis_table.php",
-  "162": "2026_09_05_172010_drop_unique_tahun_dari_saldo_cutis_table.php",
   "165": "2026_10_09_011032_add_avatar_path_to_users_table.php",
   "167": "setup-deploy-info.sh",
   "179": "CutiMassalTest"

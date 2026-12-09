@@ -8,6 +8,7 @@ use App\Models\Departemen;
 use App\Models\Jabatan;
 use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\PesertaOjt;
 use App\Models\PosKerja;
 use App\Models\Shift;
 use App\Models\TemplateJadwalShift;
@@ -136,7 +137,7 @@ class TemplateJadwalShiftTest extends TestCase
         ]);
     }
 
-    public function test_apply_template_with_tukar_1_3_acak_2_swaps_shifts_and_picks_3_random_consistent_across_range(): void
+    public function test_apply_template_with_tukar_1_3_pilih_2_moves_only_selected_shift_1_to_shift_2(): void
     {
         $hrd = $this->karyawanUser('hrd');
 
@@ -144,14 +145,9 @@ class TemplateJadwalShiftTest extends TestCase
         $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
         $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
 
-        $posBuf1A = PosKerja::factory()->create(['nama_pos' => 'Buf.1 CG 2DP (Before Mach)']);
-        $posBuf1B = PosKerja::factory()->create(['nama_pos' => 'Buf.1 CG 63 (Sander)']);
-        $posBuf2A = PosKerja::factory()->create(['nama_pos' => 'Buffing 2 CG 54(pos 1)']);
-        $posBuf2B = PosKerja::factory()->create(['nama_pos' => 'Buffing 2 CG BYW(pos 2)']);
-        $posFinalA = PosKerja::factory()->create(['nama_pos' => 'Final CG 2DP']);
-        $posFinalB = PosKerja::factory()->create(['nama_pos' => 'Final UB BJM']);
-        $posMachining = PosKerja::factory()->create(['nama_pos' => 'Machining CG line 01']);
-        $posBufOuter = PosKerja::factory()->create(['nama_pos' => 'Buffing Outer Tube']);
+        $posA = PosKerja::factory()->create(['nama_pos' => 'Buf.1 CG 2DP']);
+        $posB = PosKerja::factory()->create(['nama_pos' => 'Final CG 2DP']);
+        $posC = PosKerja::factory()->create(['nama_pos' => 'Machining CG line 01']);
 
         $departemen = Departemen::factory()->create();
         $jabatan = Jabatan::factory()->create();
@@ -160,104 +156,80 @@ class TemplateJadwalShiftTest extends TestCase
             'jabatan_id' => $jabatan->id,
         ]);
 
-        // Shift 1 (Pagi): 2 Buffing 1, 2 Buffing 2, 2 Final, 2 non-eligible pos
-        $kBuf1A = $buatKaryawan();
-        $kBuf1B = $buatKaryawan();
-        $kBuf2A = $buatKaryawan();
-        $kBuf2B = $buatKaryawan();
-        $kFinalA = $buatKaryawan();
-        $kFinalB = $buatKaryawan();
-        $kMachining = $buatKaryawan();
-        $kBufOuter = $buatKaryawan();
+        $kShift1DipilihA = $buatKaryawan();
+        $kShift1DipilihB = $buatKaryawan();
+        $kShift1Lainnya = $buatKaryawan();
+        $kShift2Lama = $buatKaryawan();
+        $kShift3Lama = $buatKaryawan();
 
-        // Shift 2 (Siang) lama & Shift 3 (Malam) lama
-        $kSiangLama = $buatKaryawan();
-        $kMalamLama = $buatKaryawan();
-
-        $template = TemplateJadwalShift::query()->create(['nama' => 'Pola Tukar 1-3 Acak 2']);
-        $template->items()->createMany([
-            ['karyawan_id' => $kBuf1A->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBuf1A->id],
-            ['karyawan_id' => $kBuf1B->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBuf1B->id],
-            ['karyawan_id' => $kBuf2A->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBuf2A->id],
-            ['karyawan_id' => $kBuf2B->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBuf2B->id],
-            ['karyawan_id' => $kFinalA->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posFinalA->id],
-            ['karyawan_id' => $kFinalB->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posFinalB->id],
-            ['karyawan_id' => $kMachining->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posMachining->id],
-            ['karyawan_id' => $kBufOuter->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBufOuter->id],
-            ['karyawan_id' => $kSiangLama->id, 'shift_id' => $shiftSiang->id, 'pos_kerja_id' => $posBuf1A->id],
-            ['karyawan_id' => $kMalamLama->id, 'shift_id' => $shiftMalam->id, 'pos_kerja_id' => $posFinalA->id],
-        ]);
+        $template = TemplateJadwalShift::query()->create(['nama' => 'Pola Tukar 1-3 Pilih 2']);
+        $itemDipilihA = $template->items()->create(['karyawan_id' => $kShift1DipilihA->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posA->id]);
+        $itemDipilihB = $template->items()->create(['karyawan_id' => $kShift1DipilihB->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posB->id]);
+        $template->items()->create(['karyawan_id' => $kShift1Lainnya->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posC->id]);
+        $template->items()->create(['karyawan_id' => $kShift2Lama->id, 'shift_id' => $shiftSiang->id, 'pos_kerja_id' => $posA->id]);
+        $itemShift3 = $template->items()->create(['karyawan_id' => $kShift3Lama->id, 'shift_id' => $shiftMalam->id, 'pos_kerja_id' => $posB->id]);
 
         $mulai = now()->addWeek()->startOfWeek();
         $selesai = $mulai->copy()->addDays(2);
 
+        // Memilih peserta bukan Shift 1 ditolak
         $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
             'tanggal_mulai' => $mulai->toDateString(),
             'tanggal_selesai' => $selesai->toDateString(),
-            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_ACAK_2,
+            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_PILIH_2,
+            'shift_2_item_ids' => [$itemShift3->id],
+        ])->assertSessionHasErrors('shift_2_item_ids');
+
+        // Memilih tepat 2 orang dari Shift 1 ke Shift 2
+        $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
+            'tanggal_mulai' => $mulai->toDateString(),
+            'tanggal_selesai' => $selesai->toDateString(),
+            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_PILIH_2,
+            'shift_2_item_ids' => [$itemDipilihA->id, $itemDipilihB->id],
         ])->assertRedirect()->assertSessionDoesntHaveErrors();
 
-        $hari1 = $mulai->toDateString();
-        $hari2 = $mulai->copy()->addDay()->toDateString();
-        $hari3 = $selesai->toDateString();
-
-        // Shift 2 baru berisi tepat 3 orang: 1 dari Buffing 1, 1 dari Buffing 2, 1 dari Final
-        $shift2Hari1 = JadwalShift::query()
-            ->whereDate('tanggal', $hari1)
-            ->where('shift_id', $shiftSiang->id)
-            ->pluck('karyawan_id')
-            ->sort()
-            ->values()
-            ->all();
-
-        $this->assertCount(3, $shift2Hari1);
-        $this->assertCount(1, array_intersect($shift2Hari1, [$kBuf1A->id, $kBuf1B->id]));
-        $this->assertCount(1, array_intersect($shift2Hari1, [$kBuf2A->id, $kBuf2B->id]));
-        $this->assertCount(1, array_intersect($shift2Hari1, [$kFinalA->id, $kFinalB->id]));
-
-        // 3 orang yang sama tetap berada di Shift 2 selama rentang tanggal
-        foreach ([$hari2, $hari3] as $hari) {
-            $shift2HariIni = JadwalShift::query()
-                ->whereDate('tanggal', $hari)
-                ->where('shift_id', $shiftSiang->id)
-                ->pluck('karyawan_id')
-                ->sort()
-                ->values()
-                ->all();
-
-            $this->assertSame($shift2Hari1, $shift2HariIni);
-        }
-
-        // Shift 3 lama -> Shift 1 baru (hanya kMalamLama)
-        $this->assertDatabaseHas('jadwal_shifts', [
-            'karyawan_id' => $kMalamLama->id,
-            'shift_id' => $shiftPagi->id,
-            'pos_kerja_id' => $posFinalA->id,
-            'tanggal' => $hari1,
-        ]);
-
-        // Shift 2 lama & Shift 1 non-kandidat -> Shift 3 baru
         foreach ([
-            [$kSiangLama->id, $posBuf1A->id],
-            [$kMachining->id, $posMachining->id],
-            [$kBufOuter->id, $posBufOuter->id],
-        ] as [$karyawanId, $posId]) {
+            $mulai->toDateString(),
+            $mulai->copy()->addDay()->toDateString(),
+            $selesai->toDateString(),
+        ] as $hari) {
+            // 2 orang yang dipilih -> Shift 2
             $this->assertDatabaseHas('jadwal_shifts', [
-                'karyawan_id' => $karyawanId,
+                'karyawan_id' => $kShift1DipilihA->id,
+                'shift_id' => $shiftSiang->id,
+                'pos_kerja_id' => $posA->id,
+                'tanggal' => $hari,
+            ]);
+            $this->assertDatabaseHas('jadwal_shifts', [
+                'karyawan_id' => $kShift1DipilihB->id,
+                'shift_id' => $shiftSiang->id,
+                'pos_kerja_id' => $posB->id,
+                'tanggal' => $hari,
+            ]);
+            // Sisa Shift 1 & Shift 2 lama -> Shift 3
+            $this->assertDatabaseHas('jadwal_shifts', [
+                'karyawan_id' => $kShift1Lainnya->id,
                 'shift_id' => $shiftMalam->id,
-                'pos_kerja_id' => $posId,
-                'tanggal' => $hari1,
+                'pos_kerja_id' => $posC->id,
+                'tanggal' => $hari,
+            ]);
+            $this->assertDatabaseHas('jadwal_shifts', [
+                'karyawan_id' => $kShift2Lama->id,
+                'shift_id' => $shiftMalam->id,
+                'pos_kerja_id' => $posA->id,
+                'tanggal' => $hari,
+            ]);
+            // Shift 3 lama -> Shift 1
+            $this->assertDatabaseHas('jadwal_shifts', [
+                'karyawan_id' => $kShift3Lama->id,
+                'shift_id' => $shiftPagi->id,
+                'pos_kerja_id' => $posB->id,
+                'tanggal' => $hari,
             ]);
         }
-
-        // Total di Shift 3 pada hari 1 = 3 sisa kandidat Shift 1 + 2 non-kandidat Shift 1 + 1 Shift 2 lama = 6 orang
-        $this->assertSame(
-            6,
-            JadwalShift::query()->whereDate('tanggal', $hari1)->where('shift_id', $shiftMalam->id)->count(),
-        );
     }
 
-    public function test_apply_template_with_tukar_1_3_acak_2_handles_partial_categories_gracefully(): void
+    public function test_apply_template_with_tukar_1_3_without_shift_2_selection_only_swaps_shift_1_and_3(): void
     {
         $hrd = $this->karyawanUser('hrd');
 
@@ -265,41 +237,54 @@ class TemplateJadwalShiftTest extends TestCase
         $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
         $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
 
-        $posBuf1 = PosKerja::factory()->create(['nama_pos' => 'Buffing 1 Line A']);
-        $posMachining = PosKerja::factory()->create(['nama_pos' => 'Machining UB B74']);
+        $posA = PosKerja::factory()->create(['nama_pos' => 'Buffing 1 Line A']);
+        $posB = PosKerja::factory()->create(['nama_pos' => 'Machining UB B74']);
 
-        $kBuf1 = $this->karyawanUser('karyawan')->karyawan;
-        $kMachining = $this->karyawanUser('karyawan')->karyawan;
+        $departemen = Departemen::factory()->create();
+        $jabatan = Jabatan::factory()->create();
 
-        $template = TemplateJadwalShift::query()->create(['nama' => 'Pola Parsial']);
+        $kShift1 = Karyawan::factory()->create(['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+        $kShift2 = Karyawan::factory()->create(['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+        $kShift3 = Karyawan::factory()->create(['departemen_id' => $departemen->id, 'jabatan_id' => $jabatan->id]);
+
+        $template = TemplateJadwalShift::query()->create(['nama' => 'Pola Tukar 1-3 Saja']);
         $template->items()->createMany([
-            ['karyawan_id' => $kBuf1->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posBuf1->id],
-            ['karyawan_id' => $kMachining->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posMachining->id],
+            ['karyawan_id' => $kShift1->id, 'shift_id' => $shiftPagi->id, 'pos_kerja_id' => $posA->id],
+            ['karyawan_id' => $kShift2->id, 'shift_id' => $shiftSiang->id, 'pos_kerja_id' => $posA->id],
+            ['karyawan_id' => $kShift3->id, 'shift_id' => $shiftMalam->id, 'pos_kerja_id' => $posB->id],
         ]);
 
         $targetTanggal = now()->addDays(4)->toDateString();
 
+        // Tanpa shift_2_item_ids -> tidak ada yang ke Shift 2 (murni Shift 1 -> Shift 3, Shift 2 -> Shift 3, Shift 3 -> Shift 1)
         $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
             'tanggal_mulai' => $targetTanggal,
             'tanggal_selesai' => $targetTanggal,
-            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_ACAK_2,
+            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_PILIH_2,
         ])->assertRedirect()->assertSessionDoesntHaveErrors();
 
+        $this->assertSame(
+            0,
+            JadwalShift::query()->whereDate('tanggal', $targetTanggal)->where('shift_id', $shiftSiang->id)->count(),
+        );
         $this->assertDatabaseHas('jadwal_shifts', [
-            'karyawan_id' => $kBuf1->id,
-            'shift_id' => $shiftSiang->id,
-            'pos_kerja_id' => $posBuf1->id,
+            'karyawan_id' => $kShift1->id,
+            'shift_id' => $shiftMalam->id,
             'tanggal' => $targetTanggal,
         ]);
         $this->assertDatabaseHas('jadwal_shifts', [
-            'karyawan_id' => $kMachining->id,
+            'karyawan_id' => $kShift2->id,
             'shift_id' => $shiftMalam->id,
-            'pos_kerja_id' => $posMachining->id,
+            'tanggal' => $targetTanggal,
+        ]);
+        $this->assertDatabaseHas('jadwal_shifts', [
+            'karyawan_id' => $kShift3->id,
+            'shift_id' => $shiftPagi->id,
             'tanggal' => $targetTanggal,
         ]);
     }
 
-    public function test_apply_template_with_tukar_1_3_acak_2_requires_three_shifts_and_rejects_invalid_value(): void
+    public function test_apply_template_with_tukar_1_3_pilih_2_requires_three_shifts_and_rejects_invalid_value(): void
     {
         $hrd = $this->karyawanUser('hrd');
         $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
@@ -318,7 +303,7 @@ class TemplateJadwalShiftTest extends TestCase
         $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
             'tanggal_mulai' => $tanggal,
             'tanggal_selesai' => $tanggal,
-            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_ACAK_2,
+            'rotasi_shift' => TemplateJadwalShiftController::ROTASI_TUKAR_1_3_PILIH_2,
         ])->assertSessionHasErrors('rotasi_shift');
 
         $this->actingAs($hrd)->post(route('jadwal-shift.template.terapkan', $template), [
@@ -493,6 +478,55 @@ class TemplateJadwalShiftTest extends TestCase
 
         $this->assertDatabaseMissing('jadwal_shifts', [
             'tanggal' => $tanggalBerikutnya,
+        ]);
+    }
+
+    public function test_template_includes_active_peserta_ojt_and_skips_expired_ojt(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $ojtAktif = PesertaOjt::factory()->create(['nama' => 'Raka OJT']);
+        $ojtSelesai = PesertaOjt::factory()->selesai()->create(['nama' => 'Dina Selesai']);
+        $shift = Shift::factory()->create();
+        $tanggalAsal = now()->startOfWeek()->toDateString();
+
+        JadwalShift::query()->create([
+            'peserta_ojt_id' => $ojtAktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggalAsal,
+        ]);
+        JadwalShift::query()->create([
+            'peserta_ojt_id' => $ojtSelesai->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $tanggalAsal,
+        ]);
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.template.store'), [
+            'nama' => 'Pola dengan OJT',
+            'tanggal' => $tanggalAsal,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $template = TemplateJadwalShift::query()->where('nama', 'Pola dengan OJT')->firstOrFail();
+        $this->assertDatabaseHas('template_jadwal_shift_items', [
+            'template_jadwal_shift_id' => $template->id,
+            'peserta_ojt_id' => $ojtAktif->id,
+        ]);
+        $this->assertDatabaseMissing('template_jadwal_shift_items', [
+            'template_jadwal_shift_id' => $template->id,
+            'peserta_ojt_id' => $ojtSelesai->id,
+        ]);
+
+        $targetTanggal = now()->addDays(5)->toDateString();
+
+        $this->actingAs($koordinator)->post(route('jadwal-shift.template.terapkan', $template), [
+            'tanggal_mulai' => $targetTanggal,
+            'tanggal_selesai' => $targetTanggal,
+            'rotasi_shift' => 0,
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseHas('jadwal_shifts', [
+            'peserta_ojt_id' => $ojtAktif->id,
+            'shift_id' => $shift->id,
+            'tanggal' => $targetTanggal,
         ]);
     }
 }

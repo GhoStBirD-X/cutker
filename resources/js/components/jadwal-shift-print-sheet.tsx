@@ -673,7 +673,10 @@ export function JadwalShiftPrintSheet({
 
                                                 const karyawan =
                                                     slot?.kind === 'jadwal'
-                                                        ? slot.jadwal.karyawan
+                                                        ? (slot.jadwal
+                                                              .karyawan ??
+                                                          slot.jadwal
+                                                              .peserta_ojt)
                                                         : slot?.kind ===
                                                             'lembur'
                                                           ? slot.lembur.karyawan
@@ -744,8 +747,12 @@ export function JadwalShiftPrintSheet({
                                                                 otBgClass,
                                                             )}
                                                         >
-                                                            {karyawan?.nip ??
-                                                                '\u00A0'}
+                                                            {karyawan
+                                                                ? 'nip' in
+                                                                  karyawan
+                                                                    ? karyawan.nip
+                                                                    : 'OJT'
+                                                                : '\u00A0'}
                                                         </td>
                                                     </Fragment>
                                                 );

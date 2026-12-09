@@ -11,14 +11,15 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
- * @property int $karyawan_id
+ * @property int|null $karyawan_id
+ * @property int|null $peserta_ojt_id
  * @property int $shift_id
  * @property int|null $pos_kerja_id
  * @property Carbon $tanggal
  * @property string|null $jam_lembur
  * @property string|null $catatan_lembur
  */
-#[Fillable(['karyawan_id', 'shift_id', 'pos_kerja_id', 'tanggal', 'jam_lembur', 'catatan_lembur'])]
+#[Fillable(['karyawan_id', 'peserta_ojt_id', 'shift_id', 'pos_kerja_id', 'tanggal', 'jam_lembur', 'catatan_lembur'])]
 class JadwalShift extends Model
 {
     /** @use HasFactory<JadwalShiftFactory> */
@@ -56,6 +57,14 @@ class JadwalShift extends Model
     public function karyawan(): BelongsTo
     {
         return $this->belongsTo(Karyawan::class);
+    }
+
+    /**
+     * @return BelongsTo<PesertaOjt, $this>
+     */
+    public function pesertaOjt(): BelongsTo
+    {
+        return $this->belongsTo(PesertaOjt::class);
     }
 
     /**

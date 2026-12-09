@@ -4,6 +4,8 @@ namespace App\Http\Requests\JadwalShift;
 
 use App\Http\Controllers\JadwalShift\TemplateJadwalShiftController;
 use App\Models\Shift;
+use App\Models\TemplateJadwalShift;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
@@ -16,17 +18,20 @@ class TerapkanTemplateJadwalShiftRequest extends FormRequest
     }
 
     /**
-     * @return array<string, ValidationRule|array<mixed>|string|\Closure>
+     * @return array<string, ValidationRule|array<mixed>|string|Closure>
      */
     public function rules(): array
     {
+        /** @var TemplateJadwalShift|null $template */
+        $template = $this->route('templateJadwalShift');
+
         return [
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_selesai' => [
                 'required',
                 'date',
                 'after_or_equal:tanggal_mulai',
-                function (string $attribute, mixed $value, \Closure $fail): void {
+                function (string $attribute, mixed $value, Closure $fail): void {
                     $mulai = Carbon::parse($this->input('tanggal_mulai'));
                     $selesai = Carbon::parse($value);
 
@@ -37,12 +42,15 @@ class TerapkanTemplateJadwalShiftRequest extends FormRequest
             ],
             'rotasi_shift' => [
                 'nullable',
-                function (string $attribute, mixed $value, \Closure $fail): void {
+                function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === null || $value === '') {
                         return;
                     }
 
-                    if ($value === TemplateJadwalShiftController::ROTASI_TUKAR_1_3_ACAK_2) {
+                    if (in_array($value, [
+                        TemplateJadwalShiftController::ROTASI_TUKAR_1_3_PILIH_2,
+                        TemplateJadwalShiftController::ROTASI_TUKAR_1_3_ACAK_2,
+                    ], true)) {
                         if (Shift::query()->count() < 3) {
                             $fail('Rotasi ini membutuhkan minimal 3 shift aktif.');
                         }
@@ -65,6 +73,32 @@ class TerapkanTemplateJadwalShiftRequest extends FormRequest
                     }
                 },
             ],
+            'shift_2_item_ids' => [
+                'nullable',
+                'array',
+                function (string $attribute, mixed $value, Closure $fail) use ($template): void {
+                    if (! is_array($value) || $value === [] || ! $template) {
+                        return;
+                    }
+
+                    $shift1Id = Shift::query()->orderBy('jam_mulai')->value('id');
+
+                    if ($shift1Id === null) {
+                        return;
+                    }
+
+                    $ids = array_values(array_unique(array_map('intval', $value)));
+                    $validCount = $template->items()
+                        ->whereIn('id', $ids)
+                        ->where('shift_id', $shift1Id)
+                        ->count();
+
+                    if ($validCount < count($ids)) {
+                        $fail('Hanya peserta dari Shift 1 pada template ini yang dapat dipilih untuk pindah ke Shift 2.');
+                    }
+                },
+            ],
+            'shift_2_item_ids.*' => ['integer', 'distinct'],
         ];
     }
 }

@@ -9,11 +9,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * @property int $id
  * @property int $template_jadwal_shift_id
- * @property int $karyawan_id
+ * @property int|null $karyawan_id
+ * @property int|null $peserta_ojt_id
  * @property int $shift_id
  * @property int|null $pos_kerja_id
  */
-#[Fillable(['template_jadwal_shift_id', 'karyawan_id', 'shift_id', 'pos_kerja_id'])]
+#[Fillable(['template_jadwal_shift_id', 'karyawan_id', 'peserta_ojt_id', 'shift_id', 'pos_kerja_id'])]
 class TemplateJadwalShiftItem extends Model
 {
     /**
@@ -30,6 +31,14 @@ class TemplateJadwalShiftItem extends Model
     public function karyawan(): BelongsTo
     {
         return $this->belongsTo(Karyawan::class);
+    }
+
+    /**
+     * @return BelongsTo<PesertaOjt, $this>
+     */
+    public function pesertaOjt(): BelongsTo
+    {
+        return $this->belongsTo(PesertaOjt::class);
     }
 
     /**

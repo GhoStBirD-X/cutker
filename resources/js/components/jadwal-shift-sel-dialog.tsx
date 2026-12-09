@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import JadwalShiftController from '@/actions/App/Http/Controllers/JadwalShift/JadwalShiftController';
 import InputError from '@/components/input-error';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -15,11 +16,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatDate } from '@/lib/format';
 import { formatJamShift, isJamJumatAktif } from '@/lib/lembur';
 import type {
     Departemen,
     JadwalShift,
     Karyawan,
+    PesertaOjt,
     PosKerja,
     Shift,
 } from '@/types';
@@ -36,9 +39,11 @@ type Props = {
     posKerja: PosKerja | null;
     selectedDate: string;
     karyawans: KaryawanOption[];
+    pesertaOjts?: PesertaOjt[];
     departemens: Departemen[];
     bisaPilihDepartemen: boolean;
     jadwalHariIniByKaryawan: Map<number, JadwalShift>;
+    jadwalHariIniByOjt?: Map<number, JadwalShift>;
     onSaved?: (tanggalMulai: string) => void;
 };
 
@@ -72,9 +77,11 @@ export function JadwalShiftSelDialog({
     posKerja,
     selectedDate,
     karyawans,
+    pesertaOjts = [],
     departemens,
     bisaPilihDepartemen,
     jadwalHariIniByKaryawan,
+    jadwalHariIniByOjt,
     onSaved,
 }: Props) {
     const [cari, setCari] = useState('');
@@ -87,6 +94,7 @@ export function JadwalShiftSelDialog({
 
     const { data, setData, post, processing, errors, clearErrors } = useForm({
         karyawan_ids: [] as number[],
+        peserta_ojt_ids: [] as number[],
         shift_id: shift ? String(shift.id) : '',
         pos_kerja_id: posKerja ? String(posKerja.id) : '',
         tanggal_mulai: selectedDate,
@@ -105,6 +113,7 @@ export function JadwalShiftSelDialog({
         setDepartemenFilter('');
         setData({
             karyawan_ids: [],
+            peserta_ojt_ids: [],
             shift_id: shift ? String(shift.id) : '',
             pos_kerja_id: posKerja ? String(posKerja.id) : '',
             tanggal_mulai: selectedDate,
@@ -125,6 +134,20 @@ export function JadwalShiftSelDialog({
         );
     }, [karyawans, cari, departemenFilter]);
 
+    const ojtTersaring = useMemo(() => {
+        const kata = cari.trim().toLowerCase();
+
+        return pesertaOjts.filter(
+            (o) =>
+                (departemenFilter === '' ||
+                    o.departemen_id === null ||
+                    String(o.departemen_id) === departemenFilter) &&
+                (kata === '' ||
+                    o.nama.toLowerCase().includes(kata) ||
+                    'ojt'.includes(kata)),
+        );
+    }, [pesertaOjts, cari, departemenFilter]);
+
     const toggleKaryawan = (id: number) => {
         setData(
             'karyawan_ids',
@@ -133,6 +156,17 @@ export function JadwalShiftSelDialog({
                 : [...data.karyawan_ids, id],
         );
     };
+
+    const toggleOjt = (id: number) => {
+        setData(
+            'peserta_ojt_ids',
+            data.peserta_ojt_ids.includes(id)
+                ? data.peserta_ojt_ids.filter((x) => x !== id)
+                : [...data.peserta_ojt_ids, id],
+        );
+    };
+
+    const totalDipilih = data.karyawan_ids.length + data.peserta_ojt_ids.length;
 
     const pilihHariIniSaja = () => {
         setData((prev) => ({
@@ -257,14 +291,14 @@ export function JadwalShiftSelDialog({
 
                     <div className="grid gap-2">
                         <div className="flex items-center justify-between">
-                            <Label>Pilih Karyawan</Label>
+                            <Label>Pilih Karyawan / Peserta OJT</Label>
                             <span className="text-xs text-muted-foreground">
-                                {data.karyawan_ids.length} dipilih
+                                {totalDipilih} dipilih
                             </span>
                         </div>
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <Input
-                                placeholder="Cari nama atau NPK..."
+                                placeholder="Cari nama, NPK, atau OJT..."
                                 value={cari}
                                 onChange={(e) => setCari(e.target.value)}
                             />
@@ -287,11 +321,72 @@ export function JadwalShiftSelDialog({
                             )}
                         </div>
                         <div className="max-h-64 divide-y overflow-y-auto rounded-md border">
-                            {karyawanTersaring.length === 0 && (
-                                <p className="p-3 text-sm text-muted-foreground">
-                                    Tidak ada karyawan yang cocok.
-                                </p>
-                            )}
+                            {karyawanTersaring.length === 0 &&
+                                ojtTersaring.length === 0 && (
+                                    <p className="p-3 text-sm text-muted-foreground">
+                                        Tidak ada karyawan atau peserta OJT yang
+                                        cocok.
+                                    </p>
+                                )}
+                            {ojtTersaring.map((ojt) => {
+                                const dept = ojt.departemen_id
+                                    ? departemenById.get(ojt.departemen_id)
+                                    : undefined;
+                                const jadwalSaatIni = jadwalHariIniByOjt?.get(
+                                    ojt.id,
+                                );
+
+                                return (
+                                    <label
+                                        key={`ojt-${ojt.id}`}
+                                        className="flex cursor-pointer items-start justify-between gap-2 bg-teal-50/30 px-3 py-2 text-sm hover:bg-accent dark:bg-teal-950/20"
+                                    >
+                                        <div className="flex min-w-0 items-start gap-2">
+                                            <Checkbox
+                                                className="mt-0.5"
+                                                checked={data.peserta_ojt_ids.includes(
+                                                    ojt.id,
+                                                )}
+                                                onCheckedChange={() =>
+                                                    toggleOjt(ojt.id)
+                                                }
+                                            />
+                                            <div className="min-w-0 leading-tight">
+                                                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                                    <span className="truncate">
+                                                        {ojt.nama}
+                                                    </span>
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="h-4 border-teal-300 bg-teal-50 px-1 text-[10px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                    >
+                                                        OJT
+                                                    </Badge>
+                                                </div>
+                                                <div className="truncate text-xs text-muted-foreground">
+                                                    s/d{' '}
+                                                    {formatDate(
+                                                        ojt.tanggal_selesai,
+                                                    )}
+                                                    {dept
+                                                        ? ` · ${dept.nama_departemen}`
+                                                        : ''}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {jadwalSaatIni && (
+                                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                                                Sudah di{' '}
+                                                {jadwalSaatIni.shift
+                                                    ?.nama_shift ?? 'shift'}
+                                                {jadwalSaatIni.pos_kerja
+                                                    ? ` · ${jadwalSaatIni.pos_kerja.nama_pos}`
+                                                    : ''}
+                                            </span>
+                                        )}
+                                    </label>
+                                );
+                            })}
                             {karyawanTersaring.map((k) => {
                                 const dept = departemenById.get(
                                     k.departemen_id,
@@ -345,7 +440,11 @@ export function JadwalShiftSelDialog({
                                 );
                             })}
                         </div>
-                        <InputError message={errors.karyawan_ids} />
+                        <InputError
+                            message={
+                                errors.karyawan_ids ?? errors.peserta_ojt_ids
+                            }
+                        />
                     </div>
 
                     <DialogFooter>
@@ -358,11 +457,9 @@ export function JadwalShiftSelDialog({
                         </Button>
                         <Button
                             type="submit"
-                            disabled={
-                                processing || data.karyawan_ids.length === 0
-                            }
+                            disabled={processing || totalDipilih === 0}
                         >
-                            Simpan ({data.karyawan_ids.length} Karyawan)
+                            Simpan ({totalDipilih} Orang)
                         </Button>
                     </DialogFooter>
                 </form>

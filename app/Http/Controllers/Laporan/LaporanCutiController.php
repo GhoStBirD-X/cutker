@@ -200,6 +200,7 @@ class LaporanCutiController extends Controller
 
         $jadwals = JadwalShift::query()
             ->with('karyawan.departemen')
+            ->whereNotNull('karyawan_id')
             ->whereNotNull('jam_lembur')
             ->where('jam_lembur', '>', 0)
             ->when($filters['departemen_id'], fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $filters['departemen_id'])))

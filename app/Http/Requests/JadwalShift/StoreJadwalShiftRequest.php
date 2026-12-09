@@ -4,6 +4,7 @@ namespace App\Http\Requests\JadwalShift;
 
 use App\Enums\StatusKaryawan;
 use App\Models\Karyawan;
+use App\Models\PesertaOjt;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -23,16 +24,24 @@ class StoreJadwalShiftRequest extends FormRequest
     {
         return [
             'karyawan_ids' => [
-                'required',
+                'nullable',
                 'array',
-                'min:1',
                 function (string $attribute, mixed $value, Closure $fail): void {
-                    if (! is_array($value) || $value === []) {
+                    $karyawanIds = is_array($value) ? $value : [];
+                    $ojtIds = is_array($this->input('peserta_ojt_ids')) ? $this->input('peserta_ojt_ids') : [];
+
+                    if ($karyawanIds === [] && $ojtIds === []) {
+                        $fail('Pilih minimal satu karyawan atau peserta OJT.');
+
+                        return;
+                    }
+
+                    if ($karyawanIds === []) {
                         return;
                     }
 
                     $adaNonaktif = Karyawan::query()
-                        ->whereIn('id', $value)
+                        ->whereIn('id', $karyawanIds)
                         ->where('status', '!=', StatusKaryawan::Aktif)
                         ->exists();
 
@@ -42,6 +51,27 @@ class StoreJadwalShiftRequest extends FormRequest
                 },
             ],
             'karyawan_ids.*' => ['integer', 'exists:karyawans,id'],
+            'peserta_ojt_ids' => [
+                'nullable',
+                'array',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_array($value) || $value === []) {
+                        return;
+                    }
+
+                    $jumlahAktif = PesertaOjt::query()
+                        ->whereIn('id', $value)
+                        ->aktif()
+                        ->count();
+
+                    $jumlahUnik = count(array_unique(array_map('intval', $value)));
+
+                    if ($jumlahAktif < $jumlahUnik) {
+                        $fail('Peserta OJT yang sudah selesai atau nonaktif tidak dapat dimasukkan ke dalam jadwal shift.');
+                    }
+                },
+            ],
+            'peserta_ojt_ids.*' => ['integer', 'exists:peserta_ojts,id'],
             'shift_id' => ['required', 'integer', 'exists:shifts,id'],
             'pos_kerja_id' => ['nullable', 'integer', 'exists:pos_kerjas,id'],
             'tanggal_mulai' => ['required', 'date'],
@@ -59,5 +89,17 @@ class StoreJadwalShiftRequest extends FormRequest
                 },
             ],
         ];
+    }
+
+    /**
+     * Pastikan `karyawan_ids` selalu melewati validasi minimal satu peserta
+     * meskipun field tidak dikirim sama sekali (mis. hanya mengirim peserta_ojt_ids
+     * atau tidak mengirim keduanya).
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->has('karyawan_ids')) {
+            $this->merge(['karyawan_ids' => []]);
+        }
     }
 }

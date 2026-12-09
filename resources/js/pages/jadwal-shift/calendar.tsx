@@ -6,6 +6,7 @@ import {
     ChevronRight,
     Clock,
     Copy,
+    GraduationCap,
     List,
     MapPin,
     Pencil,
@@ -25,6 +26,7 @@ import InputError from '@/components/input-error';
 import { JadwalShiftEditDialog } from '@/components/jadwal-shift-edit-dialog';
 import { JadwalShiftMatriks } from '@/components/jadwal-shift-matriks';
 import type { PosRow } from '@/components/jadwal-shift-matriks';
+import { JadwalShiftOjtDialog } from '@/components/jadwal-shift-ojt-dialog';
 import { JadwalShiftPrintDialog } from '@/components/jadwal-shift-print-dialog';
 import { JadwalShiftPrintSheet } from '@/components/jadwal-shift-print-sheet';
 import type { PrintOrientasi } from '@/components/jadwal-shift-print-sheet';
@@ -46,6 +48,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatDate } from '@/lib/format';
+import { jadwalPesertaInfo } from '@/lib/jadwal-peserta';
 import {
     adaLemburJadwal,
     awalMingguIso,
@@ -66,6 +70,7 @@ import type {
     JadwalShift,
     Karyawan,
     Lembur,
+    PesertaOjt,
     PosKerja,
     Shift,
     TemplateJadwalShift,
@@ -78,6 +83,7 @@ type PageProps = {
     shifts: Shift[];
     posKerjas: PosKerja[];
     templates: TemplateJadwalShift[];
+    pesertaOjts?: PesertaOjt[];
     izinLemburPendingCount: number;
     hariLiburDates?: string[];
     karyawans: Pick<
@@ -152,6 +158,7 @@ export default function JadwalShiftCalendar() {
         shifts,
         posKerjas,
         templates,
+        pesertaOjts = [],
         izinLemburPendingCount,
         hariLiburDates = [],
         karyawans,
@@ -242,6 +249,7 @@ export default function JadwalShiftCalendar() {
     const [departemenFormFilter, setDepartemenFormFilter] = useState('');
     const [posDialogOpen, setPosDialogOpen] = useState(false);
     const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+    const [ojtDialogOpen, setOjtDialogOpen] = useState(false);
     const [printDialogOpen, setPrintDialogOpen] = useState(false);
     const [printOrientasi, setPrintOrientasi] =
         useState<PrintOrientasi>('landscape');
@@ -273,11 +281,17 @@ export default function JadwalShiftCalendar() {
 
     const { data, setData, post, processing, errors, reset } = useForm({
         karyawan_ids: [] as number[],
+        peserta_ojt_ids: [] as number[],
         shift_id: '',
         pos_kerja_id: '',
         tanggal_mulai: '',
         tanggal_selesai: '',
     });
+
+    const pesertaOjtsAktif = useMemo(
+        () => pesertaOjts.filter((o) => o.masih_aktif),
+        [pesertaOjts],
+    );
 
     const karyawanTersaring = useMemo(() => {
         const kata = cariKaryawan.trim().toLowerCase();
@@ -292,9 +306,24 @@ export default function JadwalShiftCalendar() {
         );
     }, [karyawans, cariKaryawan, departemenFormFilter]);
 
+    const ojtTersaringForm = useMemo(() => {
+        const kata = cariKaryawan.trim().toLowerCase();
+
+        return pesertaOjtsAktif.filter(
+            (o) =>
+                (departemenFormFilter === '' ||
+                    o.departemen_id === null ||
+                    String(o.departemen_id) === departemenFormFilter) &&
+                (kata === '' ||
+                    o.nama.toLowerCase().includes(kata) ||
+                    'ojt'.includes(kata)),
+        );
+    }, [pesertaOjtsAktif, cariKaryawan, departemenFormFilter]);
+
     const semuaTerlihatTerpilih =
-        karyawanTersaring.length > 0 &&
-        karyawanTersaring.every((k) => data.karyawan_ids.includes(k.id));
+        karyawanTersaring.length + ojtTersaringForm.length > 0 &&
+        karyawanTersaring.every((k) => data.karyawan_ids.includes(k.id)) &&
+        ojtTersaringForm.every((o) => data.peserta_ojt_ids.includes(o.id));
 
     const toggleKaryawan = (id: number) => {
         setData(
@@ -305,22 +334,42 @@ export default function JadwalShiftCalendar() {
         );
     };
 
-    const toggleSemuaTerlihat = () => {
-        const idTerlihat = karyawanTersaring.map((k) => k.id);
+    const toggleOjtForm = (id: number) => {
         setData(
-            'karyawan_ids',
-            semuaTerlihatTerpilih
-                ? data.karyawan_ids.filter((id) => !idTerlihat.includes(id))
-                : [...new Set([...data.karyawan_ids, ...idTerlihat])],
+            'peserta_ojt_ids',
+            data.peserta_ojt_ids.includes(id)
+                ? data.peserta_ojt_ids.filter((x) => x !== id)
+                : [...data.peserta_ojt_ids, id],
         );
     };
+
+    const toggleSemuaTerlihat = () => {
+        const idKaryawanTerlihat = karyawanTersaring.map((k) => k.id);
+        const idOjtTerlihat = ojtTersaringForm.map((o) => o.id);
+        setData((prev) => ({
+            ...prev,
+            karyawan_ids: semuaTerlihatTerpilih
+                ? prev.karyawan_ids.filter(
+                      (id) => !idKaryawanTerlihat.includes(id),
+                  )
+                : [...new Set([...prev.karyawan_ids, ...idKaryawanTerlihat])],
+            peserta_ojt_ids: semuaTerlihatTerpilih
+                ? prev.peserta_ojt_ids.filter(
+                      (id) => !idOjtTerlihat.includes(id),
+                  )
+                : [...new Set([...prev.peserta_ojt_ids, ...idOjtTerlihat])],
+        }));
+    };
+
+    const totalPesertaFormDipilih =
+        data.karyawan_ids.length + data.peserta_ojt_ids.length;
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         const tanggalMulaiDiinput = data.tanggal_mulai;
         post(JadwalShiftController.store.url(), {
             onSuccess: () => {
-                reset('karyawan_ids');
+                reset('karyawan_ids', 'peserta_ojt_ids');
 
                 if (tanggalMulaiDiinput) {
                     setSelectedDate(tanggalMulaiDiinput);
@@ -390,9 +439,12 @@ export default function JadwalShiftCalendar() {
     };
 
     const destroy = async (jadwal: JadwalShift) => {
-        const labelKaryawan = jadwal.karyawan?.nip
-            ? `${jadwal.karyawan.nama} (${jadwal.karyawan.nip})`
-            : jadwal.karyawan?.nama;
+        const info = jadwalPesertaInfo(jadwal);
+        const labelKaryawan = info.nip
+            ? `${info.nama} (${info.nip})`
+            : info.isOjt
+              ? `${info.nama} (OJT)`
+              : info.nama;
 
         if (
             await konfirmasi({
@@ -447,15 +499,15 @@ export default function JadwalShiftCalendar() {
         }
 
         for (const items of map.values()) {
-            items.sort(
-                (a, b) =>
-                    (a.karyawan?.nama ?? '').localeCompare(
-                        b.karyawan?.nama ?? '',
-                    ) ||
-                    (a.karyawan?.nip ?? '').localeCompare(
-                        b.karyawan?.nip ?? '',
-                    ),
-            );
+            items.sort((a, b) => {
+                const infoA = jadwalPesertaInfo(a);
+                const infoB = jadwalPesertaInfo(b);
+
+                return (
+                    infoA.nama.localeCompare(infoB.nama) ||
+                    (infoA.nip ?? '').localeCompare(infoB.nip ?? '')
+                );
+            });
         }
 
         return map;
@@ -541,10 +593,29 @@ export default function JadwalShiftCalendar() {
         [jadwalPerTanggal, selectedDate],
     );
 
-    const jadwalHariIniByKaryawan = useMemo(
-        () => new Map(jadwalTanggalTerpilih.map((j) => [j.karyawan_id, j])),
-        [jadwalTanggalTerpilih],
-    );
+    const jadwalHariIniByKaryawan = useMemo(() => {
+        const map = new Map<number, JadwalShift>();
+
+        for (const j of jadwalTanggalTerpilih) {
+            if (j.karyawan_id !== null) {
+                map.set(j.karyawan_id, j);
+            }
+        }
+
+        return map;
+    }, [jadwalTanggalTerpilih]);
+
+    const jadwalHariIniByOjt = useMemo(() => {
+        const map = new Map<number, JadwalShift>();
+
+        for (const j of jadwalTanggalTerpilih) {
+            if (j.peserta_ojt_id !== null) {
+                map.set(j.peserta_ojt_id, j);
+            }
+        }
+
+        return map;
+    }, [jadwalTanggalTerpilih]);
 
     const lemburPerTanggal = useMemo(() => {
         const map = new Map<string, Lembur[]>();
@@ -588,6 +659,11 @@ export default function JadwalShiftCalendar() {
     const karyawanBelumDijadwalkan = useMemo(
         () => karyawans.filter((k) => !jadwalHariIniByKaryawan.has(k.id)),
         [karyawans, jadwalHariIniByKaryawan],
+    );
+
+    const ojtBelumDijadwalkan = useMemo(
+        () => pesertaOjtsAktif.filter((o) => !jadwalHariIniByOjt.has(o.id)),
+        [pesertaOjtsAktif, jadwalHariIniByOjt],
     );
 
     const bukaTambahOt = (opts?: {
@@ -713,6 +789,24 @@ export default function JadwalShiftCalendar() {
             JadwalShiftController.store.url(),
             {
                 karyawan_ids: [karyawanId],
+                shift_id: targetShift.id,
+                pos_kerja_id: targetPos?.id ?? null,
+                tanggal_mulai: selectedDate,
+                tanggal_selesai: selectedDate,
+            },
+            { preserveScroll: true, preserveState: true },
+        );
+    };
+
+    const handleDropPesertaOjt = (
+        pesertaOjtId: number,
+        targetShift: Shift,
+        targetPos: PosKerja | null,
+    ) => {
+        router.post(
+            JadwalShiftController.store.url(),
+            {
+                peserta_ojt_ids: [pesertaOjtId],
                 shift_id: targetShift.id,
                 pos_kerja_id: targetPos?.id ?? null,
                 tanggal_mulai: selectedDate,
@@ -864,15 +958,15 @@ export default function JadwalShiftCalendar() {
 
             for (const items of row.byShift.values()) {
                 if (
-                    items.some(
-                        (j) =>
-                            (j.karyawan?.nama ?? '')
-                                .toLowerCase()
-                                .includes(kata) ||
-                            (j.karyawan?.nip ?? '')
-                                .toLowerCase()
-                                .includes(kata),
-                    )
+                    items.some((j) => {
+                        const info = jadwalPesertaInfo(j);
+
+                        return (
+                            info.nama.toLowerCase().includes(kata) ||
+                            (info.nip ?? '').toLowerCase().includes(kata) ||
+                            (info.isOjt && 'ojt'.includes(kata))
+                        );
+                    })
                 ) {
                     return true;
                 }
@@ -926,7 +1020,11 @@ export default function JadwalShiftCalendar() {
         }
 
         for (const jadwal of jadwalTanggalTerpilih) {
-            if (jadwal.jam_lembur && Number(jadwal.jam_lembur) > 0) {
+            if (
+                jadwal.karyawan_id !== null &&
+                jadwal.jam_lembur &&
+                Number(jadwal.jam_lembur) > 0
+            ) {
                 jamByKaryawan.set(
                     jadwal.karyawan_id,
                     (jamByKaryawan.get(jadwal.karyawan_id) ?? 0) +
@@ -972,12 +1070,16 @@ export default function JadwalShiftCalendar() {
             return jadwalTanggalTerpilih;
         }
 
-        return jadwalTanggalTerpilih.filter(
-            (j) =>
-                (j.karyawan?.nama ?? '').toLowerCase().includes(kata) ||
-                (j.karyawan?.nip ?? '').toLowerCase().includes(kata) ||
-                (j.pos_kerja?.nama_pos ?? '').toLowerCase().includes(kata),
-        );
+        return jadwalTanggalTerpilih.filter((j) => {
+            const info = jadwalPesertaInfo(j);
+
+            return (
+                info.nama.toLowerCase().includes(kata) ||
+                (info.nip ?? '').toLowerCase().includes(kata) ||
+                (info.isOjt && 'ojt'.includes(kata)) ||
+                (j.pos_kerja?.nama_pos ?? '').toLowerCase().includes(kata)
+            );
+        });
     }, [jadwalTanggalTerpilih, cariMatriks]);
 
     const [jadwalTerpilih, setJadwalTerpilih] = useState<
@@ -1182,6 +1284,23 @@ export default function JadwalShiftCalendar() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
+                                    onClick={() => setOjtDialogOpen(true)}
+                                >
+                                    <GraduationCap className="size-4" />
+                                    Peserta OJT
+                                    {pesertaOjtsAktif.length > 0 && (
+                                        <Badge
+                                            variant="secondary"
+                                            className="ml-0.5 h-4 px-1.5 text-[10px]"
+                                        >
+                                            {pesertaOjtsAktif.length}
+                                        </Badge>
+                                    )}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => setTemplateDialogOpen(true)}
                                 >
                                     <Copy className="size-4" />
@@ -1352,15 +1471,17 @@ export default function JadwalShiftCalendar() {
 
                                         <div className="grid gap-2">
                                             <div className="flex items-center justify-between">
-                                                <Label>Pilih Karyawan</Label>
+                                                <Label>
+                                                    Pilih Karyawan / Peserta OJT
+                                                </Label>
                                                 <span className="text-xs text-muted-foreground">
-                                                    {data.karyawan_ids.length}{' '}
+                                                    {totalPesertaFormDipilih}{' '}
                                                     dipilih
                                                 </span>
                                             </div>
                                             <div className="flex flex-col gap-2 sm:flex-row">
                                                 <Input
-                                                    placeholder="Cari nama atau NPK karyawan..."
+                                                    placeholder="Cari nama, NPK, atau OJT..."
                                                     value={cariKaryawan}
                                                     onChange={(e) =>
                                                         setCariKaryawan(
@@ -1409,9 +1530,62 @@ export default function JadwalShiftCalendar() {
                                                     }
                                                 />
                                                 Pilih semua yang terlihat (
-                                                {karyawanTersaring.length})
+                                                {karyawanTersaring.length +
+                                                    ojtTersaringForm.length}
+                                                )
                                             </label>
                                             <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2 lg:grid-cols-3">
+                                                {ojtTersaringForm.map((ojt) => {
+                                                    const dept =
+                                                        ojt.departemen_id
+                                                            ? departemenById.get(
+                                                                  ojt.departemen_id,
+                                                              )
+                                                            : undefined;
+
+                                                    return (
+                                                        <label
+                                                            key={`ojt-${ojt.id}`}
+                                                            className="flex cursor-pointer items-start gap-2 rounded bg-teal-50/40 px-2 py-1.5 text-sm hover:bg-accent dark:bg-teal-950/20"
+                                                        >
+                                                            <Checkbox
+                                                                className="mt-0.5"
+                                                                checked={data.peserta_ojt_ids.includes(
+                                                                    ojt.id,
+                                                                )}
+                                                                onCheckedChange={() =>
+                                                                    toggleOjtForm(
+                                                                        ojt.id,
+                                                                    )
+                                                                }
+                                                            />
+                                                            <div className="min-w-0 leading-tight">
+                                                                <div className="flex flex-wrap items-center gap-1 font-medium">
+                                                                    <span className="truncate">
+                                                                        {
+                                                                            ojt.nama
+                                                                        }
+                                                                    </span>
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className="h-4 border-teal-300 bg-teal-50 px-1 text-[9px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                                    >
+                                                                        OJT
+                                                                    </Badge>
+                                                                </div>
+                                                                <div className="truncate text-xs text-muted-foreground">
+                                                                    s/d{' '}
+                                                                    {formatDate(
+                                                                        ojt.tanggal_selesai,
+                                                                    )}
+                                                                    {dept
+                                                                        ? ` · ${dept.nama_departemen}`
+                                                                        : ''}
+                                                                </div>
+                                                            </div>
+                                                        </label>
+                                                    );
+                                                })}
                                                 {karyawanTersaring.map((k) => {
                                                     const dept =
                                                         departemenById.get(
@@ -1456,15 +1630,21 @@ export default function JadwalShiftCalendar() {
                                                     );
                                                 })}
                                                 {karyawanTersaring.length ===
-                                                    0 && (
-                                                    <p className="col-span-full p-2 text-sm text-muted-foreground">
-                                                        Tidak ada karyawan yang
-                                                        cocok.
-                                                    </p>
-                                                )}
+                                                    0 &&
+                                                    ojtTersaringForm.length ===
+                                                        0 && (
+                                                        <p className="col-span-full p-2 text-sm text-muted-foreground">
+                                                            Tidak ada karyawan
+                                                            atau peserta OJT
+                                                            yang cocok.
+                                                        </p>
+                                                    )}
                                             </div>
                                             <InputError
-                                                message={errors.karyawan_ids}
+                                                message={
+                                                    errors.karyawan_ids ??
+                                                    errors.peserta_ojt_ids
+                                                }
                                             />
                                         </div>
 
@@ -1472,11 +1652,11 @@ export default function JadwalShiftCalendar() {
                                             type="submit"
                                             disabled={
                                                 processing ||
-                                                data.karyawan_ids.length === 0
+                                                totalPesertaFormDipilih === 0
                                             }
                                         >
                                             Tambah untuk{' '}
-                                            {data.karyawan_ids.length} Karyawan
+                                            {totalPesertaFormDipilih} Orang
                                         </Button>
                                     </form>
                                 </CardContent>
@@ -1508,7 +1688,10 @@ export default function JadwalShiftCalendar() {
                             );
 
                             for (const j of items) {
-                                if (adaLemburJadwal(j.jam_lembur)) {
+                                if (
+                                    j.karyawan_id !== null &&
+                                    adaLemburJadwal(j.jam_lembur)
+                                ) {
                                     otKaryawanSet.add(j.karyawan_id);
                                 }
                             }
@@ -2037,6 +2220,7 @@ export default function JadwalShiftCalendar() {
                                     karyawanBelumDijadwalkan={
                                         karyawanBelumDijadwalkan
                                     }
+                                    ojtBelumDijadwalkan={ojtBelumDijadwalkan}
                                     departemens={departemens}
                                     onTambahSel={bukaTambahSel}
                                     onTambahOtSel={(shift, pos) =>
@@ -2052,6 +2236,7 @@ export default function JadwalShiftCalendar() {
                                     onDropJadwal={handleDropJadwal}
                                     onDropLembur={handleDropLembur}
                                     onDropKaryawan={handleDropKaryawan}
+                                    onDropPesertaOjt={handleDropPesertaOjt}
                                     onReorderPosKerja={handleReorderPosKerja}
                                 />
                             </CardContent>
@@ -2282,34 +2467,47 @@ export default function JadwalShiftCalendar() {
                                                                         }),
                                                                     )
                                                                 }
-                                                                aria-label={`Pilih jadwal ${jadwal.karyawan?.nama}`}
+                                                                aria-label={`Pilih jadwal ${jadwalPesertaInfo(jadwal).nama}`}
                                                             />
                                                         )}
                                                         <span className="font-medium">
                                                             {
-                                                                jadwal.karyawan
-                                                                    ?.nama
+                                                                jadwalPesertaInfo(
+                                                                    jadwal,
+                                                                ).nama
                                                             }
-                                                            {jadwal.karyawan
-                                                                ?.simbol && (
+                                                            {jadwalPesertaInfo(
+                                                                jadwal,
+                                                            ).simbol && (
                                                                 <span className="ml-1 font-semibold text-primary">
                                                                     {
-                                                                        jadwal
-                                                                            .karyawan
-                                                                            .simbol
+                                                                        jadwalPesertaInfo(
+                                                                            jadwal,
+                                                                        ).simbol
                                                                     }
                                                                 </span>
                                                             )}
                                                         </span>
-                                                        {jadwal.karyawan
-                                                            ?.nip && (
-                                                            <span className="font-mono text-xs text-muted-foreground">
-                                                                {
-                                                                    jadwal
-                                                                        .karyawan
-                                                                        .nip
-                                                                }
-                                                            </span>
+                                                        {jadwalPesertaInfo(
+                                                            jadwal,
+                                                        ).isOjt ? (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-teal-300 bg-teal-50 text-[10px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                            >
+                                                                OJT
+                                                            </Badge>
+                                                        ) : (
+                                                            jadwal.karyawan
+                                                                ?.nip && (
+                                                                <span className="font-mono text-xs text-muted-foreground">
+                                                                    {
+                                                                        jadwal
+                                                                            .karyawan
+                                                                            .nip
+                                                                    }
+                                                                </span>
+                                                            )
                                                         )}
                                                         <Badge
                                                             className={cn(
@@ -2411,7 +2609,7 @@ export default function JadwalShiftCalendar() {
                                                                             .value,
                                                                     )
                                                                 }
-                                                                aria-label={`Pos kerja ${jadwal.karyawan?.nama}`}
+                                                                aria-label={`Pos kerja ${jadwalPesertaInfo(jadwal).nama}`}
                                                             >
                                                                 <option value="">
                                                                     {posKerjas.length ===
@@ -2436,20 +2634,23 @@ export default function JadwalShiftCalendar() {
                                                                     ),
                                                                 )}
                                                             </NativeSelect>
-                                                            <Button
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                onClick={() =>
-                                                                    editingLemburId ===
-                                                                    jadwal.id
-                                                                        ? cancelEditLembur()
-                                                                        : startEditLembur(
-                                                                              jadwal,
-                                                                          )
-                                                                }
-                                                            >
-                                                                Lembur
-                                                            </Button>
+                                                            {jadwal.karyawan_id !==
+                                                                null && (
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    onClick={() =>
+                                                                        editingLemburId ===
+                                                                        jadwal.id
+                                                                            ? cancelEditLembur()
+                                                                            : startEditLembur(
+                                                                                  jadwal,
+                                                                              )
+                                                                    }
+                                                                >
+                                                                    Lembur
+                                                                </Button>
+                                                            )}
                                                             <Button
                                                                 size="sm"
                                                                 variant="ghost"
@@ -2566,11 +2767,16 @@ export default function JadwalShiftCalendar() {
                                                             hariLiburDates={
                                                                 hariLiburSet
                                                             }
-                                                            jamKerjaMingguLain={hitungJamKerjaMingguLain(
-                                                                jadwal.karyawan_id,
-                                                                jadwal.tanggal,
-                                                                jadwal.id,
-                                                            )}
+                                                            jamKerjaMingguLain={
+                                                                jadwal.karyawan_id !==
+                                                                null
+                                                                    ? hitungJamKerjaMingguLain(
+                                                                          jadwal.karyawan_id,
+                                                                          jadwal.tanggal,
+                                                                          jadwal.id,
+                                                                      )
+                                                                    : 0
+                                                            }
                                                         />
                                                     </div>
                                                 )}
@@ -2590,6 +2796,13 @@ export default function JadwalShiftCalendar() {
                             onOpenChange={setPosDialogOpen}
                             posKerjas={posKerjas}
                         />
+                        <JadwalShiftOjtDialog
+                            open={ojtDialogOpen}
+                            onOpenChange={setOjtDialogOpen}
+                            pesertaOjts={pesertaOjts}
+                            departemens={departemens}
+                            selectedDate={selectedDate}
+                        />
                         <JadwalShiftTemplateDialog
                             open={templateDialogOpen}
                             onOpenChange={setTemplateDialogOpen}
@@ -2598,8 +2811,10 @@ export default function JadwalShiftCalendar() {
                             selectedDate={selectedDate}
                             tanggalLabel={tanggalTerpilihLabel}
                             jumlahJadwalHariIni={
-                                jadwalTanggalTerpilih.filter(
-                                    (j) => j.karyawan?.status !== 'nonaktif',
+                                jadwalTanggalTerpilih.filter((j) =>
+                                    j.peserta_ojt
+                                        ? Boolean(j.peserta_ojt.aktif)
+                                        : j.karyawan?.status !== 'nonaktif',
                                 ).length
                             }
                             departemenId={filters.departemen_id}
@@ -2621,9 +2836,11 @@ export default function JadwalShiftCalendar() {
                             posKerja={selDialogState.posKerja}
                             selectedDate={selectedDate}
                             karyawans={karyawans}
+                            pesertaOjts={pesertaOjtsAktif}
                             departemens={departemens}
                             bisaPilihDepartemen={bisaPilihDepartemen}
                             jadwalHariIniByKaryawan={jadwalHariIniByKaryawan}
+                            jadwalHariIniByOjt={jadwalHariIniByOjt}
                             onSaved={(tanggalMulai) => {
                                 if (tanggalMulai) {
                                     setSelectedDate(tanggalMulai);
@@ -2641,20 +2858,25 @@ export default function JadwalShiftCalendar() {
                             posKerjas={posKerjas}
                             tanggalLabel={tanggalTerpilihLabel}
                             lemburKaryawanHariIni={
-                                editingJadwal
+                                editingJadwal &&
+                                editingJadwal.karyawan_id !== null
                                     ? (lemburHariIniByKaryawan.get(
                                           editingJadwal.karyawan_id,
                                       ) ?? [])
                                     : []
                             }
                             tulByLemburId={tulByLemburId}
-                            onTambahOtUntukKaryawan={(jadwal) =>
+                            onTambahOtUntukKaryawan={(jadwal) => {
+                                if (jadwal.karyawan_id === null) {
+                                    return;
+                                }
+
                                 bukaTambahOt({
                                     shiftId: jadwal.shift_id,
                                     posKerjaId: jadwal.pos_kerja_id,
                                     karyawanId: jadwal.karyawan_id,
-                                })
-                            }
+                                });
+                            }}
                             onEditLembur={bukaEditOt}
                         />
                         <LemburFormDialog

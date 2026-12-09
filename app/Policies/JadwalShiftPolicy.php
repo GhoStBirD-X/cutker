@@ -13,7 +13,7 @@ class JadwalShiftPolicy
      * departemen (koordinator shift adalah satu peran tunggal yang
      * mengoordinasikan seluruh departemen, bukan satu per departemen).
      */
-    public function create(User $user, Karyawan $targetKaryawan): bool
+    public function create(User $user, ?Karyawan $targetKaryawan = null): bool
     {
         return $user->hasRole(['hrd', 'admin', 'koordinator_shift']);
     }

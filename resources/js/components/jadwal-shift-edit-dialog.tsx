@@ -17,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { jadwalPesertaInfo } from '@/lib/jadwal-peserta';
 import {
     formatJamShift,
     formatPoinTul,
@@ -57,15 +58,18 @@ export function JadwalShiftEditDialog({
 }: Props) {
     const open = jadwal !== null;
 
+    const peserta = jadwal ? jadwalPesertaInfo(jadwal) : null;
+
     const { data, setData, patch, processing, errors, clearErrors } = useForm({
         shift_id: jadwal ? String(jadwal.shift_id) : '',
         pos_kerja_id: jadwal?.pos_kerja_id ? String(jadwal.pos_kerja_id) : '',
-        simbol: jadwal?.karyawan?.simbol ?? '',
+        simbol: peserta?.simbol ?? '',
     });
 
     const [lastJadwalId, setLastJadwalId] = useState<number | null>(null);
 
     if (jadwal && jadwal.id !== lastJadwalId) {
+        const info = jadwalPesertaInfo(jadwal);
         setLastJadwalId(jadwal.id);
         clearErrors();
         setData({
@@ -73,7 +77,7 @@ export function JadwalShiftEditDialog({
             pos_kerja_id: jadwal.pos_kerja_id
                 ? String(jadwal.pos_kerja_id)
                 : '',
-            simbol: jadwal.karyawan?.simbol ?? '',
+            simbol: info.simbol ?? '',
         });
     }
 
@@ -103,9 +107,12 @@ export function JadwalShiftEditDialog({
             return;
         }
 
-        const labelKaryawan = jadwal.karyawan?.nip
-            ? `${jadwal.karyawan.nama} (${jadwal.karyawan.nip})`
-            : jadwal.karyawan?.nama;
+        const info = jadwalPesertaInfo(jadwal);
+        const labelKaryawan = info.nip
+            ? `${info.nama} (${info.nip})`
+            : info.isOjt
+              ? `${info.nama} (OJT)`
+              : info.nama;
 
         if (
             await konfirmasi({
@@ -127,12 +134,14 @@ export function JadwalShiftEditDialog({
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>
-                        Edit Jadwal Shift &middot; {jadwal?.karyawan?.nama}
+                        Edit Jadwal Shift &middot; {peserta?.nama}
                     </DialogTitle>
                     <DialogDescription>
-                        {jadwal?.karyawan?.nip
-                            ? `NPK ${jadwal.karyawan.nip} · `
-                            : ''}
+                        {peserta?.nip
+                            ? `NPK ${peserta.nip} · `
+                            : peserta?.isOjt
+                              ? 'Peserta OJT · '
+                              : ''}
                         {tanggalLabel}
                     </DialogDescription>
                 </DialogHeader>
@@ -231,7 +240,7 @@ export function JadwalShiftEditDialog({
                         <InputError message={errors.simbol} />
                     </div>
 
-                    {jadwal && (
+                    {jadwal && !peserta?.isOjt && (
                         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="flex items-center gap-1.5 text-xs font-semibold">

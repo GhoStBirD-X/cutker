@@ -16,6 +16,7 @@ use App\Models\JadwalShift;
 use App\Models\Karyawan;
 use App\Models\Lembur;
 use App\Models\PengajuanCuti;
+use App\Models\PesertaOjt;
 use App\Models\PosKerja;
 use App\Models\Shift;
 use App\Models\TemplateJadwalShift;
@@ -61,9 +62,12 @@ class JadwalShiftController extends Controller
             $lemburs = collect();
         } else {
             $jadwals = JadwalShift::query()
-                ->with(['karyawan', 'shift', 'posKerja'])
+                ->with(['karyawan', 'pesertaOjt', 'shift', 'posKerja'])
                 ->whereBetween('tanggal', [$awal->toDateString(), $akhir->toDateString()])
-                ->when($departemenId, fn ($query) => $query->whereHas('karyawan', fn ($q) => $q->where('departemen_id', $departemenId)))
+                ->when($departemenId, fn ($query) => $query->where(fn ($q) => $q
+                    ->whereHas('karyawan', fn ($sub) => $sub->where('departemen_id', $departemenId))
+                    ->orWhereHas('pesertaOjt', fn ($sub) => $sub->where('departemen_id', $departemenId)),
+                ))
                 ->when(! $bisaLihatSemua && ! $bisaLihatDepartemen, fn ($query) => $query->where('karyawan_id', $karyawan->id))
                 ->orderBy('tanggal')
                 ->get();
@@ -78,18 +82,21 @@ class JadwalShiftController extends Controller
                 ->get();
 
             if ($jadwals->isNotEmpty()) {
-                $pendingCutis = PengajuanCuti::query()
-                    ->whereIn('karyawan_id', $jadwals->pluck('karyawan_id')->unique())
-                    ->where('status', StatusPengajuan::Pending)
-                    ->whereDate('tanggal_mulai', '<=', $akhir->toDateString())
-                    ->whereDate('tanggal_selesai', '>=', $awal->toDateString())
-                    ->get(['karyawan_id', 'tanggal_mulai', 'tanggal_selesai']);
+                $karyawanIdsTerjadwal = $jadwals->pluck('karyawan_id')->filter()->unique();
+                $pendingCutis = $karyawanIdsTerjadwal->isNotEmpty()
+                    ? PengajuanCuti::query()
+                        ->whereIn('karyawan_id', $karyawanIdsTerjadwal)
+                        ->where('status', StatusPengajuan::Pending)
+                        ->whereDate('tanggal_mulai', '<=', $akhir->toDateString())
+                        ->whereDate('tanggal_selesai', '>=', $awal->toDateString())
+                        ->get(['karyawan_id', 'tanggal_mulai', 'tanggal_selesai'])
+                    : collect();
 
                 $jadwals->each(function (JadwalShift $jadwal) use ($pendingCutis): void {
                     $tanggal = $jadwal->tanggal->toDateString();
                     $jadwal->setAttribute(
                         'cuti_pending',
-                        $pendingCutis->contains(
+                        $jadwal->karyawan_id !== null && $pendingCutis->contains(
                             fn (PengajuanCuti $cuti) => $cuti->karyawan_id === $jadwal->karyawan_id
                                 && $cuti->tanggal_mulai->toDateString() <= $tanggal
                                 && $cuti->tanggal_selesai->toDateString() >= $tanggal,
@@ -119,13 +126,39 @@ class JadwalShiftController extends Controller
             default => collect(),
         };
 
+        $pesertaOjts = $bisaKelola
+            ? PesertaOjt::query()
+                ->with('departemen:id,nama_departemen')
+                ->orderByDesc('aktif')
+                ->orderByDesc('tanggal_selesai')
+                ->orderBy('nama')
+                ->get()
+                ->map(fn (PesertaOjt $ojt): array => [
+                    'id' => $ojt->id,
+                    'nama' => $ojt->nama,
+                    'simbol' => $ojt->simbol,
+                    'departemen_id' => $ojt->departemen_id,
+                    'departemen' => $ojt->departemen?->only(['id', 'nama_departemen']),
+                    'tanggal_mulai' => $ojt->tanggal_mulai->toDateString(),
+                    'tanggal_selesai' => $ojt->tanggal_selesai->toDateString(),
+                    'aktif' => $ojt->aktif,
+                    'masih_aktif' => $ojt->masihAktif(),
+                    'catatan' => $ojt->catatan,
+                ])
+            : collect();
+
+        $activeTemplateItemsFilter = fn ($query) => $query->where(fn ($q) => $q
+            ->whereHas('karyawan', fn ($sub) => $sub->where('status', StatusKaryawan::Aktif))
+            ->orWhereHas('pesertaOjt', fn ($sub) => $sub->aktif()),
+        );
+
         $templates = $bisaKelola
             ? TemplateJadwalShift::query()
-                ->withCount([
-                    'items' => fn ($query) => $query->whereHas(
-                        'karyawan',
-                        fn ($q) => $q->where('status', StatusKaryawan::Aktif),
-                    ),
+                ->withCount(['items' => $activeTemplateItemsFilter])
+                ->with([
+                    'items' => fn ($query) => $activeTemplateItemsFilter($query)
+                        ->with(['karyawan:id,nama,nip,simbol', 'pesertaOjt:id,nama,simbol', 'posKerja:id,nama_pos'])
+                        ->orderBy('id'),
                 ])
                 ->latest('id')
                 ->get(['id', 'nama', 'keterangan', 'created_at'])
@@ -146,6 +179,7 @@ class JadwalShiftController extends Controller
             'shifts' => Shift::query()->orderBy('jam_mulai')->get(),
             'posKerjas' => PosKerja::query()->urut()->get(['id', 'nama_pos', 'keterangan', 'urutan']),
             'templates' => $templates,
+            'pesertaOjts' => $pesertaOjts,
             'izinLemburPendingCount' => $izinLemburPendingCount,
             'hariLiburDates' => $hariLiburDates,
             'karyawans' => $karyawans,
@@ -165,10 +199,22 @@ class JadwalShiftController extends Controller
     {
         $data = $request->validated();
 
-        $karyawans = Karyawan::query()->whereIn('id', $data['karyawan_ids'])->get();
+        $karyawanIds = $data['karyawan_ids'] ?? [];
+        $pesertaOjtIds = $data['peserta_ojt_ids'] ?? [];
+
+        $karyawans = $karyawanIds !== []
+            ? Karyawan::query()->whereIn('id', $karyawanIds)->get()
+            : collect();
+        $pesertaOjts = $pesertaOjtIds !== []
+            ? PesertaOjt::query()->whereIn('id', $pesertaOjtIds)->get()
+            : collect();
 
         foreach ($karyawans as $karyawan) {
             $this->authorize('create', [JadwalShift::class, $karyawan]);
+        }
+
+        if ($pesertaOjts->isNotEmpty()) {
+            $this->authorize('create', [JadwalShift::class]);
         }
 
         $awal = Carbon::parse($data['tanggal_mulai']);
@@ -180,7 +226,7 @@ class JadwalShiftController extends Controller
             $attributes['pos_kerja_id'] = $data['pos_kerja_id'];
         }
 
-        DB::transaction(function () use ($karyawans, $attributes, $awal, $akhir) {
+        DB::transaction(function () use ($karyawans, $pesertaOjts, $attributes, $awal, $akhir) {
             for ($tanggal = $awal->copy(); $tanggal->lte($akhir); $tanggal->addDay()) {
                 foreach ($karyawans as $karyawan) {
                     JadwalShift::query()->updateOrCreate(
@@ -188,13 +234,27 @@ class JadwalShiftController extends Controller
                         $attributes,
                     );
                 }
+
+                foreach ($pesertaOjts as $pesertaOjt) {
+                    JadwalShift::query()->updateOrCreate(
+                        ['peserta_ojt_id' => $pesertaOjt->id, 'tanggal' => $tanggal->toDateString()],
+                        $attributes,
+                    );
+                }
             }
         });
 
         $jumlahHari = $awal->diffInDays($akhir) + 1;
+        $totalOrang = $karyawans->count() + $pesertaOjts->count();
+        $labelOrang = $pesertaOjts->isEmpty()
+            ? "{$karyawans->count()} karyawan"
+            : ($karyawans->isEmpty()
+                ? "{$pesertaOjts->count()} peserta OJT"
+                : "{$totalOrang} orang ({$pesertaOjts->count()} OJT)");
+
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => "Jadwal shift berhasil disimpan untuk {$karyawans->count()} karyawan selama {$jumlahHari} hari.",
+            'message' => "Jadwal shift berhasil disimpan untuk {$labelOrang} selama {$jumlahHari} hari.",
         ]);
 
         // Arahkan ke bulan tempat jadwal baru dibuat dan lepas filter
@@ -232,13 +292,17 @@ class JadwalShiftController extends Controller
             $jadwalShift->update($payload);
 
             if (array_key_exists('simbol', $data)) {
-                $jadwalShift->karyawan->update([
-                    'simbol' => $data['simbol'] !== null && trim($data['simbol']) !== '' ? trim($data['simbol']) : null,
-                ]);
+                $simbolBaru = $data['simbol'] !== null && trim($data['simbol']) !== '' ? trim($data['simbol']) : null;
+
+                if ($jadwalShift->karyawan) {
+                    $jadwalShift->karyawan->update(['simbol' => $simbolBaru]);
+                } elseif ($jadwalShift->pesertaOjt) {
+                    $jadwalShift->pesertaOjt->update(['simbol' => $simbolBaru]);
+                }
             }
         });
 
-        $peringatan = $adaInputLembur && $jamLembur !== null
+        $peringatan = $adaInputLembur && $jamLembur !== null && $jadwalShift->karyawan_id !== null
             ? $this->lemburService->evaluasiPeringatanBatas(
                 $jadwalShift->karyawan_id,
                 $jadwalShift->tanggal,
@@ -246,7 +310,7 @@ class JadwalShiftController extends Controller
             )
             : [];
 
-        if ($peringatan === [] && $adaInputLembur && $jamLembur !== null) {
+        if ($peringatan === [] && $adaInputLembur && $jamLembur !== null && $jadwalShift->karyawan_id !== null) {
             $peringatan = $this->lemburService->evaluasiPeringatanBatas(
                 $jadwalShift->karyawan_id,
                 $jadwalShift->tanggal,
@@ -281,7 +345,7 @@ class JadwalShiftController extends Controller
             'catatan_lembur' => null,
         ]);
 
-        $peringatan = $jamLembur !== null
+        $peringatan = $jamLembur !== null && $jadwalShift->karyawan_id !== null
             ? $this->lemburService->evaluasiPeringatanBatas(
                 $jadwalShift->karyawan_id,
                 $jadwalShift->tanggal,

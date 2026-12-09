@@ -250,24 +250,52 @@ export type IzinLembur = {
     diproses_oleh?: Karyawan | null;
 };
 
+export type PesertaOjt = {
+    id: number;
+    nama: string;
+    simbol: string | null;
+    departemen_id: number | null;
+    departemen?: { id: number; nama_departemen: string } | null;
+    tanggal_mulai: string;
+    tanggal_selesai: string;
+    aktif: boolean;
+    masih_aktif?: boolean;
+    catatan: string | null;
+};
+
+export type TemplateJadwalShiftItem = {
+    id: number;
+    template_jadwal_shift_id: number;
+    karyawan_id: number | null;
+    peserta_ojt_id: number | null;
+    shift_id: number;
+    pos_kerja_id: number | null;
+    karyawan?: Pick<Karyawan, 'id' | 'nama' | 'nip' | 'simbol'> | null;
+    peserta_ojt?: Pick<PesertaOjt, 'id' | 'nama' | 'simbol'> | null;
+    pos_kerja?: Pick<PosKerja, 'id' | 'nama_pos'> | null;
+};
+
 export type TemplateJadwalShift = {
     id: number;
     nama: string;
     keterangan: string | null;
     items_count: number;
+    items?: TemplateJadwalShiftItem[];
     created_at?: string;
 };
 
 export type JadwalShift = {
     id: number;
-    karyawan_id: number;
+    karyawan_id: number | null;
+    peserta_ojt_id: number | null;
     shift_id: number;
     pos_kerja_id: number | null;
     tanggal: string;
     jam_lembur: string | null;
     catatan_lembur: string | null;
     cuti_pending?: boolean;
-    karyawan?: Karyawan;
+    karyawan?: Karyawan | null;
+    peserta_ojt?: PesertaOjt | null;
     shift?: Shift;
     pos_kerja?: PosKerja | null;
 };

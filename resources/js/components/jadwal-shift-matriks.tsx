@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useMatriksDrag } from '@/hooks/use-matriks-drag';
+import { formatDate } from '@/lib/format';
+import { jadwalPesertaInfo } from '@/lib/jadwal-peserta';
 import {
     formatJamShift,
     formatPoinTul,
@@ -27,6 +29,7 @@ import type {
     JadwalShift,
     Karyawan,
     Lembur,
+    PesertaOjt,
     PosKerja,
     Shift,
 } from '@/types';
@@ -48,7 +51,8 @@ type KaryawanOption = Pick<
 type DragPayload =
     | { type: 'jadwal'; jadwalId: number }
     | { type: 'lembur'; lemburId: number }
-    | { type: 'karyawan'; karyawanId: number };
+    | { type: 'karyawan'; karyawanId: number }
+    | { type: 'peserta_ojt'; pesertaOjtId: number };
 
 const SHIFT_HEADER_CLASS: Record<string, string> = {
     Pagi: 'bg-amber-50/90 text-amber-950 dark:bg-amber-950/50 dark:text-amber-200',
@@ -70,6 +74,7 @@ type Props = {
     bisaPilihDepartemen: boolean;
     panelTarikTerbuka: boolean;
     karyawanBelumDijadwalkan: KaryawanOption[];
+    ojtBelumDijadwalkan?: PesertaOjt[];
     departemens: Departemen[];
     onTambahSel: (shift: Shift, posKerja: PosKerja | null) => void;
     onTambahOtSel: (shift: Shift, posKerja: PosKerja | null) => void;
@@ -92,6 +97,11 @@ type Props = {
         targetShift: Shift,
         targetPos: PosKerja | null,
     ) => void;
+    onDropPesertaOjt?: (
+        pesertaOjtId: number,
+        targetShift: Shift,
+        targetPos: PosKerja | null,
+    ) => void;
     onReorderPosKerja: (orderedIds: number[]) => void;
 };
 
@@ -109,6 +119,7 @@ export function JadwalShiftMatriks({
     bisaPilihDepartemen,
     panelTarikTerbuka,
     karyawanBelumDijadwalkan,
+    ojtBelumDijadwalkan = [],
     departemens,
     onTambahSel,
     onTambahOtSel,
@@ -119,6 +130,7 @@ export function JadwalShiftMatriks({
     onDropJadwal,
     onDropLembur,
     onDropKaryawan,
+    onDropPesertaOjt,
     onReorderPosKerja,
 }: Props) {
     const [cariBelumDijadwalkan, setCariBelumDijadwalkan] = useState('');
@@ -172,9 +184,25 @@ export function JadwalShiftMatriks({
                 return;
             }
 
+            if (payload.type === 'peserta_ojt') {
+                onDropPesertaOjt?.(
+                    payload.pesertaOjtId,
+                    target.shift,
+                    target.pos,
+                );
+
+                return;
+            }
+
             onDropKaryawan(payload.karyawanId, target.shift, target.pos);
         },
-        [cellMetaMap, onDropJadwal, onDropLembur, onDropKaryawan],
+        [
+            cellMetaMap,
+            onDropJadwal,
+            onDropLembur,
+            onDropKaryawan,
+            onDropPesertaOjt,
+        ],
     );
 
     const {
@@ -203,6 +231,20 @@ export function JadwalShiftMatriks({
                     k.nip.toLowerCase().includes(kata)),
         );
     }, [karyawanBelumDijadwalkan, cariBelumDijadwalkan, deptBelumDijadwalkan]);
+
+    const ojtBelumDijadwalkanTersaring = useMemo(() => {
+        const kata = cariBelumDijadwalkan.trim().toLowerCase();
+
+        return ojtBelumDijadwalkan.filter(
+            (o) =>
+                (deptBelumDijadwalkan === '' ||
+                    o.departemen_id === null ||
+                    String(o.departemen_id) === deptBelumDijadwalkan) &&
+                (kata === '' ||
+                    o.nama.toLowerCase().includes(kata) ||
+                    'ojt'.includes(kata)),
+        );
+    }, [ojtBelumDijadwalkan, cariBelumDijadwalkan, deptBelumDijadwalkan]);
 
     const geserPos = (posId: number, arah: -1 | 1) => {
         if (!bisaUrutkanPos) {
@@ -256,12 +298,14 @@ export function JadwalShiftMatriks({
                 <aside className="flex flex-col gap-2 border-b bg-muted/20 p-3 lg:sticky lg:top-2 lg:self-start lg:border-r lg:border-b-0">
                     <div>
                         <div className="text-xs font-semibold">
-                            Belum Dijadwalkan ({karyawanBelumDijadwalkan.length}
+                            Belum Dijadwalkan (
+                            {karyawanBelumDijadwalkan.length +
+                                ojtBelumDijadwalkan.length}
                             )
                         </div>
                         <p className="text-[11px] text-muted-foreground">
-                            Tarik karyawan langsung ke sel Shift &times; Pos
-                            Kerja.
+                            Tarik karyawan atau OJT langsung ke sel Shift &times;
+                            Pos Kerja.
                         </p>
                     </div>
                     <Input
@@ -290,13 +334,69 @@ export function JadwalShiftMatriks({
                         </NativeSelect>
                     )}
                     <div className="max-h-64 space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[68vh]">
-                        {belumDijadwalkanTersaring.length === 0 && (
-                            <p className="py-2 text-xs text-muted-foreground">
-                                {karyawanBelumDijadwalkan.length === 0
-                                    ? 'Semua karyawan sudah dijadwalkan hari ini.'
-                                    : 'Tidak ada yang cocok.'}
-                            </p>
-                        )}
+                        {belumDijadwalkanTersaring.length === 0 &&
+                            ojtBelumDijadwalkanTersaring.length === 0 && (
+                                <p className="py-2 text-xs text-muted-foreground">
+                                    {karyawanBelumDijadwalkan.length +
+                                        ojtBelumDijadwalkan.length ===
+                                    0
+                                        ? 'Semua peserta sudah dijadwalkan hari ini.'
+                                        : 'Tidak ada yang cocok.'}
+                                </p>
+                            )}
+                        {ojtBelumDijadwalkanTersaring.map((ojt) => {
+                            const dept = ojt.departemen_id
+                                ? departemenById.get(ojt.departemen_id)
+                                : undefined;
+                            const isDragging =
+                                dragPayload?.type === 'peserta_ojt' &&
+                                dragPayload.pesertaOjtId === ojt.id;
+
+                            return (
+                                <div
+                                    key={`ojt-${ojt.id}`}
+                                    onPointerDown={(e) =>
+                                        handleDragPointerDown(e, {
+                                            payload: {
+                                                type: 'peserta_ojt',
+                                                pesertaOjtId: ojt.id,
+                                            },
+                                            label: ojt.simbol
+                                                ? `${ojt.nama} ${ojt.simbol}`
+                                                : ojt.nama,
+                                            sublabel: `OJT · s/d ${formatDate(ojt.tanggal_selesai)}`,
+                                        })
+                                    }
+                                    className={cn(
+                                        'flex cursor-grab items-start gap-1.5 rounded-md border border-teal-200 bg-teal-50/50 px-2 py-1.5 text-xs shadow-2xs select-none active:cursor-grabbing dark:border-teal-900 dark:bg-teal-950/30',
+                                        isDragging &&
+                                            'border-primary/40 opacity-40',
+                                    )}
+                                >
+                                    <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
+                                    <div className="min-w-0 leading-tight">
+                                        <div className="flex flex-wrap items-center gap-1 font-medium">
+                                            <span className="truncate">
+                                                {ojt.nama}
+                                            </span>
+                                            <Badge
+                                                variant="outline"
+                                                className="h-4 border-teal-300 bg-teal-100/70 px-1 text-[9px] text-teal-900 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-300"
+                                            >
+                                                OJT
+                                            </Badge>
+                                        </div>
+                                        <div className="truncate text-[11px] text-muted-foreground">
+                                            s/d{' '}
+                                            {formatDate(ojt.tanggal_selesai)}
+                                            {dept
+                                                ? ` · ${dept.nama_departemen}`
+                                                : ''}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
                         {belumDijadwalkanTersaring.map((k) => {
                             const dept = departemenById.get(k.departemen_id);
                             const isDragging =
@@ -631,6 +731,11 @@ export function JadwalShiftMatriks({
                                                                         dragPayload.jadwalId ===
                                                                             jadwal.id;
 
+                                                                    const info =
+                                                                        jadwalPesertaInfo(
+                                                                            jadwal,
+                                                                        );
+
                                                                     return (
                                                                         <div
                                                                             key={`jadwal-${jadwal.id}`}
@@ -648,24 +753,22 @@ export function JadwalShiftMatriks({
                                                                                                           jadwalId:
                                                                                                               jadwal.id,
                                                                                                       },
-                                                                                                  label: jadwal
-                                                                                                      .karyawan
-                                                                                                      ?.simbol
-                                                                                                      ? `${jadwal.karyawan.nama} ${jadwal.karyawan.simbol}`
-                                                                                                      : (jadwal
-                                                                                                            .karyawan
-                                                                                                            ?.nama ??
-                                                                                                        'Karyawan'),
+                                                                                                  label: info.simbol
+                                                                                                      ? `${info.nama} ${info.simbol}`
+                                                                                                      : info.nama,
                                                                                                   sublabel:
-                                                                                                      jadwal
-                                                                                                          .karyawan
-                                                                                                          ?.nip,
+                                                                                                      info.nip ??
+                                                                                                      (info.isOjt
+                                                                                                          ? 'Peserta OJT'
+                                                                                                          : undefined),
                                                                                               },
                                                                                           )
                                                                                     : undefined
                                                                             }
                                                                             className={cn(
                                                                                 'group rounded-md border bg-background px-2 py-1.5 text-xs shadow-2xs',
+                                                                                info.isOjt &&
+                                                                                    'border-teal-200 bg-teal-50/40 dark:border-teal-900 dark:bg-teal-950/20',
                                                                                 bisaKelola &&
                                                                                     'cursor-grab select-none active:cursor-grabbing',
                                                                                 isDragging &&
@@ -678,32 +781,32 @@ export function JadwalShiftMatriks({
                                                                                         <GripVertical className="mt-0.5 size-3 shrink-0 text-muted-foreground/50" />
                                                                                     )}
                                                                                     <div className="min-w-0 leading-tight">
-                                                                                        <div className="truncate font-medium">
-                                                                                            {
-                                                                                                jadwal
-                                                                                                    .karyawan
-                                                                                                    ?.nama
-                                                                                            }
-                                                                                            {jadwal
-                                                                                                .karyawan
-                                                                                                ?.simbol && (
-                                                                                                <span className="ml-1 font-semibold text-primary">
+                                                                                        <div className="flex flex-wrap items-center gap-1 font-medium">
+                                                                                            <span className="truncate">
+                                                                                                {
+                                                                                                    info.nama
+                                                                                                }
+                                                                                            </span>
+                                                                                            {info.simbol && (
+                                                                                                <span className="font-semibold text-primary">
                                                                                                     {
-                                                                                                        jadwal
-                                                                                                            .karyawan
-                                                                                                            .simbol
+                                                                                                        info.simbol
                                                                                                     }
                                                                                                 </span>
                                                                                             )}
+                                                                                            {info.isOjt && (
+                                                                                                <Badge
+                                                                                                    variant="outline"
+                                                                                                    className="h-4 border-teal-300 bg-teal-50 px-1 text-[9px] text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                                                                                >
+                                                                                                    OJT
+                                                                                                </Badge>
+                                                                                            )}
                                                                                         </div>
-                                                                                        {jadwal
-                                                                                            .karyawan
-                                                                                            ?.nip && (
+                                                                                        {info.nip && (
                                                                                             <div className="font-mono text-[11px] text-muted-foreground">
                                                                                                 {
-                                                                                                    jadwal
-                                                                                                        .karyawan
-                                                                                                        .nip
+                                                                                                    info.nip
                                                                                                 }
                                                                                             </div>
                                                                                         )}
@@ -721,7 +824,7 @@ export function JadwalShiftMatriks({
                                                                                                     jadwal,
                                                                                                 )
                                                                                             }
-                                                                                            aria-label={`Edit jadwal ${jadwal.karyawan?.nama}`}
+                                                                                            aria-label={`Edit jadwal ${info.nama}`}
                                                                                         >
                                                                                             <Pencil className="size-3" />
                                                                                         </Button>
@@ -735,7 +838,7 @@ export function JadwalShiftMatriks({
                                                                                                     jadwal,
                                                                                                 )
                                                                                             }
-                                                                                            aria-label={`Hapus jadwal ${jadwal.karyawan?.nama}`}
+                                                                                            aria-label={`Hapus jadwal ${info.nama}`}
                                                                                         >
                                                                                             <Trash2 className="size-3" />
                                                                                         </Button>
