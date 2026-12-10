@@ -9,7 +9,6 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\Csv as CsvReader;
 use PhpOffice\PhpSpreadsheet\Reader\Html as HtmlReader;
 use PhpOffice\PhpSpreadsheet\Reader\IReader;
-use PhpOffice\PhpSpreadsheet\Reader\Xls as XlsReader;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx as XlsxReader;
 use PhpOffice\PhpSpreadsheet\Reader\Xml as XmlReader;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -269,9 +268,9 @@ class AbsensiExcelReader
             return new XlsxReader;
         }
 
-        // OLE2 Compound Document (\xD0\xCF\x11\xE0) -> XLS BIFF8 klasik
+        // OLE2 Compound Document (\xD0\xCF\x11\xE0) -> XLS BIFF8 klasik (toleran metadata OLE2 mesin finger)
         if (str_starts_with($cuplikan, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")) {
-            return new XlsReader;
+            return new TolerantXlsReader;
         }
 
         $cuplikanTrim = ltrim($cuplikan, "\xEF\xBB\xBF \t\r\n");
@@ -604,9 +603,10 @@ class AbsensiExcelReader
         $failures = [];
         $totalBaris = 0;
 
-        // 1. Cari tahun & bulan dari baris periode (mis. "2026-12-01 ~ 2026-12-31")
+        // 1. Cari tahun, bulan, dan hari mulai dari baris periode (mis. "01/12/2026 ~ 07/12" atau "2026-12-01 ~ 2026-12-31")
         $tahun = now()->year;
         $bulan = now()->month;
+        $hariMulai = 1;
         $batasPeriode = min(count($rows), 10);
 
         for ($i = 0; $i < $batasPeriode; $i++) {
@@ -614,11 +614,13 @@ class AbsensiExcelReader
             if (preg_match('/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/', $gabung, $m) === 1) {
                 $tahun = (int) $m[1];
                 $bulan = (int) $m[2];
+                $hariMulai = (int) $m[3];
                 break;
             }
             if (preg_match('/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/', $gabung, $m) === 1) {
                 $tahun = (int) $m[3];
                 $bulan = $urutanTanggal === 'mdy' ? (int) $m[1] : (int) $m[2];
+                $hariMulai = $urutanTanggal === 'mdy' ? (int) $m[2] : (int) $m[1];
                 break;
             }
         }
@@ -677,11 +679,21 @@ class AbsensiExcelReader
                     continue;
                 }
 
-                if (! checkdate($bulan, $hari, $tahun)) {
+                $tahunHari = $tahun;
+                $bulanHari = $bulan;
+                if ($hariMulai > 1 && $hari < $hariMulai) {
+                    $bulanHari++;
+                    if ($bulanHari > 12) {
+                        $bulanHari = 1;
+                        $tahunHari++;
+                    }
+                }
+
+                if (! checkdate($bulanHari, $hari, $tahunHari)) {
                     continue;
                 }
 
-                $tanggal = Carbon::create($tahun, $bulan, $hari)->startOfDay();
+                $tanggal = Carbon::create($tahunHari, $bulanHari, $hari)->startOfDay();
                 $waktuList = $this->ekstrakSemuaWaktuPadaTanggal($sel, $tanggal);
 
                 foreach ($waktuList as $dt) {
@@ -731,21 +743,47 @@ class AbsensiExcelReader
             if (preg_match('/^(?:id|no|userid|pin)\s*[:：]\s*(.*)$/iu', $str, $m) === 1) {
                 $ketemu = true;
                 $val = trim($m[1]);
-                if ($val === '' && isset($baris[$c + 1])) {
-                    $val = trim((string) $baris[$c + 1]);
+                if ($val === '') {
+                    $val = $this->cariNilaiSelBerikutnya($baris, $c);
                 }
                 $pin = $this->bersihkanPin($val);
             } elseif (preg_match('/^(?:name|nama)\s*[:：]\s*(.*)$/iu', $str, $m) === 1) {
                 $ketemu = true;
                 $val = trim($m[1]);
-                if ($val === '' && isset($baris[$c + 1])) {
-                    $val = trim((string) $baris[$c + 1]);
+                if ($val === '') {
+                    $val = $this->cariNilaiSelBerikutnya($baris, $c);
                 }
                 $nama = $val !== '' ? $val : null;
             }
         }
 
         return $ketemu ? ['pin' => $pin, 'nama' => $nama] : null;
+    }
+
+    /**
+     * Mencari nilai pertama yang tidak kosong hingga 4 kolom ke kanan setelah
+     * label (mengatasi merged cell seperti "No:" di kolom A dan nilai di kolom C).
+     *
+     * @param  array<int, mixed>  $baris
+     */
+    private function cariNilaiSelBerikutnya(array $baris, int $indeksLabel): string
+    {
+        $batas = min(count($baris), $indeksLabel + 5);
+        for ($j = $indeksLabel + 1; $j < $batas; $j++) {
+            $kandidat = trim((string) ($baris[$j] ?? ''));
+            if ($kandidat === '') {
+                continue;
+            }
+
+            // Berhenti jika bertemu label lain (mis. "Nama:" atau "Dept:")
+            if (preg_match('/^(?:id|no|userid|pin|name|nama|dept|departemen)\s*[:：]/iu', $kandidat) === 1) {
+                return '';
+            }
+
+            return $kandidat;
+        }
+
+        return '';
     }
 
     /**

@@ -154,6 +154,58 @@ class AbsensiExcelReaderTest extends TestCase
         $this->assertSame('2026-12-02 15:30:00', $hasil['records'][3]['waktu_scan']);
     }
 
+    public function test_baca_matriks_usb_fingerspot_multi_sheet_dengan_merged_cell_kosong(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        // Sheet 0: Rekap (bukan sheet Log)
+        $rekap = $spreadsheet->getActiveSheet();
+        $rekap->setTitle('Rekap');
+        $rekap->fromArray([
+            ['Rekap kehadiran'],
+            ['Periode:', '01/12/2026 ~ 07/12 (PT KKP)'],
+        ], null, 'A1');
+
+        // Sheet 1: Log (format asli Fingerspot 12Statistik.xls dengan 1 kolom kosong setelah No: & Nama:)
+        $log = $spreadsheet->createSheet();
+        $log->setTitle('Log');
+        $barisHari = range(1, 31);
+        $barisHeaderKaryawan = array_fill(0, 20, null);
+        $barisHeaderKaryawan[0] = 'No: ';
+        $barisHeaderKaryawan[2] = '3';
+        $barisHeaderKaryawan[8] = 'Nama:';
+        $barisHeaderKaryawan[10] = 'USYANTO';
+        $barisHeaderKaryawan[18] = 'Dept:';
+
+        $barisScan = array_fill(0, 31, null);
+        $barisScan[0] = "07:52\n17:04\n";
+        $barisScan[1] = "08:01\n16:44\n";
+
+        $log->fromArray([
+            ['Data Log'],
+            [],
+            ['Periode:', null, '01/12/2026 ~ 07/12 (PT KKP)', null, null, null, null, null, null, null, 'Tgl Print:', null, '07/12/2026'],
+            $barisHari,
+            $barisHeaderKaryawan,
+            $barisScan,
+        ], null, 'A1');
+
+        $path = sys_get_temp_dir().'/absensi_fingerspot_usb_'.uniqid('', true).'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+        $spreadsheet->disconnectWorksheets();
+        $this->tmpFiles[] = $path;
+
+        $hasil = $this->reader->baca($path);
+
+        $this->assertSame(1, $hasil['sheet_index']);
+        $this->assertSame(MerekMesinAbsensi::Fingerspot, $hasil['merek_mesin']);
+        $this->assertSame(FormatLaporanAbsensi::MatriksUsb, $hasil['format_laporan']);
+        $this->assertCount(4, $hasil['records']);
+        $this->assertSame('3', $hasil['records'][0]['pin']);
+        $this->assertSame('USYANTO', $hasil['records'][0]['nama']);
+        $this->assertSame('2026-12-01 07:52:00', $hasil['records'][0]['waktu_scan']);
+        $this->assertSame('2026-12-02 16:44:00', $hasil['records'][3]['waktu_scan']);
+    }
+
     public function test_pemetaan_kolom_manual_dan_pencatatan_baris_rusak(): void
     {
         $path = $this->buatXlsx([

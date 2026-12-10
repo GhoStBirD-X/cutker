@@ -502,7 +502,13 @@ class DetektorFormatMesin
             return MerekMesinAbsensi::Hikvision;
         }
 
-        if (str_contains($teks, 'fingerspot') || str_contains($teks, 'revo')) {
+        if (
+            str_contains($teks, 'fingerspot')
+            || str_contains($teks, 'revo')
+            || (str_contains($teks, 'data log') && str_contains($teks, 'tgl print'))
+            || str_contains($teks, 'rekap kehadiran')
+            || str_contains($teks, 'salah scan')
+        ) {
             return MerekMesinAbsensi::Fingerspot;
         }
 
