@@ -1,0 +1,434 @@
+import { router, useForm } from '@inertiajs/react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { useEffect } from 'react';
+import AbsensiController from '@/actions/App/Http/Controllers/Absensi/AbsensiController';
+import { konfirmasi } from '@/components/confirm-dialog';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Spinner } from '@/components/ui/spinner';
+import { formatDate } from '@/lib/format';
+import type { Shift, StatusAbsensi } from '@/types';
+
+export type EditableAbsensi = {
+    id: number;
+    karyawan_nama: string;
+    karyawan_nip: string;
+    tanggal: string;
+    jam_masuk: string | null;
+    jam_pulang: string | null;
+    shift_id: number | null;
+    status: StatusAbsensi;
+    menit_terlambat: number;
+    menit_pulang_cepat: number;
+    konflik_cuti: boolean;
+    keterangan: string | null;
+    log_scan?: string[] | null;
+};
+
+type OpsiItem = { value: string; label: string };
+
+function normalisasiJamInput(val: string | null): string {
+    if (!val) {
+        return '';
+    }
+
+    if (/^\d{2}:\d{2}/.test(val)) {
+        return val.slice(0, 5);
+    }
+
+    const d = new Date(val);
+
+    if (Number.isNaN(d.getTime())) {
+        return '';
+    }
+
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function AbsensiEditDialog({
+    item,
+    shifts,
+    opsiStatus,
+    onClose,
+}: {
+    item: EditableAbsensi | null;
+    shifts: Shift[];
+    opsiStatus: OpsiItem[];
+    onClose: () => void;
+}) {
+    const form = useForm({
+        jam_masuk: '',
+        jam_pulang: '',
+        shift_id: '',
+        status: 'hadir' as StatusAbsensi,
+        menit_terlambat: 0,
+        menit_pulang_cepat: 0,
+        konflik_cuti: false,
+        hitung_otomatis: false,
+        keterangan: '',
+    });
+
+    useEffect(() => {
+        if (!item) {
+            return;
+        }
+
+        form.setData({
+            jam_masuk: normalisasiJamInput(item.jam_masuk),
+            jam_pulang: normalisasiJamInput(item.jam_pulang),
+            shift_id: item.shift_id ? String(item.shift_id) : '',
+            status: item.status,
+            menit_terlambat: item.menit_terlambat,
+            menit_pulang_cepat: item.menit_pulang_cepat,
+            konflik_cuti: item.konflik_cuti,
+            hitung_otomatis: false,
+            keterangan: item.keterangan ?? '',
+        });
+        form.clearErrors();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [item?.id]);
+
+    const submit = (e: React.FormEvent) => {
+        e.preventDefault();
+
+        if (!item) {
+            return;
+        }
+
+        form.transform((data) => ({
+            ...data,
+            jam_masuk: data.jam_masuk || null,
+            jam_pulang: data.jam_pulang || null,
+            shift_id: data.shift_id ? Number(data.shift_id) : null,
+            keterangan: data.keterangan.trim() || null,
+        }));
+
+        form.patch(AbsensiController.update.url(item.id), {
+            preserveScroll: true,
+            onSuccess: () => onClose(),
+        });
+    };
+
+    const hapus = async () => {
+        if (!item) {
+            return;
+        }
+
+        if (
+            await konfirmasi({
+                title: `Hapus absensi ${item.karyawan_nama}?`,
+                description: `Data absensi tanggal ${formatDate(item.tanggal)} akan dihapus permanen.`,
+                confirmText: 'Hapus',
+                destructive: true,
+            })
+        ) {
+            router.delete(AbsensiController.destroy.url(item.id), {
+                preserveScroll: true,
+                onSuccess: () => onClose(),
+            });
+        }
+    };
+
+    const shiftAktif = shifts.find((s) => String(s.id) === form.data.shift_id);
+    const adalahJumat =
+        item !== null && new Date(`${item.tanggal}T00:00:00`).getDay() === 5;
+    const jamSelesaiShiftAktif = shiftAktif
+        ? adalahJumat && shiftAktif.jam_selesai_jumat
+            ? shiftAktif.jam_selesai_jumat.slice(0, 5)
+            : shiftAktif.jam_selesai.slice(0, 5)
+        : null;
+
+    return (
+        <Dialog open={item !== null} onOpenChange={(o) => !o && onClose()}>
+            <DialogContent className="sm:max-w-lg">
+                {item && (
+                    <form onSubmit={submit} className="space-y-4">
+                        <div className="space-y-1">
+                            <DialogTitle className="flex items-center gap-2">
+                                <Pencil className="size-4 text-primary" />
+                                Edit Hasil Absensi
+                            </DialogTitle>
+                            <DialogDescription>
+                                <strong>{item.karyawan_nama}</strong> (
+                                {item.karyawan_nip}) &middot;{' '}
+                                {formatDate(item.tanggal)}
+                            </DialogDescription>
+                        </div>
+
+                        {item.log_scan && item.log_scan.length > 0 && (
+                            <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
+                                <div className="mb-1 font-medium text-muted-foreground">
+                                    Riwayat scan asli dari mesin (
+                                    {item.log_scan.length}× tap):
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 font-mono">
+                                    {item.log_scan.map((ts) => (
+                                        <span
+                                            key={ts}
+                                            className="rounded border bg-background px-1.5 py-0.5 text-[11px]"
+                                        >
+                                            {ts.slice(0, 10) !== item.tanggal
+                                                ? `${ts.slice(11, 16)} (+1)`
+                                                : ts.slice(11, 16)}
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="grid gap-1.5">
+                                <div className="flex items-center justify-between gap-1">
+                                    <Label htmlFor="edit-jam-masuk">
+                                        Jam Masuk
+                                    </Label>
+                                    {shiftAktif && (
+                                        <button
+                                            type="button"
+                                            className="text-[11px] text-primary hover:underline"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'jam_masuk',
+                                                    shiftAktif.jam_mulai.slice(
+                                                        0,
+                                                        5,
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            Isi{' '}
+                                            {shiftAktif.jam_mulai.slice(0, 5)}
+                                        </button>
+                                    )}
+                                </div>
+                                <Input
+                                    id="edit-jam-masuk"
+                                    type="time"
+                                    value={form.data.jam_masuk}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'jam_masuk',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError message={form.errors.jam_masuk} />
+                            </div>
+
+                            <div className="grid gap-1.5">
+                                <div className="flex items-center justify-between gap-1">
+                                    <Label htmlFor="edit-jam-pulang">
+                                        Jam Pulang
+                                    </Label>
+                                    {jamSelesaiShiftAktif && (
+                                        <button
+                                            type="button"
+                                            className="text-[11px] text-primary hover:underline"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'jam_pulang',
+                                                    jamSelesaiShiftAktif,
+                                                )
+                                            }
+                                        >
+                                            Isi {jamSelesaiShiftAktif}
+                                        </button>
+                                    )}
+                                </div>
+                                <Input
+                                    id="edit-jam-pulang"
+                                    type="time"
+                                    value={form.data.jam_pulang}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'jam_pulang',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError message={form.errors.jam_pulang} />
+                            </div>
+                        </div>
+
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="edit-shift">Shift Acuan</Label>
+                            <NativeSelect
+                                id="edit-shift"
+                                value={form.data.shift_id}
+                                onChange={(e) =>
+                                    form.setData('shift_id', e.target.value)
+                                }
+                            >
+                                <option value="">— Tanpa Shift —</option>
+                                {shifts.map((s) => (
+                                    <option key={s.id} value={String(s.id)}>
+                                        {s.nama_shift} (
+                                        {s.jam_mulai.slice(0, 5)} –{' '}
+                                        {s.jam_selesai.slice(0, 5)})
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                            <InputError message={form.errors.shift_id} />
+                        </div>
+
+                        <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+                            <Checkbox
+                                checked={form.data.hitung_otomatis}
+                                onCheckedChange={(checked) =>
+                                    form.setData(
+                                        'hitung_otomatis',
+                                        Boolean(checked),
+                                    )
+                                }
+                            />
+                            <span>
+                                Hitung ulang status, terlambat, &amp; pulang
+                                cepat otomatis dari Jam Masuk/Pulang + Shift
+                            </span>
+                        </label>
+
+                        {!form.data.hitung_otomatis && (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="edit-status">Status</Label>
+                                    <NativeSelect
+                                        id="edit-status"
+                                        value={form.data.status}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'status',
+                                                e.target.value as StatusAbsensi,
+                                            )
+                                        }
+                                    >
+                                        {opsiStatus.map((s) => (
+                                            <option
+                                                key={s.value}
+                                                value={s.value}
+                                            >
+                                                {s.label}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                    <InputError message={form.errors.status} />
+                                </div>
+
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="edit-telat">
+                                        Telat (menit)
+                                    </Label>
+                                    <Input
+                                        id="edit-telat"
+                                        type="number"
+                                        min={0}
+                                        value={form.data.menit_terlambat}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'menit_terlambat',
+                                                Math.max(
+                                                    0,
+                                                    Number(e.target.value) || 0,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                </div>
+
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="edit-plg">
+                                        Plg. Cepat (menit)
+                                    </Label>
+                                    <Input
+                                        id="edit-plg"
+                                        type="number"
+                                        min={0}
+                                        value={form.data.menit_pulang_cepat}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'menit_pulang_cepat',
+                                                Math.max(
+                                                    0,
+                                                    Number(e.target.value) || 0,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="edit-keterangan">
+                                Keterangan / Catatan Koreksi
+                            </Label>
+                            <Input
+                                id="edit-keterangan"
+                                placeholder="Mis. Lupa tap pulang, dikonfirmasi kepala bagian"
+                                value={form.data.keterangan}
+                                onChange={(e) =>
+                                    form.setData('keterangan', e.target.value)
+                                }
+                            />
+                            <InputError message={form.errors.keterangan} />
+                        </div>
+
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                            <Checkbox
+                                checked={form.data.konflik_cuti}
+                                onCheckedChange={(checked) =>
+                                    form.setData(
+                                        'konflik_cuti',
+                                        Boolean(checked),
+                                    )
+                                }
+                            />
+                            <span>Tandai memiliki konflik cuti</span>
+                        </label>
+
+                        <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => void hapus()}
+                            >
+                                <Trash2 className="size-3.5" />
+                                Hapus Baris
+                            </Button>
+                            <div className="flex items-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={onClose}
+                                >
+                                    Batal
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={form.processing}
+                                >
+                                    {form.processing && (
+                                        <Spinner className="mr-1.5 size-4" />
+                                    )}
+                                    Simpan Perubahan
+                                </Button>
+                            </div>
+                        </DialogFooter>
+                    </form>
+                )}
+            </DialogContent>
+        </Dialog>
+    );
+}

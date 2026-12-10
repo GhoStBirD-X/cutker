@@ -283,6 +283,101 @@ class AbsensiImportTest extends TestCase
         $this->assertDatabaseMissing('pemetaan_absensi_karyawans', ['id' => $pemetaan->id]);
     }
 
+    public function test_admin_dan_hrd_dapat_edit_dan_hapus_hasil_rekap_absensi(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $admin = $this->karyawanUser('admin');
+        $manager = $this->karyawanUser('manager');
+        $karyawan = Karyawan::factory()->create();
+        $shift = Shift::factory()->create([
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+        ]);
+
+        $absensi = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'jam_masuk' => '2026-12-03 07:20:00',
+            'jam_pulang' => null,
+            'shift_id' => $shift->id,
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        // Manager tidak boleh mengedit atau menghapus
+        $this->actingAs($manager)->patch(route('absensi.update', $absensi), [
+            'status' => StatusAbsensi::Hadir->value,
+        ])->assertForbidden();
+        $this->actingAs($manager)->delete(route('absensi.destroy', $absensi))->assertForbidden();
+
+        // HRD edit dengan hitung_otomatis = true -> otomatis hitung terlambat 15 menit & durasi kerja
+        $this->actingAs($hrd)->patch(route('absensi.update', $absensi), [
+            'jam_masuk' => '07:15',
+            'jam_pulang' => '15:30',
+            'shift_id' => $shift->id,
+            'status' => StatusAbsensi::Hadir->value,
+            'hitung_otomatis' => true,
+            'keterangan' => 'Koreksi jam pulang oleh HRD',
+        ])->assertRedirect();
+
+        $absensi->refresh();
+        $this->assertSame(StatusAbsensi::Terlambat, $absensi->status);
+        $this->assertSame(15, $absensi->menit_terlambat);
+        $this->assertSame(495, $absensi->durasi_kerja_menit);
+        $this->assertSame('Koreksi jam pulang oleh HRD', $absensi->keterangan);
+
+        // Admin edit manual override status ke Hadir (menit telat 0)
+        $this->actingAs($admin)->patch(route('absensi.update', $absensi), [
+            'jam_masuk' => '07:15',
+            'jam_pulang' => '15:30',
+            'shift_id' => $shift->id,
+            'status' => StatusAbsensi::Hadir->value,
+            'menit_terlambat' => 0,
+            'menit_pulang_cepat' => 0,
+            'hitung_otomatis' => false,
+            'keterangan' => 'Dispensasi macet',
+        ])->assertRedirect();
+
+        $absensi->refresh();
+        $this->assertSame(StatusAbsensi::Hadir, $absensi->status);
+        $this->assertSame(0, $absensi->menit_terlambat);
+
+        // Admin menghapus 1 baris absensi
+        $this->actingAs($admin)->delete(route('absensi.destroy', $absensi))->assertRedirect();
+        $this->assertDatabaseMissing('absensis', ['id' => $absensi->id]);
+    }
+
+    public function test_mode_periode_21_20_dan_bulanan_menghasilkan_matriks_yang_sesuai(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nama' => 'Budi Periode']);
+
+        // Di luar periode 21 Nov – 20 Des
+        Absensi::factory()->create(['karyawan_id' => $karyawan->id, 'tanggal' => '2026-11-20']);
+        Absensi::factory()->create(['karyawan_id' => $karyawan->id, 'tanggal' => '2026-12-21']);
+        // Di dalam periode 21 Nov – 20 Des
+        Absensi::factory()->create(['karyawan_id' => $karyawan->id, 'tanggal' => '2026-11-25']);
+        Absensi::factory()->create(['karyawan_id' => $karyawan->id, 'tanggal' => '2026-12-15']);
+
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'periode_21_20',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.mode_periode', 'periode_21_20')
+                ->where('filters.dari', '2026-11-21')
+                ->where('filters.sampai', '2026-12-20')
+                ->has('daftarTanggal', 30)
+                ->where('daftarTanggal.0.tanggal', '2026-11-21')
+                ->where('daftarTanggal.29.tanggal', '2026-12-20')
+                ->where('summary.total', 2)
+                ->has('matriksAbsensi', 1)
+            );
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

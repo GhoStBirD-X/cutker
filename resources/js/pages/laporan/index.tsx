@@ -18,18 +18,16 @@ import {
 import { useState } from 'react';
 import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
 import { Pagination } from '@/components/pagination';
+import {
+    PeriodeSelector,
+    hitungRentangPeriode,
+} from '@/components/periode-selector';
+import type { PeriodeValue } from '@/components/periode-selector';
 import { StatusBadge } from '@/components/status-badge';
 import { TahapApprovalProgress } from '@/components/tahap-approval-progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { formatDate } from '@/lib/format';
@@ -45,6 +43,8 @@ import type {
     Departemen,
     JenisCuti,
     Karyawan,
+    KolomTanggalPeriode,
+    ModePeriode,
     Paginated,
     PengajuanCuti,
 } from '@/types';
@@ -76,6 +76,7 @@ type LemburSummary = {
     jumlah_berhak_makan: number;
     melebihi_batas_harian: boolean;
     melebihi_batas_mingguan: boolean;
+    harian: Record<string, { jam: number; tul: number; is_libur: boolean }>;
 };
 
 type FilterForm = {
@@ -84,6 +85,9 @@ type FilterForm = {
     jenis_cuti_id: string;
     status: string;
     approval_level: string;
+    mode_periode: ModePeriode;
+    periode_bulan: number;
+    periode_tahun: number;
     dari: string;
     sampai: string;
 };
@@ -92,6 +96,7 @@ type PageProps = {
     pengajuans: Paginated<PengajuanCuti>;
     cutiSummary: CutiSummary;
     lemburSummary: LemburSummary[];
+    daftarTanggalTul: KolomTanggalPeriode[];
     departemens: Departemen[];
     karyawans: Pick<Karyawan, 'id' | 'nama'>[];
     jenisCutis: Pick<JenisCuti, 'id' | 'nama_jenis'>[];
@@ -101,6 +106,9 @@ type PageProps = {
         jenis_cuti_id: number | null;
         status: string | null;
         approval_level: number | null;
+        mode_periode: ModePeriode;
+        periode_bulan: number;
+        periode_tahun: number;
         dari: string | null;
         sampai: string | null;
     };
@@ -108,15 +116,45 @@ type PageProps = {
 
 type ActiveTab = 'cuti' | 'lembur';
 
-const EMPTY_FORM: FilterForm = {
-    departemen_id: '',
-    karyawan_id: '',
-    jenis_cuti_id: '',
-    status: '',
-    approval_level: '',
-    dari: '',
-    sampai: '',
-};
+function buildQueryParams(form: FilterForm): Record<string, string> {
+    const query: Record<string, string> = {};
+
+    if (form.departemen_id !== '') {
+        query.departemen_id = form.departemen_id;
+    }
+
+    if (form.karyawan_id !== '') {
+        query.karyawan_id = form.karyawan_id;
+    }
+
+    if (form.jenis_cuti_id !== '') {
+        query.jenis_cuti_id = form.jenis_cuti_id;
+    }
+
+    if (form.status !== '') {
+        query.status = form.status;
+    }
+
+    if (form.approval_level !== '') {
+        query.approval_level = form.approval_level;
+    }
+
+    if (form.mode_periode !== 'custom') {
+        query.mode_periode = form.mode_periode;
+        query.periode_bulan = String(form.periode_bulan);
+        query.periode_tahun = String(form.periode_tahun);
+    } else {
+        if (form.dari !== '') {
+            query.dari = form.dari;
+        }
+
+        if (form.sampai !== '') {
+            query.sampai = form.sampai;
+        }
+    }
+
+    return query;
+}
 
 const PENDING_LEVELS: { level: 1 | 2 | 3; label: string }[] = [
     { level: 1, label: 'Kepala Bagian' },
@@ -124,23 +162,12 @@ const PENDING_LEVELS: { level: 1 | 2 | 3; label: string }[] = [
     { level: 3, label: 'Manager' },
 ];
 
-function buildQueryParams(form: FilterForm): Record<string, string> {
-    const query: Record<string, string> = {};
-
-    for (const [key, value] of Object.entries(form)) {
-        if (value !== '') {
-            query[key] = value;
-        }
-    }
-
-    return query;
-}
-
 export default function LaporanIndex() {
     const {
         pengajuans,
         cutiSummary,
         lemburSummary,
+        daftarTanggalTul,
         departemens,
         karyawans,
         jenisCutis,
@@ -149,6 +176,9 @@ export default function LaporanIndex() {
 
     const [activeTab, setActiveTab] = useState<ActiveTab>('cuti');
     const [showAturanLembur, setShowAturanLembur] = useState(false);
+    const [modeTabelTul, setModeTabelTul] = useState<'matriks' | 'ringkas'>(
+        'matriks',
+    );
 
     const [form, setForm] = useState<FilterForm>({
         departemen_id: filters.departemen_id
@@ -162,11 +192,22 @@ export default function LaporanIndex() {
         approval_level: filters.approval_level
             ? String(filters.approval_level)
             : '',
+        mode_periode: filters.mode_periode ?? 'custom',
+        periode_bulan: filters.periode_bulan,
+        periode_tahun: filters.periode_tahun,
         dari: filters.dari ?? '',
         sampai: filters.sampai ?? '',
     });
 
-    const hasActiveFilter = Object.values(form).some((value) => value !== '');
+    const hasActiveFilter =
+        form.departemen_id !== '' ||
+        form.karyawan_id !== '' ||
+        form.jenis_cuti_id !== '' ||
+        form.status !== '' ||
+        form.approval_level !== '' ||
+        form.mode_periode !== 'custom' ||
+        form.dari !== '' ||
+        form.sampai !== '';
     const exportQuery = buildQueryParams(form);
 
     const visitWithForm = (nextForm: FilterForm) => {
@@ -177,13 +218,67 @@ export default function LaporanIndex() {
         });
     };
 
+    const handlePeriodeChange = (nextPeriode: PeriodeValue) => {
+        const nextForm: FilterForm = {
+            ...form,
+            mode_periode: nextPeriode.mode_periode,
+            periode_bulan: nextPeriode.periode_bulan,
+            periode_tahun: nextPeriode.periode_tahun,
+            dari: nextPeriode.dari,
+            sampai: nextPeriode.sampai,
+        };
+
+        if (nextPeriode.mode_periode !== 'custom') {
+            visitWithForm(nextForm);
+        } else {
+            setForm(nextForm);
+        }
+    };
+
+    const aktifkanModePeriodeCepat = (mode: 'bulanan' | 'periode_21_20') => {
+        const now = new Date();
+        let bulan = now.getMonth() + 1;
+        let tahun = now.getFullYear();
+
+        if (mode === 'periode_21_20' && now.getDate() >= 21) {
+            bulan += 1;
+
+            if (bulan > 12) {
+                bulan = 1;
+                tahun += 1;
+            }
+        }
+
+        const rentang = hitungRentangPeriode(mode, bulan, tahun);
+        visitWithForm({
+            ...form,
+            mode_periode: mode,
+            periode_bulan: bulan,
+            periode_tahun: tahun,
+            dari: rentang.dari,
+            sampai: rentang.sampai,
+        });
+    };
+
     const applyFilter = (e: React.FormEvent) => {
         e.preventDefault();
         visitWithForm(form);
     };
 
     const resetFilter = () => {
-        visitWithForm(EMPTY_FORM);
+        const now = new Date();
+        visitWithForm({
+            departemen_id: '',
+            karyawan_id: '',
+            jenis_cuti_id: '',
+            status: '',
+            approval_level: '',
+            mode_periode: 'custom',
+            periode_bulan: now.getMonth() + 1,
+            periode_tahun: now.getFullYear(),
+            dari: '',
+            sampai: '',
+        });
     };
 
     const selectQuickStatus = (nextStatus: string) => {
@@ -316,6 +411,19 @@ export default function LaporanIndex() {
                 <Card className="py-4">
                     <CardContent className="px-4">
                         <form onSubmit={applyFilter} className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                                <PeriodeSelector
+                                    value={{
+                                        mode_periode: form.mode_periode,
+                                        periode_bulan: form.periode_bulan,
+                                        periode_tahun: form.periode_tahun,
+                                        dari: form.dari,
+                                        sampai: form.sampai,
+                                    }}
+                                    onChange={handlePeriodeChange}
+                                />
+                            </div>
+
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                 <div className="grid gap-1.5">
                                     <Label
@@ -369,40 +477,6 @@ export default function LaporanIndex() {
                                             </option>
                                         ))}
                                     </NativeSelect>
-                                </div>
-
-                                <div className="grid gap-1.5">
-                                    <Label htmlFor="dari" className="text-xs">
-                                        Dari Tanggal
-                                    </Label>
-                                    <Input
-                                        id="dari"
-                                        type="date"
-                                        value={form.dari}
-                                        onChange={(e) =>
-                                            setForm({
-                                                ...form,
-                                                dari: e.target.value,
-                                            })
-                                        }
-                                    />
-                                </div>
-
-                                <div className="grid gap-1.5">
-                                    <Label htmlFor="sampai" className="text-xs">
-                                        Sampai Tanggal
-                                    </Label>
-                                    <Input
-                                        id="sampai"
-                                        type="date"
-                                        value={form.sampai}
-                                        onChange={(e) =>
-                                            setForm({
-                                                ...form,
-                                                sampai: e.target.value,
-                                            })
-                                        }
-                                    />
                                 </div>
                             </div>
 
@@ -683,7 +757,7 @@ export default function LaporanIndex() {
                                             <span>{label}</span>
                                             <span
                                                 className={cn(
-                                                    'rounded-full px-1.5 py-0.2 text-[11px] font-bold tabular-nums',
+                                                    'py-0.2 rounded-full px-1.5 text-[11px] font-bold tabular-nums',
                                                     isActive
                                                         ? 'bg-white/20 text-white dark:bg-black/20 dark:text-amber-950'
                                                         : 'bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200',
@@ -1064,203 +1138,376 @@ export default function LaporanIndex() {
                     </div>
                 )}
 
-                {/* TAB 2: RINGKASAN LEMBUR & POIN TUL */}
+                {/* TAB 2: TABEL MONITORING LEMBUR & POIN TUL */}
                 {activeTab === 'lembur' && (
-                    <div className="space-y-4">
-                        <Card className="gap-0 overflow-hidden py-0">
-                            <CardHeader className="flex flex-col gap-2 border-b px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                                <div>
-                                    <CardTitle className="flex items-center gap-2 text-base">
-                                        <Calculator className="size-4 text-primary" />
-                                        Ringkasan Lembur &amp; Poin TUL
-                                    </CardTitle>
-                                    <CardDescription className="text-xs">
-                                        Perhitungan mengikuti PP No. 35 Tahun
-                                        2021 pada rentang &amp; departemen yang
-                                        difilter.
-                                    </CardDescription>
-                                </div>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() =>
-                                        setShowAturanLembur((prev) => !prev)
-                                    }
-                                    className="h-7 gap-1.5 text-xs text-muted-foreground"
-                                >
-                                    <Info className="size-3.5" />
-                                    {showAturanLembur
-                                        ? 'Sembunyikan Rumus PP 35'
-                                        : 'Lihat Rumus PP 35'}
-                                </Button>
-                            </CardHeader>
-
-                            {showAturanLembur && (
-                                <div className="border-b bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-                                    Acuan <strong>PP 35/2021</strong> (Ps. 26,
-                                    29, 31): Hari kerja jam ke-1 ={' '}
-                                    <strong>1,5&times;</strong>, jam ke-2 dst. ={' '}
-                                    <strong>2&times;</strong> (batas 4 jam/hari
-                                    &amp; 18 jam/minggu);{' '}
-                                    <strong>
-                                        Sabtu, Minggu &amp; Tanggal Merah
-                                    </strong>{' '}
-                                    (melalui penugasan OT): jam 1&ndash;7 ={' '}
-                                    <strong>2&times;</strong>, jam ke-8 ={' '}
-                                    <strong>3&times;</strong> (8 jam ={' '}
-                                    <strong>17 TUL</strong>), jam ke-9 dst. ={' '}
-                                    <strong>4&times;</strong>. Khusus
-                                    Jum&apos;at Shift 1 selesai pukul{' '}
-                                    <strong>16:30</strong> (Jum&apos;atan), dan
-                                    lembur dimulai setelah jeda istirahat{' '}
-                                    <strong>15 menit</strong> dari jam selesai
-                                    shift.
-                                </div>
-                            )}
-
-                            <CardContent className="p-0">
-                                {lemburSummary.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
-                                        <Calculator className="size-8 text-muted-foreground/50" />
-                                        <p className="text-sm font-medium text-muted-foreground">
-                                            Tidak ada data lembur pada filter
-                                            ini.
-                                        </p>
+                    <div className="overflow-hidden rounded-lg border bg-card">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                                    <Calculator className="size-4 text-primary" />
+                                    Tabel Monitoring Lembur &amp; Poin TUL
+                                </span>
+                                {daftarTanggalTul.length === 0 ? (
+                                    <div className="flex items-center gap-1.5">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 text-xs"
+                                            onClick={() =>
+                                                aktifkanModePeriodeCepat(
+                                                    'periode_21_20',
+                                                )
+                                            }
+                                        >
+                                            Buka Periode 21–20
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 text-xs"
+                                            onClick={() =>
+                                                aktifkanModePeriodeCepat(
+                                                    'bulanan',
+                                                )
+                                            }
+                                        >
+                                            Bulan Ini
+                                        </Button>
                                     </div>
                                 ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-left text-sm">
-                                            <thead className="border-b bg-muted/40 text-xs font-semibold text-muted-foreground uppercase">
-                                                <tr>
-                                                    <th className="px-4 py-3">
-                                                        Karyawan
-                                                    </th>
-                                                    <th className="px-4 py-3 text-center">
-                                                        Hari Lembur
-                                                    </th>
-                                                    <th className="px-4 py-3">
-                                                        Hari Kerja
-                                                    </th>
-                                                    <th className="px-4 py-3">
-                                                        Hari Libur / Akhir Pekan
-                                                    </th>
-                                                    <th className="px-4 py-3">
-                                                        Keterangan
-                                                    </th>
-                                                    <th className="px-4 py-3 text-right">
-                                                        Total TUL
-                                                    </th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y">
-                                                {lemburSummary.map(
-                                                    (ringkasan) => (
-                                                        <tr
-                                                            key={
-                                                                ringkasan.karyawan_id
-                                                            }
-                                                            className="transition-colors hover:bg-muted/30"
-                                                        >
-                                                            <td className="px-4 py-3 whitespace-nowrap">
-                                                                <div className="font-medium">
-                                                                    {
-                                                                        ringkasan.nama
-                                                                    }
-                                                                </div>
-                                                                <div className="text-xs text-muted-foreground">
-                                                                    {
-                                                                        ringkasan.departemen
-                                                                    }
-                                                                </div>
-                                                            </td>
-                                                            <td className="px-4 py-3 text-center whitespace-nowrap">
-                                                                <Badge
-                                                                    variant="secondary"
-                                                                    className="text-xs tabular-nums"
-                                                                >
-                                                                    {
-                                                                        ringkasan.jumlah_hari_lembur
-                                                                    }{' '}
-                                                                    hari
-                                                                </Badge>
-                                                            </td>
-                                                            <td className="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                                                                {ringkasan.poin_tul_hari_kerja >
-                                                                0
-                                                                    ? formatPoinTul(
-                                                                          ringkasan.poin_tul_hari_kerja,
-                                                                      )
-                                                                    : '—'}
-                                                            </td>
-                                                            <td className="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                                                                {ringkasan.poin_tul_hari_libur >
-                                                                0
-                                                                    ? formatPoinTul(
-                                                                          ringkasan.poin_tul_hari_libur,
-                                                                      )
-                                                                    : '—'}
-                                                            </td>
-                                                            <td className="px-4 py-3">
-                                                                <div className="flex flex-wrap gap-1.5">
-                                                                    {ringkasan.jumlah_berhak_makan >
-                                                                        0 && (
-                                                                        <Badge
-                                                                            variant="outline"
-                                                                            className="gap-1 border-emerald-200 bg-emerald-50 text-[11px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                                                        >
-                                                                            <Utensils className="size-3" />
-                                                                            Makan{' '}
-                                                                            {
-                                                                                ringkasan.jumlah_berhak_makan
-                                                                            }
-                                                                            &times;
-                                                                        </Badge>
-                                                                    )}
-                                                                    {ringkasan.melebihi_batas_harian && (
-                                                                        <Badge
-                                                                            variant="outline"
-                                                                            className="gap-1 border-amber-300 bg-amber-100 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                                                                        >
-                                                                            <AlertTriangle className="size-3" />
-                                                                            &gt;
-                                                                            4j/hari
-                                                                        </Badge>
-                                                                    )}
-                                                                    {ringkasan.melebihi_batas_mingguan && (
-                                                                        <Badge
-                                                                            variant="outline"
-                                                                            className="gap-1 border-amber-300 bg-amber-100 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                                                                        >
-                                                                            <AlertTriangle className="size-3" />
-                                                                            &gt;
-                                                                            18j/minggu
-                                                                        </Badge>
-                                                                    )}
-                                                                    {ringkasan.jumlah_berhak_makan ===
-                                                                        0 &&
-                                                                        !ringkasan.melebihi_batas_harian &&
-                                                                        !ringkasan.melebihi_batas_mingguan && (
-                                                                            <span className="text-xs text-muted-foreground">
-                                                                                —
-                                                                            </span>
-                                                                        )}
-                                                                </div>
-                                                            </td>
-                                                            <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-orange-700 tabular-nums dark:text-orange-300">
-                                                                {formatPoinTul(
-                                                                    ringkasan.total_poin_tul,
-                                                                )}
-                                                            </td>
-                                                        </tr>
-                                                    ),
-                                                )}
-                                            </tbody>
-                                        </table>
+                                    <div className="inline-flex rounded-md border bg-muted/50 p-0.5 text-xs">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setModeTabelTul('matriks')
+                                            }
+                                            className={cn(
+                                                'rounded-sm px-2 py-0.5 font-medium',
+                                                modeTabelTul === 'matriks'
+                                                    ? 'bg-background text-foreground shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            Matriks Tanggal
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setModeTabelTul('ringkas')
+                                            }
+                                            className={cn(
+                                                'rounded-sm px-2 py-0.5 font-medium',
+                                                modeTabelTul === 'ringkas'
+                                                    ? 'bg-background text-foreground shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            Ringkasan Total
+                                        </button>
                                     </div>
                                 )}
-                            </CardContent>
-                        </Card>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                    setShowAturanLembur((prev) => !prev)
+                                }
+                                className="h-7 gap-1.5 text-xs text-muted-foreground"
+                            >
+                                <Info className="size-3.5" />
+                                {showAturanLembur
+                                    ? 'Sembunyikan Rumus PP 35'
+                                    : 'Rumus PP 35'}
+                            </Button>
+                        </div>
+
+                        {showAturanLembur && (
+                            <div className="border-b bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
+                                Acuan <strong>PP 35/2021</strong> (Ps. 26, 29,
+                                31): Hari kerja jam ke-1 ={' '}
+                                <strong>1,5&times;</strong>, jam ke-2 dst. ={' '}
+                                <strong>2&times;</strong> (batas 4 jam/hari
+                                &amp; 18 jam/minggu);{' '}
+                                <strong>
+                                    Sabtu, Minggu &amp; Tanggal Merah
+                                </strong>
+                                : jam 1&ndash;7 = <strong>2&times;</strong>, jam
+                                ke-8 = <strong>3&times;</strong> (8 jam ={' '}
+                                <strong>17 TUL</strong>), jam ke-9 dst. ={' '}
+                                <strong>4&times;</strong>.
+                            </div>
+                        )}
+
+                        {lemburSummary.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+                                <Calculator className="size-7 text-muted-foreground/50" />
+                                <p className="text-sm text-muted-foreground">
+                                    Tidak ada data lembur pada periode/filter
+                                    ini.
+                                </p>
+                            </div>
+                        ) : daftarTanggalTul.length > 0 &&
+                          modeTabelTul === 'matriks' ? (
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse text-left text-xs">
+                                    <thead>
+                                        <tr className="border-b bg-muted/50 text-[11px] text-muted-foreground">
+                                            <th className="sticky left-0 z-10 min-w-44 border-r bg-muted/95 px-3 py-2 font-semibold backdrop-blur-xs">
+                                                Karyawan
+                                            </th>
+                                            {daftarTanggalTul.map((col) => (
+                                                <th
+                                                    key={col.tanggal}
+                                                    className={cn(
+                                                        'min-w-10 border-r px-1 py-1.5 text-center font-medium tabular-nums',
+                                                        (col.is_weekend ||
+                                                            col.is_libur) &&
+                                                            'bg-red-50/70 text-red-700 dark:bg-red-950/30 dark:text-red-300',
+                                                    )}
+                                                    title={col.tanggal}
+                                                >
+                                                    <div className="text-[9px] leading-tight opacity-75">
+                                                        {col.hari}
+                                                    </div>
+                                                    <div className="font-semibold">
+                                                        {col.angka}
+                                                    </div>
+                                                    {col.angka === '01' ||
+                                                    col.angka === '21' ? (
+                                                        <div className="text-[9px] leading-none opacity-70">
+                                                            {col.bulan_singkat}
+                                                        </div>
+                                                    ) : null}
+                                                </th>
+                                            ))}
+                                            <th className="border-r px-2 py-2 text-center font-semibold">
+                                                Hari
+                                            </th>
+                                            <th className="border-r px-2 py-2 text-center font-semibold">
+                                                Makan
+                                            </th>
+                                            <th className="px-3 py-2 text-right font-semibold text-orange-700 dark:text-orange-300">
+                                                Total TUL
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y">
+                                        {lemburSummary.map((ringkasan) => (
+                                            <tr
+                                                key={ringkasan.karyawan_id}
+                                                className="hover:bg-muted/20"
+                                            >
+                                                <td className="sticky left-0 z-10 border-r bg-card px-3 py-1.5">
+                                                    <div className="truncate font-medium">
+                                                        {ringkasan.nama}
+                                                    </div>
+                                                    <div className="truncate text-[10px] text-muted-foreground">
+                                                        {ringkasan.departemen}
+                                                    </div>
+                                                </td>
+                                                {daftarTanggalTul.map((col) => {
+                                                    const sel =
+                                                        ringkasan.harian?.[
+                                                            col.tanggal
+                                                        ];
+
+                                                    if (!sel) {
+                                                        return (
+                                                            <td
+                                                                key={
+                                                                    col.tanggal
+                                                                }
+                                                                className={cn(
+                                                                    'border-r px-1 py-1.5 text-center text-muted-foreground/30',
+                                                                    (col.is_weekend ||
+                                                                        col.is_libur) &&
+                                                                        'bg-muted/30',
+                                                                )}
+                                                            >
+                                                                ·
+                                                            </td>
+                                                        );
+                                                    }
+
+                                                    return (
+                                                        <td
+                                                            key={col.tanggal}
+                                                            title={`${ringkasan.nama} (${col.tanggal}) • ${sel.jam} jam = ${formatPoinTul(sel.tul)}`}
+                                                            className={cn(
+                                                                'border-r px-1 py-1.5 text-center font-semibold tabular-nums',
+                                                                sel.is_libur
+                                                                    ? 'bg-orange-100/80 text-orange-900 dark:bg-orange-950/40 dark:text-orange-200'
+                                                                    : 'bg-amber-50/80 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
+                                                            )}
+                                                        >
+                                                            {sel.tul}
+                                                        </td>
+                                                    );
+                                                })}
+                                                <td className="border-r px-2 py-1.5 text-center tabular-nums">
+                                                    {
+                                                        ringkasan.jumlah_hari_lembur
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2 py-1.5 text-center tabular-nums">
+                                                    {ringkasan.jumlah_berhak_makan >
+                                                    0
+                                                        ? `${ringkasan.jumlah_berhak_makan}x`
+                                                        : '—'}
+                                                </td>
+                                                <td className="px-3 py-1.5 text-right font-semibold whitespace-nowrap text-orange-700 tabular-nums dark:text-orange-300">
+                                                    {formatPoinTul(
+                                                        ringkasan.total_poin_tul,
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                    <tfoot>
+                                        <tr className="border-t bg-muted/40 font-semibold">
+                                            <td
+                                                colSpan={
+                                                    daftarTanggalTul.length + 3
+                                                }
+                                                className="px-3 py-2 text-right text-xs"
+                                            >
+                                                Grand Total TUL (
+                                                {lemburSummary.length} karyawan)
+                                            </td>
+                                            <td className="px-3 py-2 text-right whitespace-nowrap text-orange-700 tabular-nums dark:text-orange-300">
+                                                {formatPoinTul(
+                                                    lemburSummary.reduce(
+                                                        (acc, r) =>
+                                                            acc +
+                                                            r.total_poin_tul,
+                                                        0,
+                                                    ),
+                                                )}
+                                            </td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b bg-muted/40 font-semibold text-muted-foreground uppercase">
+                                        <tr>
+                                            <th className="px-3 py-2.5">
+                                                Karyawan
+                                            </th>
+                                            <th className="px-3 py-2.5 text-center">
+                                                Hari Lembur
+                                            </th>
+                                            <th className="px-3 py-2.5">
+                                                Hari Kerja
+                                            </th>
+                                            <th className="px-3 py-2.5">
+                                                Hari Libur / Akhir Pekan
+                                            </th>
+                                            <th className="px-3 py-2.5">
+                                                Keterangan
+                                            </th>
+                                            <th className="px-3 py-2.5 text-right">
+                                                Total TUL
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y">
+                                        {lemburSummary.map((ringkasan) => (
+                                            <tr
+                                                key={ringkasan.karyawan_id}
+                                                className="transition-colors hover:bg-muted/30"
+                                            >
+                                                <td className="px-3 py-2 whitespace-nowrap">
+                                                    <div className="font-medium">
+                                                        {ringkasan.nama}
+                                                    </div>
+                                                    <div className="text-[11px] text-muted-foreground">
+                                                        {ringkasan.departemen}
+                                                    </div>
+                                                </td>
+                                                <td className="px-3 py-2 text-center whitespace-nowrap tabular-nums">
+                                                    {
+                                                        ringkasan.jumlah_hari_lembur
+                                                    }{' '}
+                                                    hari
+                                                </td>
+                                                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums">
+                                                    {ringkasan.poin_tul_hari_kerja >
+                                                    0
+                                                        ? formatPoinTul(
+                                                              ringkasan.poin_tul_hari_kerja,
+                                                          )
+                                                        : '—'}
+                                                </td>
+                                                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums">
+                                                    {ringkasan.poin_tul_hari_libur >
+                                                    0
+                                                        ? formatPoinTul(
+                                                              ringkasan.poin_tul_hari_libur,
+                                                          )
+                                                        : '—'}
+                                                </td>
+                                                <td className="px-3 py-2">
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {ringkasan.jumlah_berhak_makan >
+                                                            0 && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="gap-1 border-emerald-200 bg-emerald-50 text-[10px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                            >
+                                                                <Utensils className="size-3" />
+                                                                Makan{' '}
+                                                                {
+                                                                    ringkasan.jumlah_berhak_makan
+                                                                }
+                                                                &times;
+                                                            </Badge>
+                                                        )}
+                                                        {ringkasan.melebihi_batas_harian && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="gap-1 border-amber-300 bg-amber-100 text-[10px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                                                            >
+                                                                <AlertTriangle className="size-3" />
+                                                                &gt; 4j/hari
+                                                            </Badge>
+                                                        )}
+                                                        {ringkasan.melebihi_batas_mingguan && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="gap-1 border-amber-300 bg-amber-100 text-[10px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                                                            >
+                                                                <AlertTriangle className="size-3" />
+                                                                &gt; 18j/minggu
+                                                            </Badge>
+                                                        )}
+                                                        {ringkasan.jumlah_berhak_makan ===
+                                                            0 &&
+                                                            !ringkasan.melebihi_batas_harian &&
+                                                            !ringkasan.melebihi_batas_mingguan && (
+                                                                <span className="text-muted-foreground">
+                                                                    —
+                                                                </span>
+                                                            )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-orange-700 tabular-nums dark:text-orange-300">
+                                                    {formatPoinTul(
+                                                        ringkasan.total_poin_tul,
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

@@ -410,6 +410,44 @@ export type RekapAbsensiKaryawan = {
     total_menit_kerja: number;
 };
 
+export type ModePeriode = 'bulanan' | 'periode_21_20' | 'custom';
+
+export type KolomTanggalPeriode = {
+    tanggal: string;
+    angka: string;
+    hari: string;
+    bulan_singkat: string;
+    is_weekend: boolean;
+    is_libur: boolean;
+};
+
+export type SelAbsensiMatriks = {
+    id: number;
+    karyawan_id: number;
+    tanggal: string;
+    pin_mesin: string | null;
+    nama_di_mesin: string | null;
+    merek_mesin: MerekMesinAbsensi;
+    jam_masuk: string | null;
+    jam_pulang: string | null;
+    lintas_hari: boolean;
+    log_scan: string[];
+    durasi_kerja_menit: number | null;
+    shift_id: number | null;
+    shift_nama: string | null;
+    status: StatusAbsensi;
+    menit_terlambat: number;
+    menit_pulang_cepat: number;
+    konflik_cuti: boolean;
+    keterangan: string | null;
+    pengajuan_cuti_id: number | null;
+    jenis_cuti_nama: string | null;
+};
+
+export type BarisMatriksAbsensi = RekapAbsensiKaryawan & {
+    sel: Record<string, SelAbsensiMatriks>;
+};
+
 export type AbsensiPratinjauUnmatched = {
     kunci: string;
     pin: string | null;

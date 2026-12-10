@@ -525,4 +525,43 @@ class LaporanCutiTest extends TestCase
         $view->assertSee('Tahap Approval');
         $view->assertSee('Menunggu Kepala Bagian (Ibu Sari Kabag)');
     }
+
+    public function test_laporan_tul_mendukung_mode_periode_21_20_dan_rincian_harian(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nama' => 'Budi Lembur']);
+        $shift = Shift::factory()->create();
+
+        // Dalam periode 21 Nov – 20 Des 2026 (hari kerja: 2 jam = 3.5 TUL)
+        Lembur::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-11-25',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 2,
+        ]);
+        // Di luar periode
+        Lembur::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-22',
+            'shift_id' => $shift->id,
+            'jam_lembur' => 4,
+        ]);
+
+        $this->actingAs($hrd)
+            ->get(route('laporan.index', [
+                'mode_periode' => 'periode_21_20',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.mode_periode', 'periode_21_20')
+                ->where('filters.dari', '2026-11-21')
+                ->where('filters.sampai', '2026-12-20')
+                ->has('daftarTanggalTul', 30)
+                ->has('lemburSummary', 1)
+                ->where('lemburSummary.0.total_poin_tul', 3.5)
+                ->where('lemburSummary.0.harian.2026-11-25.tul', 3.5)
+            );
+    }
 }

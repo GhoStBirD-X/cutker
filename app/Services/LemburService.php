@@ -408,7 +408,8 @@ class LemburService
      *     jumlah_hari_lembur: int,
      *     jumlah_berhak_makan: int,
      *     melebihi_batas_harian: bool,
-     *     melebihi_batas_mingguan: bool
+     *     melebihi_batas_mingguan: bool,
+     *     harian: array<string, array{jam: float, tul: float, is_libur: bool}>
      * }
      */
     public function ringkasKaryawanHarian(
@@ -437,6 +438,8 @@ class LemburService
         $melebihiBatasHarian = false;
         /** @var array<string, float> $jamKerjaPerMinggu */
         $jamKerjaPerMinggu = [];
+        /** @var array<string, array{jam: float, tul: float, is_libur: bool}> $harian */
+        $harian = [];
 
         foreach ($semuaTanggal as $dateStr) {
             $isLibur = $this->isHariLibur($dateStr, $tanggalLiburTerdaftar);
@@ -453,6 +456,12 @@ class LemburService
 
             $jumlahHariLembur++;
             $hasil = $this->hitungTul($jamEfektif, $isLibur);
+
+            $harian[$dateStr] = [
+                'jam' => $hasil['jam_lembur'],
+                'tul' => $hasil['poin_tul'],
+                'is_libur' => $isLibur,
+            ];
 
             $totalJam += $hasil['jam_lembur'];
             $totalPoin += $hasil['poin_tul'];
@@ -495,6 +504,7 @@ class LemburService
             'jumlah_berhak_makan' => $jumlahBerhakMakan,
             'melebihi_batas_harian' => $melebihiBatasHarian,
             'melebihi_batas_mingguan' => $melebihiBatasMingguan,
+            'harian' => $harian,
         ];
     }
 }

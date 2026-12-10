@@ -234,4 +234,114 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
 
         $this->assertSame(StatusAbsensi::Alpha->value, $byKaryawan[$kAlpha->id]['status']);
     }
+
+    public function test_double_human_error_dua_kali_finger_masuk_dan_lupa_absen_pulang(): void
+    {
+        $shiftPagi = Shift::factory()->create([
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+        ]);
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-0050', 'nama' => 'Budi Alfianto']);
+
+        foreach (['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'] as $tgl) {
+            JadwalShift::factory()->create([
+                'karyawan_id' => $karyawan->id,
+                'shift_id' => $shiftPagi->id,
+                'tanggal' => $tgl,
+            ]);
+        }
+
+        $matched = [
+            // Hari 1: 2x finger masuk jeda 7 menit (06:32 & 06:39) + lupa absen pulang -> SK (bukan Pulang Cepat!)
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-01', 'waktu_scan' => '2026-12-01 06:32:00', 'status_io' => null]],
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-01', 'waktu_scan' => '2026-12-01 06:39:00', 'status_io' => null]],
+
+            // Hari 2: 2x finger masuk di zona Masuk jeda 90 menit (06:45 & 08:15) + lupa absen pulang -> SK
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-02', 'waktu_scan' => '2026-12-02 06:45:00', 'status_io' => null]],
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-02', 'waktu_scan' => '2026-12-02 08:15:00', 'status_io' => null]],
+
+            // Hari 3: Benar-benar pulang cepat (sakit jam 10:30, jeda 3,5 jam) -> Pulang Cepat
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-03', 'waktu_scan' => '2026-12-03 06:55:00', 'status_io' => null]],
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-03', 'waktu_scan' => '2026-12-03 10:30:00', 'status_io' => null]],
+
+            // Hari 4: Lupa absen masuk, hanya scan pulang sore 17:35 tanpa kolom IO -> jam_pulang terisi, jam_masuk null
+            ['karyawan' => $karyawan, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '15', 'nama' => 'BUDI ALFIANTO', 'tanggal' => '2026-12-04', 'waktu_scan' => '2026-12-04 17:35:00', 'status_io' => null]],
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byTgl = collect($hasil['rows'])->keyBy('tanggal');
+
+        // Hari 1
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $byTgl['2026-12-01']['status']);
+        $this->assertSame('2026-12-01 06:32:00', $byTgl['2026-12-01']['jam_masuk']);
+        $this->assertNull($byTgl['2026-12-01']['jam_pulang']);
+        $this->assertCount(2, $byTgl['2026-12-01']['log_scan']);
+        $this->assertStringContainsString('lupa absen pulang', (string) $byTgl['2026-12-01']['keterangan']);
+
+        // Hari 2
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $byTgl['2026-12-02']['status']);
+        $this->assertSame('2026-12-02 06:45:00', $byTgl['2026-12-02']['jam_masuk']);
+        $this->assertNull($byTgl['2026-12-02']['jam_pulang']);
+
+        // Hari 3
+        $this->assertSame(StatusAbsensi::PulangCepat->value, $byTgl['2026-12-03']['status']);
+        $this->assertSame('2026-12-03 10:30:00', $byTgl['2026-12-03']['jam_pulang']);
+
+        // Hari 4
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $byTgl['2026-12-04']['status']);
+        $this->assertNull($byTgl['2026-12-04']['jam_masuk']);
+        $this->assertSame('2026-12-04 17:35:00', $byTgl['2026-12-04']['jam_pulang']);
+    }
+
+    public function test_shift_malam_lupa_masuk_telat_lewat_tengah_malam_dan_heuristik_tanpa_jadwal(): void
+    {
+        $shiftMalam = Shift::factory()->create([
+            'nama_shift' => 'Malam',
+            'jam_mulai' => '23:00',
+            'jam_selesai' => '07:30',
+        ]);
+        $kJadwal = Karyawan::factory()->create(['nip' => 'K-0060', 'nama' => 'Slamet Shift 3']);
+        $kTanpaJadwal = Karyawan::factory()->create(['nip' => 'K-0061', 'nama' => 'Yuni Tanpa Jadwal']);
+
+        // Jadwal Shift Malam pada 01 Des (lupa absen masuk) dan 03 Des (masuk telat lewat tengah malam 00:15)
+        JadwalShift::factory()->create(['karyawan_id' => $kJadwal->id, 'shift_id' => $shiftMalam->id, 'tanggal' => '2026-12-01']);
+        JadwalShift::factory()->create(['karyawan_id' => $kJadwal->id, 'shift_id' => $shiftMalam->id, 'tanggal' => '2026-12-03']);
+
+        $matched = [
+            // Shift 3 tgl 01 Des: lupa masuk malam, hanya scan pulang pagi 02 Des 07:35 (tanpa status_io!)
+            ['karyawan' => $kJadwal, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '60', 'nama' => 'Slamet', 'tanggal' => '2026-12-02', 'waktu_scan' => '2026-12-02 07:35:00', 'status_io' => null]],
+
+            // Shift 3 tgl 03 Des: masuk telat lewat tengah malam 04 Des 00:15, pulang 04 Des 07:35
+            ['karyawan' => $kJadwal, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '60', 'nama' => 'Slamet', 'tanggal' => '2026-12-04', 'waktu_scan' => '2026-12-04 00:15:00', 'status_io' => null]],
+            ['karyawan' => $kJadwal, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '60', 'nama' => 'Slamet', 'tanggal' => '2026-12-04', 'waktu_scan' => '2026-12-04 07:35:00', 'status_io' => null]],
+
+            // Tanpa JadwalShift: heuristik lintas hari memasangkan 05 Des 22:50 + 06 Des 07:30 ke tanggal 05 Des
+            ['karyawan' => $kTanpaJadwal, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '61', 'nama' => 'Yuni', 'tanggal' => '2026-12-05', 'waktu_scan' => '2026-12-05 22:50:00', 'status_io' => null]],
+            ['karyawan' => $kTanpaJadwal, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '61', 'nama' => 'Yuni', 'tanggal' => '2026-12-06', 'waktu_scan' => '2026-12-06 07:30:00', 'status_io' => null]],
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byKey = collect($hasil['rows'])->keyBy(fn (array $r): string => $r['karyawan_id'].'|'.$r['tanggal']);
+
+        // 01 Des: ditarik ke tgl 01 sebagai jam_pulang, status SK
+        $r1 = $byKey[$kJadwal->id.'|2026-12-01'];
+        $this->assertNull($r1['jam_masuk']);
+        $this->assertSame('2026-12-02 07:35:00', $r1['jam_pulang']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $r1['status']);
+
+        // 03 Des: telat lewat tengah malam 75 menit
+        $r3 = $byKey[$kJadwal->id.'|2026-12-03'];
+        $this->assertSame('2026-12-04 00:15:00', $r3['jam_masuk']);
+        $this->assertSame('2026-12-04 07:35:00', $r3['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Terlambat->value, $r3['status']);
+        $this->assertSame(75, $r3['menit_terlambat']);
+
+        // 05 Des tanpa jadwal: heuristik menggabungkan 22:50 + 07:30 (+1) -> Hadir 520m
+        $r5 = $byKey[$kTanpaJadwal->id.'|2026-12-05'];
+        $this->assertSame('2026-12-05 22:50:00', $r5['jam_masuk']);
+        $this->assertSame('2026-12-06 07:30:00', $r5['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $r5['status']);
+        $this->assertSame(520, $r5['durasi_kerja_menit']);
+    }
 }

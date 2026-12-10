@@ -9,6 +9,7 @@ use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Models\Departemen;
+use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\Karyawan;
@@ -20,6 +21,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -39,14 +41,17 @@ class LaporanCutiController extends Controller
             ->paginate($this->resolvePerPage($request, 15))
             ->withQueryString();
 
+        $filters = $this->filters($request);
+
         return Inertia::render('laporan/index', [
             'pengajuans' => $pengajuans,
             'cutiSummary' => $this->cutiSummary($request),
             'lemburSummary' => $this->lemburSummary($request),
+            'daftarTanggalTul' => $this->daftarTanggalPeriode($filters),
             'departemens' => Departemen::all(),
             'karyawans' => Karyawan::query()->orderBy('nama')->get(['id', 'nama']),
             'jenisCutis' => JenisCuti::query()->orderBy('nama_jenis')->get(['id', 'nama_jenis']),
-            'filters' => $this->filters($request),
+            'filters' => $filters,
         ]);
     }
 
@@ -191,7 +196,8 @@ class LaporanCutiController extends Controller
      *     jumlah_hari_lembur: int,
      *     jumlah_berhak_makan: int,
      *     melebihi_batas_harian: bool,
-     *     melebihi_batas_mingguan: bool
+     *     melebihi_batas_mingguan: bool,
+     *     harian: array<string, array{jam: float, tul: float, is_libur: bool}>
      * }>
      */
     protected function lemburSummary(Request $request): Collection
@@ -267,6 +273,9 @@ class LaporanCutiController extends Controller
      *     jenis_cuti_id: int|null,
      *     status: string|null,
      *     approval_level: int|null,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }
@@ -294,14 +303,101 @@ class LaporanCutiController extends Controller
             $approvalLevel = null;
         }
 
+        $modeInput = $request->string('mode_periode')->toString();
+        $modePeriode = in_array($modeInput, ['bulanan', 'periode_21_20', 'custom'], true)
+            ? $modeInput
+            : 'custom';
+
+        $sekarang = today();
+        $defaultBulan = $modePeriode === 'periode_21_20' && $sekarang->day >= 21
+            ? $sekarang->copy()->addMonth()->month
+            : $sekarang->month;
+        $defaultTahun = $modePeriode === 'periode_21_20' && $sekarang->day >= 21
+            ? $sekarang->copy()->addMonth()->year
+            : $sekarang->year;
+
+        $periodeBulan = $request->integer('periode_bulan', $defaultBulan);
+        if ($periodeBulan < 1 || $periodeBulan > 12) {
+            $periodeBulan = $defaultBulan;
+        }
+
+        $periodeTahun = $request->integer('periode_tahun', $defaultTahun);
+        if ($periodeTahun < 2000 || $periodeTahun > 2100) {
+            $periodeTahun = $defaultTahun;
+        }
+
+        if ($modePeriode === 'bulanan') {
+            $awal = Carbon::create($periodeTahun, $periodeBulan, 1);
+            $dari = $awal->toDateString();
+            $sampai = $awal->copy()->endOfMonth()->toDateString();
+        } elseif ($modePeriode === 'periode_21_20') {
+            $tutup = Carbon::create($periodeTahun, $periodeBulan, 20);
+            $buka = Carbon::create($periodeTahun, $periodeBulan, 1)->subMonth()->setDay(21);
+            $dari = $buka->toDateString();
+            $sampai = $tutup->toDateString();
+        } else {
+            $dari = $request->string('dari')->toString() ?: null;
+            $sampai = $request->string('sampai')->toString() ?: null;
+        }
+
         return [
             'departemen_id' => $request->integer('departemen_id') ?: null,
             'karyawan_id' => $request->integer('karyawan_id') ?: null,
             'jenis_cuti_id' => $request->integer('jenis_cuti_id') ?: null,
             'status' => $status,
             'approval_level' => $approvalLevel,
-            'dari' => $request->string('dari')->toString() ?: null,
-            'sampai' => $request->string('sampai')->toString() ?: null,
+            'mode_periode' => $modePeriode,
+            'periode_bulan' => $periodeBulan,
+            'periode_tahun' => $periodeTahun,
+            'dari' => $dari,
+            'sampai' => $sampai,
         ];
+    }
+
+    /**
+     * Daftar kolom tanggal untuk matriks monitoring TUL bila periode
+     * (bulanan / 21–20 / rentang <= 45 hari) sedang dipilih.
+     *
+     * @param  array{dari: string|null, sampai: string|null}  $filters
+     * @return list<array{tanggal: string, angka: string, hari: string, bulan_singkat: string, is_weekend: bool, is_libur: bool}>
+     */
+    protected function daftarTanggalPeriode(array $filters): array
+    {
+        if ($filters['dari'] === null || $filters['sampai'] === null) {
+            return [];
+        }
+
+        $awal = Carbon::parse($filters['dari']);
+        $akhir = Carbon::parse($filters['sampai']);
+
+        if ($awal->greaterThan($akhir) || $awal->diffInDays($akhir) > 45) {
+            return [];
+        }
+
+        $liburSet = HariLibur::query()
+            ->whereBetween('tanggal', [$filters['dari'], $filters['sampai']])
+            ->pluck('tanggal')
+            ->map(fn (mixed $t): string => Carbon::parse((string) $t)->toDateString())
+            ->flip();
+
+        $namaHari = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        $namaBulan = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+        $daftar = [];
+        $cursor = $awal->copy();
+        while ($cursor->lessThanOrEqualTo($akhir)) {
+            $tgl = $cursor->toDateString();
+            $daftar[] = [
+                'tanggal' => $tgl,
+                'angka' => $cursor->format('d'),
+                'hari' => $namaHari[$cursor->dayOfWeek],
+                'bulan_singkat' => $namaBulan[$cursor->month],
+                'is_weekend' => $cursor->isWeekend(),
+                'is_libur' => $liburSet->has($tgl),
+            ];
+            $cursor = $cursor->addDay();
+        }
+
+        return $daftar;
     }
 }

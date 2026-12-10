@@ -1085,7 +1085,12 @@ export default function JadwalShiftCalendar() {
     const [jadwalTerpilih, setJadwalTerpilih] = useState<
         Record<number, boolean>
     >({});
+    const [lemburTerpilih, setLemburTerpilih] = useState<
+        Record<number, boolean>
+    >({});
     const [hapusMassalProcessing, setHapusMassalProcessing] = useState(false);
+    const [hapusLemburMassalProcessing, setHapusLemburMassalProcessing] =
+        useState(false);
     const [posMassalId, setPosMassalId] = useState('');
     const [posMassalProcessing, setPosMassalProcessing] = useState(false);
     const [tanggalTerpilihUntukSeleksi, setTanggalTerpilihUntukSeleksi] =
@@ -1094,7 +1099,56 @@ export default function JadwalShiftCalendar() {
     if (tanggalTerpilihUntukSeleksi !== selectedDate) {
         setTanggalTerpilihUntukSeleksi(selectedDate);
         setJadwalTerpilih({});
+        setLemburTerpilih({});
     }
+
+    const jumlahLemburTerpilih = lemburDaftarTersaring.filter(
+        (l) => lemburTerpilih[l.id],
+    ).length;
+    const semuaLemburTerpilih =
+        lemburDaftarTersaring.length > 0 &&
+        jumlahLemburTerpilih === lemburDaftarTersaring.length;
+
+    const toggleSemuaLembur = (checked: boolean) => {
+        const next: Record<number, boolean> = {};
+        lemburDaftarTersaring.forEach((l) => {
+            next[l.id] = checked;
+        });
+        setLemburTerpilih(next);
+    };
+
+    const hapusLemburTerpilih = async () => {
+        const ids = lemburDaftarTersaring
+            .filter((l) => lemburTerpilih[l.id])
+            .map((l) => l.id);
+
+        if (ids.length === 0) {
+            return;
+        }
+
+        if (
+            !(await konfirmasi({
+                title: `Hapus ${ids.length} penugasan OT terpilih?`,
+                description:
+                    'Semua penugasan OT terpilih pada tanggal ini akan dihapus. Jadwal shift reguler tetap aman.',
+                confirmText: 'Hapus OT',
+                destructive: true,
+            }))
+        ) {
+            return;
+        }
+
+        setHapusLemburMassalProcessing(true);
+        router.post(
+            LemburController.destroyMassal.url(),
+            { lembur_ids: ids },
+            {
+                preserveScroll: true,
+                onSuccess: () => setLemburTerpilih({}),
+                onFinish: () => setHapusLemburMassalProcessing(false),
+            },
+        );
+    };
 
     const jumlahJadwalTerpilih = jadwalTanggalTerpilih.filter(
         (j) => jadwalTerpilih[j.id],
@@ -2096,9 +2150,7 @@ export default function JadwalShiftCalendar() {
                                         onClick={() => setViewMode('ot')}
                                     >
                                         <Clock className="size-3.5 shrink-0" />
-                                        <span className="truncate">
-                                            OT
-                                        </span>
+                                        <span className="truncate">OT</span>
                                         {ringkasanOtHariIni.jumlahPersonel >
                                             0 && (
                                             <span className="rounded bg-orange-200 px-1 text-[10px] font-semibold text-orange-950 dark:bg-orange-900 dark:text-orange-100">
@@ -2289,6 +2341,34 @@ export default function JadwalShiftCalendar() {
                             <CardContent className="divide-y border-t p-0">
                                 <div className="flex flex-wrap items-center justify-between gap-2 bg-orange-50/60 px-4 py-2.5 text-xs dark:bg-orange-950/30">
                                     <div className="flex flex-wrap items-center gap-3">
+                                        {bisaKelola &&
+                                            lemburDaftarTersaring.length >
+                                                0 && (
+                                                <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                                                    <Checkbox
+                                                        checked={
+                                                            semuaLemburTerpilih
+                                                        }
+                                                        onCheckedChange={(
+                                                            checked,
+                                                        ) =>
+                                                            toggleSemuaLembur(
+                                                                Boolean(
+                                                                    checked,
+                                                                ),
+                                                            )
+                                                        }
+                                                        aria-label="Pilih semua OT pada tanggal ini"
+                                                    />
+                                                    <span>
+                                                        Pilih Semua (
+                                                        {
+                                                            lemburDaftarTersaring.length
+                                                        }
+                                                        )
+                                                    </span>
+                                                </label>
+                                            )}
                                         <span>
                                             <strong>
                                                 {
@@ -2305,11 +2385,30 @@ export default function JadwalShiftCalendar() {
                                             )}
                                         </span>
                                     </div>
-                                    <span className="text-[11px] text-muted-foreground">
-                                        OT dikelola terpisah dari pos shift
-                                        reguler (TUL kumulatif per karyawan per
-                                        hari).
-                                    </span>
+                                    {bisaKelola && jumlahLemburTerpilih > 0 ? (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="destructive"
+                                            className="h-7 gap-1.5 text-xs"
+                                            disabled={
+                                                hapusLemburMassalProcessing
+                                            }
+                                            onClick={() =>
+                                                void hapusLemburTerpilih()
+                                            }
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                            Hapus {jumlahLemburTerpilih} OT
+                                            Terpilih
+                                        </Button>
+                                    ) : (
+                                        <span className="text-[11px] text-muted-foreground">
+                                            OT dikelola terpisah dari pos shift
+                                            reguler (TUL kumulatif per karyawan
+                                            per hari).
+                                        </span>
+                                    )}
                                 </div>
 
                                 {lemburDaftarTersaring.length === 0 && (
@@ -2350,93 +2449,126 @@ export default function JadwalShiftCalendar() {
                                             key={lembur.id}
                                             className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
                                         >
-                                            <div className="space-y-1">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="font-medium">
-                                                        {lembur.karyawan?.nama}
+                                            <div className="flex items-start gap-3">
+                                                {bisaKelola && (
+                                                    <Checkbox
+                                                        className="mt-1"
+                                                        checked={
+                                                            !!lemburTerpilih[
+                                                                lembur.id
+                                                            ]
+                                                        }
+                                                        onCheckedChange={(
+                                                            checked,
+                                                        ) =>
+                                                            setLemburTerpilih(
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [lembur.id]:
+                                                                        Boolean(
+                                                                            checked,
+                                                                        ),
+                                                                }),
+                                                            )
+                                                        }
+                                                        aria-label={`Pilih OT ${lembur.karyawan?.nama ?? lembur.id}`}
+                                                    />
+                                                )}
+                                                <div className="space-y-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-medium">
+                                                            {
+                                                                lembur.karyawan
+                                                                    ?.nama
+                                                            }
+                                                            {lembur.karyawan
+                                                                ?.simbol && (
+                                                                <span className="ml-1 font-semibold text-primary">
+                                                                    {
+                                                                        lembur
+                                                                            .karyawan
+                                                                            .simbol
+                                                                    }
+                                                                </span>
+                                                            )}
+                                                        </span>
                                                         {lembur.karyawan
-                                                            ?.simbol && (
-                                                            <span className="ml-1 font-semibold text-primary">
+                                                            ?.nip && (
+                                                            <span className="font-mono text-xs text-muted-foreground">
                                                                 {
                                                                     lembur
                                                                         .karyawan
-                                                                        .simbol
+                                                                        .nip
                                                                 }
                                                             </span>
                                                         )}
-                                                    </span>
-                                                    {lembur.karyawan?.nip && (
-                                                        <span className="font-mono text-xs text-muted-foreground">
-                                                            {
-                                                                lembur.karyawan
-                                                                    .nip
-                                                            }
-                                                        </span>
-                                                    )}
-                                                    {lembur.shift && (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className={cn(
-                                                                'text-xs',
-                                                                SHIFT_BADGE_CLASS[
+                                                        {lembur.shift && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={cn(
+                                                                    'text-xs',
+                                                                    SHIFT_BADGE_CLASS[
+                                                                        lembur
+                                                                            .shift
+                                                                            .nama_shift
+                                                                    ],
+                                                                )}
+                                                            >
+                                                                {
                                                                     lembur.shift
                                                                         .nama_shift
-                                                                ],
-                                                            )}
-                                                        >
-                                                            {
-                                                                lembur.shift
-                                                                    .nama_shift
-                                                            }{' '}
-                                                            &middot;{' '}
-                                                            {formatJamShift(
-                                                                lembur.shift,
-                                                                lembur.tanggal,
-                                                            )}
-                                                        </Badge>
-                                                    )}
-                                                    <Badge
-                                                        variant="outline"
-                                                        className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200"
-                                                    >
-                                                        OT{' '}
-                                                        {formatPoinTul(
-                                                            poinTulEntri,
+                                                                }{' '}
+                                                                &middot;{' '}
+                                                                {formatJamShift(
+                                                                    lembur.shift,
+                                                                    lembur.tanggal,
+                                                                )}
+                                                            </Badge>
                                                         )}
-                                                        {banyakEntriHariIni &&
-                                                        infoTul
-                                                            ? ` · total ${formatPoinTul(infoTul.poinTul)}/hari`
-                                                            : ''}
-                                                    </Badge>
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                                                    <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                                                        <MapPin className="size-3 text-emerald-600" />
-                                                        Pos OT:{' '}
-                                                        {lembur.pos_kerja
-                                                            ?.nama_pos ??
-                                                            'Belum ditentukan'}
-                                                    </span>
-                                                    {jadwalReguler && (
-                                                        <span>
-                                                            Pos reguler:{' '}
-                                                            {jadwalReguler
-                                                                .pos_kerja
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-orange-300 bg-orange-100 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200"
+                                                        >
+                                                            OT{' '}
+                                                            {formatPoinTul(
+                                                                poinTulEntri,
+                                                            )}
+                                                            {banyakEntriHariIni &&
+                                                            infoTul
+                                                                ? ` · total ${formatPoinTul(infoTul.poinTul)}/hari`
+                                                                : ''}
+                                                        </Badge>
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                                        <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                                                            <MapPin className="size-3 text-emerald-600" />
+                                                            Pos OT:{' '}
+                                                            {lembur.pos_kerja
                                                                 ?.nama_pos ??
                                                                 'Belum ditentukan'}
-                                                            {bedaPos && (
-                                                                <strong className="ml-1 text-orange-700 dark:text-orange-300">
-                                                                    (beda pos)
-                                                                </strong>
-                                                            )}
                                                         </span>
-                                                    )}
-                                                    {lembur.catatan && (
-                                                        <span>
-                                                            &middot;{' '}
-                                                            {lembur.catatan}
-                                                        </span>
-                                                    )}
+                                                        {jadwalReguler && (
+                                                            <span>
+                                                                Pos reguler:{' '}
+                                                                {jadwalReguler
+                                                                    .pos_kerja
+                                                                    ?.nama_pos ??
+                                                                    'Belum ditentukan'}
+                                                                {bedaPos && (
+                                                                    <strong className="ml-1 text-orange-700 dark:text-orange-300">
+                                                                        (beda
+                                                                        pos)
+                                                                    </strong>
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                        {lembur.catatan && (
+                                                            <span>
+                                                                &middot;{' '}
+                                                                {lembur.catatan}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
                                             {bisaKelola && (

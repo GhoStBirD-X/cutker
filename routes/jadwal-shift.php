@@ -21,6 +21,7 @@ Route::middleware(['auth', 'verified'])->prefix('jadwal-shift')->name('jadwal-sh
         Route::patch('/ojt/{pesertaOjt}', [PesertaOjtController::class, 'update'])->name('ojt.update');
         Route::delete('/ojt/{pesertaOjt}', [PesertaOjtController::class, 'destroy'])->name('ojt.destroy');
         Route::post('/lembur', [LemburController::class, 'store'])->name('lembur.store');
+        Route::post('/lembur/hapus-massal', [LemburController::class, 'destroyMassal'])->name('lembur.hapus-massal');
         Route::patch('/lembur/{lembur}', [LemburController::class, 'update'])->name('lembur.update');
         Route::delete('/lembur/{lembur}', [LemburController::class, 'destroy'])->name('lembur.destroy');
         Route::patch('/{jadwalShift}', [JadwalShiftController::class, 'update'])->name('update');

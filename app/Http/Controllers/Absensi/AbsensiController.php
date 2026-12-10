@@ -8,11 +8,14 @@ use App\Exports\AbsensiExport;
 use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Absensi\SinkronkanAbsensiRequest;
+use App\Http\Requests\Absensi\UpdateAbsensiRequest;
 use App\Models\Absensi;
 use App\Models\Departemen;
+use App\Models\HariLibur;
 use App\Models\ImportAbsensi;
 use App\Models\Karyawan;
 use App\Models\PemetaanAbsensiKaryawan;
+use App\Models\Shift;
 use App\Models\User;
 use App\Services\Absensi\AbsensiRekonsiliasiService;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,7 +49,7 @@ class AbsensiController extends Controller
             ])
             ->orderByDesc('tanggal')
             ->orderBy('karyawan_id')
-            ->paginate($this->resolvePerPage($request, 20))
+            ->paginate($this->resolvePerPage($request, 25))
             ->withQueryString();
 
         $departemens = Departemen::query()
@@ -58,6 +61,10 @@ class AbsensiController extends Controller
             ->when($departemenTerkunciId, fn (Builder $q) => $q->where('departemen_id', $departemenTerkunciId))
             ->orderBy('nama')
             ->get(['id', 'nip', 'pin_absensi', 'nama', 'departemen_id']);
+
+        $shifts = Shift::query()
+            ->orderBy('jam_mulai')
+            ->get(['id', 'nama_shift', 'jam_mulai', 'jam_selesai', 'jam_selesai_jumat']);
 
         $riwayatImport = ImportAbsensi::query()
             ->with('diimporOleh:id,name')
@@ -73,20 +80,117 @@ class AbsensiController extends Controller
                 ->get()
             : collect();
 
+        [$daftarTanggal, $matriksAbsensi] = $this->bangunMatriksPeriode($filters);
+
         return Inertia::render('absensi/index', [
             'absensis' => $absensis,
             'summary' => $this->ringkasanStatus($filters),
-            'rekapKaryawan' => $this->rekapPerKaryawan($filters),
+            'daftarTanggal' => $daftarTanggal,
+            'matriksAbsensi' => $matriksAbsensi,
             'riwayatImport' => $riwayatImport,
             'pemetaanTersimpan' => $pemetaanTersimpan,
             'departemens' => $departemens,
             'karyawans' => $karyawans,
+            'shifts' => $shifts,
             'filters' => $filters,
             'opsiMerek' => MerekMesinAbsensi::opsi(),
             'opsiStatus' => StatusAbsensi::opsi(),
             'bisaKelola' => $bisaKelola,
             'departemenTerkunciId' => $departemenTerkunciId,
         ]);
+    }
+
+    public function update(UpdateAbsensiRequest $request, Absensi $absensi): RedirectResponse
+    {
+        $data = $request->validated();
+        $tanggalStr = $absensi->tanggal->toDateString();
+
+        $jamMasuk = isset($data['jam_masuk']) && $data['jam_masuk'] !== ''
+            ? Carbon::parse($tanggalStr.' '.$data['jam_masuk'])
+            : null;
+        $jamPulang = isset($data['jam_pulang']) && $data['jam_pulang'] !== ''
+            ? Carbon::parse($tanggalStr.' '.$data['jam_pulang'])
+            : null;
+
+        if ($jamMasuk !== null && $jamPulang !== null && $jamPulang->lessThan($jamMasuk)) {
+            $jamPulang = $jamPulang->addDay();
+        }
+
+        $durasiMenit = ($jamMasuk !== null && $jamPulang !== null)
+            ? (int) $jamMasuk->diffInMinutes($jamPulang)
+            : null;
+
+        $shiftId = isset($data['shift_id']) && $data['shift_id'] !== '' ? (int) $data['shift_id'] : null;
+        $status = StatusAbsensi::from((string) $data['status']);
+        $menitTerlambat = (int) ($data['menit_terlambat'] ?? 0);
+        $menitPulangCepat = (int) ($data['menit_pulang_cepat'] ?? 0);
+
+        if ((bool) ($data['hitung_otomatis'] ?? false) && ($jamMasuk !== null || $jamPulang !== null)) {
+            $menitTerlambat = 0;
+            $menitPulangCepat = 0;
+
+            $shift = $shiftId !== null ? Shift::query()->find($shiftId) : null;
+            if ($shift !== null) {
+                $mulaiShift = Carbon::parse($tanggalStr.' '.$shift->jam_mulai->format('H:i:s'));
+                $selesaiShift = Carbon::parse($tanggalStr.' '.$shift->jamSelesaiPada($tanggalStr).':00');
+                if ($shift->jam_selesai->format('H:i') < $shift->jam_mulai->format('H:i')) {
+                    $selesaiShift = $selesaiShift->addDay();
+                }
+
+                if ($jamMasuk !== null && $jamMasuk->greaterThan($mulaiShift)) {
+                    $menitTerlambat = (int) $mulaiShift->diffInMinutes($jamMasuk);
+                }
+
+                if ($jamPulang !== null && $jamPulang->lessThan($selesaiShift)) {
+                    $menitPulangCepat = (int) $jamPulang->diffInMinutes($selesaiShift);
+                }
+            }
+
+            if ($jamMasuk === null || $jamPulang === null) {
+                $status = StatusAbsensi::ScanTidakLengkap;
+            } elseif ($menitTerlambat > 0 && $menitPulangCepat > 0) {
+                $status = StatusAbsensi::TerlambatPulangCepat;
+            } elseif ($menitTerlambat > 0) {
+                $status = StatusAbsensi::Terlambat;
+            } elseif ($menitPulangCepat > 0) {
+                $status = StatusAbsensi::PulangCepat;
+            } else {
+                $status = StatusAbsensi::Hadir;
+            }
+        }
+
+        $absensi->update([
+            'jam_masuk' => $jamMasuk,
+            'jam_pulang' => $jamPulang,
+            'durasi_kerja_menit' => $durasiMenit,
+            'shift_id' => $shiftId,
+            'status' => $status,
+            'menit_terlambat' => $menitTerlambat,
+            'menit_pulang_cepat' => $menitPulangCepat,
+            'konflik_cuti' => (bool) ($data['konflik_cuti'] ?? false),
+            'keterangan' => isset($data['keterangan']) && trim((string) $data['keterangan']) !== ''
+                ? trim((string) $data['keterangan'])
+                : null,
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Data absensi berhasil diperbarui.',
+        ]);
+
+        return back();
+    }
+
+    public function destroy(Absensi $absensi): RedirectResponse
+    {
+        $absensi->delete();
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Baris data absensi berhasil dihapus.',
+        ]);
+
+        return back();
     }
 
     public function exportExcel(Request $request): BinaryFileResponse
@@ -141,6 +245,11 @@ class AbsensiController extends Controller
     }
 
     /**
+     * Menghitung rentang tanggal dari mode periode:
+     * - `bulanan`: tanggal 1 s.d. akhir bulan terpilih
+     * - `periode_21_20`: buka periode tgl 21 bulan sebelumnya s.d. tutup periode tgl 20 bulan terpilih
+     * - `custom`: memakai parameter `dari` dan `sampai` secara bebas
+     *
      * @return array{
      *     search: string,
      *     departemen_id: int|null,
@@ -148,6 +257,9 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }
@@ -164,6 +276,49 @@ class AbsensiController extends Controller
             $merek = null;
         }
 
+        $modeInput = $request->string('mode_periode')->toString();
+        $adaDariSampaiEksplisit = $request->filled('dari') || $request->filled('sampai');
+
+        if (in_array($modeInput, ['bulanan', 'periode_21_20', 'custom'], true)) {
+            $modePeriode = $modeInput;
+        } elseif ($adaDariSampaiEksplisit) {
+            $modePeriode = 'custom';
+        } else {
+            $modePeriode = 'bulanan';
+        }
+
+        $sekarang = today();
+        $defaultBulan = $modePeriode === 'periode_21_20' && $sekarang->day >= 21
+            ? $sekarang->copy()->addMonth()->month
+            : $sekarang->month;
+        $defaultTahun = $modePeriode === 'periode_21_20' && $sekarang->day >= 21
+            ? $sekarang->copy()->addMonth()->year
+            : $sekarang->year;
+
+        $periodeBulan = $request->integer('periode_bulan', $defaultBulan);
+        if ($periodeBulan < 1 || $periodeBulan > 12) {
+            $periodeBulan = $defaultBulan;
+        }
+
+        $periodeTahun = $request->integer('periode_tahun', $defaultTahun);
+        if ($periodeTahun < 2000 || $periodeTahun > 2100) {
+            $periodeTahun = $defaultTahun;
+        }
+
+        if ($modePeriode === 'bulanan') {
+            $awal = Carbon::create($periodeTahun, $periodeBulan, 1);
+            $dari = $awal->toDateString();
+            $sampai = $awal->copy()->endOfMonth()->toDateString();
+        } elseif ($modePeriode === 'periode_21_20') {
+            $tutup = Carbon::create($periodeTahun, $periodeBulan, 20);
+            $buka = Carbon::create($periodeTahun, $periodeBulan, 1)->subMonth()->setDay(21);
+            $dari = $buka->toDateString();
+            $sampai = $tutup->toDateString();
+        } else {
+            $dari = $request->string('dari')->toString() ?: null;
+            $sampai = $request->string('sampai')->toString() ?: null;
+        }
+
         return [
             'search' => trim((string) $request->string('search')),
             'departemen_id' => $departemenTerkunciId ?? ($request->integer('departemen_id') ?: null),
@@ -171,15 +326,15 @@ class AbsensiController extends Controller
             'status' => $status,
             'merek_mesin' => $merek,
             'konflik_cuti' => $request->boolean('konflik_cuti'),
-            'dari' => $request->string('dari')->toString() ?: null,
-            'sampai' => $request->string('sampai')->toString() ?: null,
+            'mode_periode' => $modePeriode,
+            'periode_bulan' => $periodeBulan,
+            'periode_tahun' => $periodeTahun,
+            'dari' => $dari,
+            'sampai' => $sampai,
         ];
     }
 
     /**
-     * Cakupan filter dasar (tanpa status & konflik_cuti) agar angka pada kartu
-     * ringkasan tetap stabil saat pengguna klik filter cepat status.
-     *
      * @param  array{
      *     search: string,
      *     departemen_id: int|null,
@@ -187,6 +342,9 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }  $filters
@@ -218,6 +376,9 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }  $filters
@@ -238,6 +399,9 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }  $filters
@@ -280,6 +444,9 @@ class AbsensiController extends Controller
     }
 
     /**
+     * Membangun daftar kolom tanggal + matriks monitoring (1 baris = 1 karyawan,
+     * 1 kolom = 1 tanggal dalam periode) beserta angka rekap per karyawan.
+     *
      * @param  array{
      *     search: string,
      *     departemen_id: int|null,
@@ -287,41 +454,74 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     mode_periode: string,
+     *     periode_bulan: int,
+     *     periode_tahun: int,
      *     dari: string|null,
      *     sampai: string|null
      * }  $filters
-     * @return list<array{
-     *     karyawan_id: int,
-     *     nip: string,
-     *     pin_absensi: string|null,
-     *     nama: string,
-     *     departemen: string,
-     *     total_hari: int,
-     *     hadir: int,
-     *     terlambat: int,
-     *     pulang_cepat: int,
-     *     scan_tidak_lengkap: int,
-     *     cuti: int,
-     *     libur: int,
-     *     alpha: int,
-     *     konflik_cuti: int,
-     *     total_menit_terlambat: int,
-     *     total_menit_kerja: int
-     * }>
+     * @return array{
+     *     0: list<array{tanggal: string, angka: string, hari: string, bulan_singkat: string, is_weekend: bool, is_libur: bool}>,
+     *     1: list<array<string, mixed>>
+     * }
      */
-    private function rekapPerKaryawan(array $filters): array
+    private function bangunMatriksPeriode(array $filters): array
     {
-        $rows = $this->baseQuery($filters)
-            ->with('karyawan.departemen:id,nama_departemen')
-            ->get([
-                'karyawan_id',
-                'status',
-                'konflik_cuti',
-                'menit_terlambat',
-                'durasi_kerja_menit',
-            ]);
+        $rows = $this->filteredQuery($filters)
+            ->with([
+                'karyawan.departemen:id,nama_departemen',
+                'shift:id,nama_shift,jam_mulai,jam_selesai,jam_selesai_jumat',
+                'pengajuanCuti:id,jenis_cuti_id,status',
+                'pengajuanCuti.jenisCuti:id,nama_jenis',
+            ])
+            ->orderBy('tanggal')
+            ->get();
 
-        return array_values($rows
+        $dariStr = $filters['dari'];
+        $sampaiStr = $filters['sampai'];
+
+        if ($dariStr === null && $rows->isNotEmpty()) {
+            /** @var Absensi $first */
+            $first = $rows->first();
+            $dariStr = $first->tanggal->toDateString();
+        }
+        if ($sampaiStr === null && $rows->isNotEmpty()) {
+            /** @var Absensi $last */
+            $last = $rows->last();
+            $sampaiStr = $last->tanggal->toDateString();
+        }
+
+        $daftarTanggal = [];
+        if ($dariStr !== null && $sampaiStr !== null) {
+            $awal = Carbon::parse($dariStr);
+            $akhir = Carbon::parse($sampaiStr);
+            if ($awal->diffInDays($akhir) <= 45) {
+                $liburSet = HariLibur::query()
+                    ->whereBetween('tanggal', [$dariStr, $sampaiStr])
+                    ->pluck('tanggal')
+                    ->map(fn (mixed $t): string => Carbon::parse((string) $t)->toDateString())
+                    ->flip();
+
+                $namaHari = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+                $namaBulan = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+                $cursor = $awal->copy();
+                while ($cursor->lessThanOrEqualTo($akhir)) {
+                    $tgl = $cursor->toDateString();
+                    $daftarTanggal[] = [
+                        'tanggal' => $tgl,
+                        'angka' => $cursor->format('d'),
+                        'hari' => $namaHari[$cursor->dayOfWeek],
+                        'bulan_singkat' => $namaBulan[$cursor->month],
+                        'is_weekend' => $cursor->isWeekend(),
+                        'is_libur' => $liburSet->has($tgl),
+                    ];
+                    $cursor = $cursor->addDay();
+                }
+            }
+        }
+
+        $matriks = array_values($rows
             ->groupBy('karyawan_id')
             ->map(function (Collection $grup): ?array {
                 /** @var Absensi|null $pertama */
@@ -331,6 +531,34 @@ class AbsensiController extends Controller
                 }
 
                 $k = $pertama->karyawan;
+                $sel = [];
+
+                foreach ($grup as $a) {
+                    /** @var Absensi $a */
+                    $tglRow = $a->tanggal->toDateString();
+                    $sel[$tglRow] = [
+                        'id' => $a->id,
+                        'karyawan_id' => $a->karyawan_id,
+                        'tanggal' => $tglRow,
+                        'pin_mesin' => $a->pin_mesin,
+                        'nama_di_mesin' => $a->nama_di_mesin,
+                        'merek_mesin' => $a->merek_mesin->value,
+                        'jam_masuk' => $a->jam_masuk?->format('H:i'),
+                        'jam_pulang' => $a->jam_pulang?->format('H:i'),
+                        'lintas_hari' => $a->jam_pulang !== null && $a->jam_pulang->toDateString() > $tglRow,
+                        'log_scan' => $a->log_scan ?? [],
+                        'durasi_kerja_menit' => $a->durasi_kerja_menit,
+                        'shift_id' => $a->shift_id,
+                        'shift_nama' => $a->shift?->nama_shift,
+                        'status' => $a->status->value,
+                        'menit_terlambat' => $a->menit_terlambat,
+                        'menit_pulang_cepat' => $a->menit_pulang_cepat,
+                        'konflik_cuti' => $a->konflik_cuti,
+                        'keterangan' => $a->keterangan,
+                        'pengajuan_cuti_id' => $a->pengajuan_cuti_id,
+                        'jenis_cuti_nama' => $a->pengajuanCuti?->jenisCuti?->nama_jenis,
+                    ];
+                }
 
                 return [
                     'karyawan_id' => $k->id,
@@ -360,10 +588,13 @@ class AbsensiController extends Controller
                     'konflik_cuti' => $grup->where('konflik_cuti', true)->count(),
                     'total_menit_terlambat' => (int) $grup->sum('menit_terlambat'),
                     'total_menit_kerja' => (int) $grup->sum('durasi_kerja_menit'),
+                    'sel' => $sel,
                 ];
             })
             ->filter()
             ->sortBy('nama')
             ->all());
+
+        return [$daftarTanggal, $matriks];
     }
 }

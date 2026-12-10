@@ -8,6 +8,7 @@ use App\Http\Requests\JadwalShift\UpdateLemburEntryRequest;
 use App\Models\Lembur;
 use App\Services\LemburService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -113,6 +114,25 @@ class LemburController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => 'Penugasan OT berhasil dihapus.',
+        ]);
+
+        return back();
+    }
+
+    public function destroyMassal(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'lembur_ids' => ['required', 'array', 'min:1'],
+            'lembur_ids.*' => ['integer', 'exists:lemburs,id'],
+        ]);
+
+        /** @var list<int> $ids */
+        $ids = array_values(array_unique(array_map('intval', $data['lembur_ids'])));
+        $jumlah = Lembur::query()->whereIn('id', $ids)->delete();
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "{$jumlah} penugasan OT berhasil dihapus.",
         ]);
 
         return back();

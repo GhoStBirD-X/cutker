@@ -338,4 +338,29 @@ class LemburTerpisahTest extends TestCase
 
         $this->assertDatabaseCount('lemburs', 0);
     }
+
+    public function test_koordinator_dapat_menghapus_massal_semua_ot_terpilih(): void
+    {
+        $koordinator = $this->karyawanUser('koordinator_shift');
+        $karyawanBiasa = $this->karyawanUser('karyawan');
+        $shift = Shift::factory()->create();
+
+        $l1 = Lembur::factory()->create(['tanggal' => '2030-01-05', 'shift_id' => $shift->id, 'jam_lembur' => 2]);
+        $l2 = Lembur::factory()->create(['tanggal' => '2030-01-05', 'shift_id' => $shift->id, 'jam_lembur' => 3]);
+        $l3 = Lembur::factory()->create(['tanggal' => '2030-01-06', 'shift_id' => $shift->id, 'jam_lembur' => 2]);
+
+        // Karyawan biasa ditolak 403
+        $this->actingAs($karyawanBiasa)->post(route('jadwal-shift.lembur.hapus-massal'), [
+            'lembur_ids' => [$l1->id, $l2->id],
+        ])->assertForbidden();
+
+        // Koordinator menghapus 2 OT terpilih sekaligus (OT tanggal lain tetap utuh)
+        $this->actingAs($koordinator)->post(route('jadwal-shift.lembur.hapus-massal'), [
+            'lembur_ids' => [$l1->id, $l2->id],
+        ])->assertRedirect();
+
+        $this->assertDatabaseMissing('lemburs', ['id' => $l1->id]);
+        $this->assertDatabaseMissing('lemburs', ['id' => $l2->id]);
+        $this->assertDatabaseHas('lemburs', ['id' => $l3->id]);
+    }
 }
