@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property string $nip
+ * @property string|null $pin_absensi
  * @property string $nama
  * @property string|null $simbol
  * @property string $email
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'nip',
+    'pin_absensi',
     'nama',
     'simbol',
     'email',
@@ -143,6 +145,22 @@ class Karyawan extends Model
     public function konfirmasiKontrakCutis(): HasMany
     {
         return $this->hasMany(KonfirmasiKontrakCuti::class);
+    }
+
+    /**
+     * @return HasMany<Absensi, $this>
+     */
+    public function absensis(): HasMany
+    {
+        return $this->hasMany(Absensi::class);
+    }
+
+    /**
+     * @return HasMany<PemetaanAbsensiKaryawan, $this>
+     */
+    public function pemetaanAbsensis(): HasMany
+    {
+        return $this->hasMany(PemetaanAbsensiKaryawan::class);
     }
 
     /**

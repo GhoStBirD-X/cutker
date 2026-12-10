@@ -4,6 +4,7 @@ export type TipeKaryawan = 'tetap' | 'kontrak';
 export type Karyawan = {
     id: number;
     nip: string;
+    pin_absensi?: string | null;
     nama: string;
     simbol: string | null;
     email: string;

@@ -69,6 +69,7 @@ type ImportKredensial = {
 
 const emptyForm = {
     nip: '',
+    pin_absensi: '',
     nama: '',
     simbol: '',
     email: '',
@@ -236,6 +237,7 @@ export default function MasterKaryawan() {
         setEditing(karyawan);
         setData({
             nip: karyawan.nip,
+            pin_absensi: karyawan.pin_absensi ?? '',
             nama: karyawan.nama,
             simbol: karyawan.simbol ?? '',
             email: karyawan.email,
@@ -570,6 +572,21 @@ export default function MasterKaryawan() {
                                 <InputError message={errors.nip} />
                             </div>
                             <div className="grid gap-2">
+                                <Label htmlFor="pin_absensi">
+                                    PIN Mesin Absensi (opsional)
+                                </Label>
+                                <Input
+                                    id="pin_absensi"
+                                    placeholder="Mis. 101"
+                                    maxLength={50}
+                                    value={data.pin_absensi}
+                                    onChange={(e) =>
+                                        setData('pin_absensi', e.target.value)
+                                    }
+                                />
+                                <InputError message={errors.pin_absensi} />
+                            </div>
+                            <div className="grid gap-2">
                                 <Label htmlFor="nama">Nama</Label>
                                 <Input
                                     id="nama"
@@ -901,7 +918,15 @@ export default function MasterKaryawan() {
                                         )}
                                     </div>
                                     <div className="text-muted-foreground">
-                                        {karyawan.nip} &middot;{' '}
+                                        {karyawan.nip}
+                                        {karyawan.pin_absensi && (
+                                            <>
+                                                {' '}
+                                                &middot; PIN{' '}
+                                                {karyawan.pin_absensi}
+                                            </>
+                                        )}{' '}
+                                        &middot;{' '}
                                         {karyawan.departemen?.nama_departemen}{' '}
                                         &middot;{' '}
                                         {karyawan.jabatan?.nama_jabatan}

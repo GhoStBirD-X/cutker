@@ -56,6 +56,7 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             ->mapWithKeys(fn (int $id, string $nama): array => [mb_strtolower(trim($nama)) => $id]);
 
         $seenNip = [];
+        $seenPin = [];
         $seenEmail = [];
 
         foreach ($rows as $index => $row) {
@@ -63,6 +64,7 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
 
             $data = [
                 'nip' => trim((string) ($row['npk'] ?? $row['nip'] ?? '')),
+                'pin_absensi' => $this->nullableString($row['pin_absensi'] ?? null),
                 'nama' => trim((string) ($row['nama'] ?? '')),
                 'email' => trim((string) ($row['email'] ?? '')),
                 'no_hp' => $this->nullableString($row['no_hp'] ?? null),
@@ -75,7 +77,7 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                 'tanggal_akhir_kontrak' => $this->parseDate($row['tanggal_akhir_kontrak'] ?? null),
             ];
 
-            $errors = $this->validateRow($data, $seenNip, $seenEmail, $baris, $departemenIds, $jabatanIds);
+            $errors = $this->validateRow($data, $seenNip, $seenPin, $seenEmail, $baris, $departemenIds, $jabatanIds);
 
             if ($errors !== []) {
                 $this->failures[] = ['row' => $baris, 'errors' => $errors];
@@ -84,6 +86,9 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             }
 
             $seenNip[$data['nip']] = $baris;
+            if ($data['pin_absensi'] !== null) {
+                $seenPin[$data['pin_absensi']] = $baris;
+            }
             $seenEmail[$data['email']] = $baris;
 
             $departemenId = $departemenIds[mb_strtolower($data['departemen_nama'])];
@@ -92,6 +97,7 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             DB::transaction(function () use ($data, $departemenId, $jabatanId): void {
                 $karyawan = Karyawan::query()->create([
                     'nip' => $data['nip'],
+                    'pin_absensi' => $data['pin_absensi'],
                     'nama' => $data['nama'],
                     'email' => $data['email'],
                     'no_hp' => $data['no_hp'],
@@ -135,12 +141,13 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
     /**
      * @param  array<string, string|null>  $data
      * @param  array<string, int>  $seenNip
+     * @param  array<string, int>  $seenPin
      * @param  array<string, int>  $seenEmail
      * @param  Collection<string, int>  $departemenIds
      * @param  Collection<string, int>  $jabatanIds
      * @return array<int, string>
      */
-    private function validateRow(array $data, array $seenNip, array $seenEmail, int $baris, Collection $departemenIds, Collection $jabatanIds): array
+    private function validateRow(array $data, array $seenNip, array $seenPin, array $seenEmail, int $baris, Collection $departemenIds, Collection $jabatanIds): array
     {
         $errors = [];
 
@@ -150,6 +157,14 @@ class KaryawanImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             $errors[] = "NPK '{$data['nip']}' duplikat dengan baris {$seenNip[$data['nip']]} di file ini.";
         } elseif (Karyawan::query()->where('nip', $data['nip'])->exists()) {
             $errors[] = "NPK '{$data['nip']}' sudah dipakai karyawan lain.";
+        }
+
+        if ($data['pin_absensi'] !== null) {
+            if (isset($seenPin[$data['pin_absensi']])) {
+                $errors[] = "PIN Absensi '{$data['pin_absensi']}' duplikat dengan baris {$seenPin[$data['pin_absensi']]} di file ini.";
+            } elseif (Karyawan::query()->where('pin_absensi', $data['pin_absensi'])->exists()) {
+                $errors[] = "PIN Absensi '{$data['pin_absensi']}' sudah dipakai karyawan lain.";
+            }
         }
 
         if ($data['nama'] === '') {

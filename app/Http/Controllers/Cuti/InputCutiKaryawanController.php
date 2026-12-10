@@ -30,6 +30,8 @@ class InputCutiKaryawanController extends Controller
     public function create(Request $request): Response
     {
         $karyawan = Karyawan::query()->find($request->integer('karyawan_id'));
+        $tanggalAwal = $request->string('tanggal')->toString();
+        $tanggalValid = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalAwal) === 1 ? $tanggalAwal : null;
 
         return Inertia::render('cuti/input-karyawan', [
             'karyawans' => Karyawan::query()
@@ -37,6 +39,7 @@ class InputCutiKaryawanController extends Controller
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'nip']),
             'karyawanId' => $karyawan?->id,
+            'tanggalAwal' => $tanggalValid,
             ...($karyawan ? $this->dataFormCuti($karyawan, today()->subYears(2)) : []),
         ]);
     }

@@ -4,9 +4,11 @@ namespace App\Models;
 
 use App\Enums\StatusApproval;
 use App\Enums\StatusPengajuan;
+use App\Observers\PengajuanCutiObserver;
 use App\Services\ApprovalService;
 use Database\Factories\PengajuanCutiFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -31,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_mendadak
  * @property string|null $alasan_mendadak
  */
+#[ObservedBy(PengajuanCutiObserver::class)]
 #[Fillable([
     'karyawan_id',
     'jenis_cuti_id',

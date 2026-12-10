@@ -29,6 +29,7 @@ class KaryawanRequest extends FormRequest
 
         return [
             'nip' => ['required', 'string', 'max:50', Rule::unique('karyawans', 'nip')->ignore($karyawan)],
+            'pin_absensi' => ['nullable', 'string', 'max:50', Rule::unique('karyawans', 'pin_absensi')->ignore($karyawan)],
             'nama' => ['required', 'string', 'max:255'],
             'simbol' => ['nullable', 'string', 'max:30'],
             'email' => [
@@ -76,6 +77,7 @@ class KaryawanRequest extends FormRequest
     {
         return [
             'nip' => 'NPK',
+            'pin_absensi' => 'PIN Mesin Absensi',
         ];
     }
 }

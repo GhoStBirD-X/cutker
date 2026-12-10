@@ -8,6 +8,7 @@ import {
     ClipboardCheck,
     FileBarChart,
     FilePlus2,
+    Fingerprint,
     LayoutGrid,
     ListChecks,
     MapPin,
@@ -34,6 +35,7 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as absensiIndex } from '@/routes/absensi';
 import { index as antrianWhatsappIndex } from '@/routes/antrian-whatsapp';
 import { index as approvalIndex } from '@/routes/approval';
 import {
@@ -204,6 +206,11 @@ function buildNavGroups(roles: Role[]): NavGroup[] {
             title: 'Saldo Cuti',
             href: saldoCutiLaporanIndex(),
             icon: Wallet,
+        });
+        laporanItems.push({
+            title: 'Absensi',
+            href: absensiIndex(),
+            icon: Fingerprint,
         });
     }
 

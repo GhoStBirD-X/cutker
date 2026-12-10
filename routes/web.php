@@ -21,5 +21,6 @@ require __DIR__.'/approval.php';
 require __DIR__.'/master.php';
 require __DIR__.'/jadwal-shift.php';
 require __DIR__.'/laporan.php';
+require __DIR__.'/absensi.php';
 require __DIR__.'/users.php';
 require __DIR__.'/whatsapp.php';

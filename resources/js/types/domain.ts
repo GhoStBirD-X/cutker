@@ -312,3 +312,167 @@ export type Lembur = {
     shift?: Shift;
     pos_kerja?: PosKerja | null;
 };
+
+export type MerekMesinAbsensi =
+    'zkteco' | 'fingerspot' | 'solution' | 'hikvision' | 'lainnya';
+
+export type FormatLaporanAbsensi = 'log_scan' | 'rekap_harian' | 'matriks_usb';
+
+export type StatusAbsensi =
+    | 'hadir'
+    | 'terlambat'
+    | 'pulang_cepat'
+    | 'terlambat_pulang_cepat'
+    | 'scan_tidak_lengkap'
+    | 'cuti'
+    | 'libur'
+    | 'alpha';
+
+export type Absensi = {
+    id: number;
+    karyawan_id: number;
+    import_absensi_id: number | null;
+    tanggal: string;
+    pin_mesin: string | null;
+    nama_di_mesin: string | null;
+    merek_mesin: MerekMesinAbsensi;
+    jam_masuk: string | null;
+    jam_pulang: string | null;
+    durasi_kerja_menit: number | null;
+    log_scan: string[] | null;
+    jadwal_shift_id: number | null;
+    shift_id: number | null;
+    pengajuan_cuti_id: number | null;
+    konflik_cuti: boolean;
+    status: StatusAbsensi;
+    menit_terlambat: number;
+    menit_pulang_cepat: number;
+    keterangan: string | null;
+    karyawan?: Karyawan;
+    shift?: Shift | null;
+    pengajuan_cuti?: {
+        id: number;
+        jenis_cuti_id: number;
+        status: StatusPengajuan;
+        tanggal_mulai: string;
+        tanggal_selesai: string;
+        cuti_massal_id: number | null;
+        jenis_cuti?: { id: number; nama_jenis: string } | null;
+    } | null;
+};
+
+export type ImportAbsensi = {
+    id: number;
+    nama_file: string;
+    merek_mesin: MerekMesinAbsensi;
+    format_laporan: FormatLaporanAbsensi;
+    periode_mulai: string | null;
+    periode_selesai: string | null;
+    toleransi_terlambat_menit: number;
+    total_baris_mentah: number;
+    jumlah_tersimpan: number;
+    jumlah_tidak_cocok: number;
+    jumlah_gagal: number;
+    diimpor_oleh_id: number | null;
+    catatan: string | null;
+    created_at: string;
+    diimpor_oleh?: { id: number; name: string } | null;
+};
+
+export type PemetaanAbsensiKaryawan = {
+    id: number;
+    karyawan_id: number;
+    pin_mesin: string | null;
+    nama_di_mesin: string | null;
+    nama_normalisasi: string | null;
+    merek_mesin: MerekMesinAbsensi | null;
+    created_at: string;
+    karyawan?: { id: number; nip: string; nama: string } | null;
+    dibuat_oleh?: { id: number; name: string } | null;
+};
+
+export type RekapAbsensiKaryawan = {
+    karyawan_id: number;
+    nip: string;
+    pin_absensi: string | null;
+    nama: string;
+    departemen: string;
+    total_hari: number;
+    hadir: number;
+    terlambat: number;
+    pulang_cepat: number;
+    scan_tidak_lengkap: number;
+    cuti: number;
+    libur: number;
+    alpha: number;
+    konflik_cuti: number;
+    total_menit_terlambat: number;
+    total_menit_kerja: number;
+};
+
+export type AbsensiPratinjauUnmatched = {
+    kunci: string;
+    pin: string | null;
+    nama_mesin: string | null;
+    jumlah_baris: number;
+    peringatan: string | null;
+    saran: {
+        karyawan_id: number;
+        nip: string;
+        nama: string;
+        departemen: string | null;
+        skor: number;
+        alasan: string;
+    }[];
+};
+
+export type AbsensiPratinjauSampel = {
+    karyawan_id: number;
+    karyawan_nip: string;
+    karyawan_nama: string;
+    departemen_nama: string | null;
+    sumber_cocok: string;
+    tanggal: string;
+    pin_mesin: string | null;
+    nama_di_mesin: string | null;
+    merek_mesin: MerekMesinAbsensi;
+    jam_masuk: string | null;
+    jam_pulang: string | null;
+    durasi_kerja_menit: number | null;
+    log_scan: string[];
+    shift_nama: string | null;
+    jenis_cuti_nama: string | null;
+    konflik_cuti: boolean;
+    status: StatusAbsensi;
+    menit_terlambat: number;
+    menit_pulang_cepat: number;
+    keterangan: string | null;
+};
+
+export type AbsensiPratinjau = {
+    token: string;
+    nama_file: string;
+    sheets: { index: number; title: string; row_count: number }[];
+    sheet_index: number;
+    header_row: number;
+    headers: { index: number; label: string; normalized: string }[];
+    peta_kolom: Record<string, number | null>;
+    merek_mesin: MerekMesinAbsensi;
+    merek_label: string;
+    format_laporan: FormatLaporanAbsensi;
+    format_label: string;
+    urutan_tanggal: 'dmy' | 'mdy';
+    toleransi_terlambat_menit: number;
+    sertakan_alpha_dan_cuti: boolean;
+    periode_mulai: string | null;
+    periode_selesai: string | null;
+    total_baris_mentah: number;
+    total_siap_simpan: number;
+    jumlah_tidak_cocok: number;
+    jumlah_gagal: number;
+    jumlah_konflik_cuti: number;
+    ringkasan_status: Record<string, number>;
+    unmatched: AbsensiPratinjauUnmatched[];
+    sampel: AbsensiPratinjauSampel[];
+    failures: { row: number; errors: string[] }[];
+};

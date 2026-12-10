@@ -25,6 +25,7 @@ import type { AlasanCuti, JenisCuti, Karyawan, SaldoCuti } from '@/types';
 type PageProps = {
     karyawans: Pick<Karyawan, 'id' | 'nama' | 'nip'>[];
     karyawanId: number | null;
+    tanggalAwal?: string | null;
     jenisCutis?: JenisCuti[];
     alasanCutis?: AlasanCuti[];
     saldoCuti?: SaldoCuti[];
@@ -42,6 +43,7 @@ export default function InputCutiKaryawan() {
     const {
         karyawans,
         karyawanId,
+        tanggalAwal = null,
         jenisCutis = [],
         alasanCutis = [],
         saldoCuti = [],
@@ -51,8 +53,8 @@ export default function InputCutiKaryawan() {
 
     const [jenisCutiId, setJenisCutiId] = useState('');
     const [alasanCutiId, setAlasanCutiId] = useState('');
-    const [tanggalMulai, setTanggalMulai] = useState('');
-    const [tanggalSelesai, setTanggalSelesai] = useState('');
+    const [tanggalMulai, setTanggalMulai] = useState(tanggalAwal ?? '');
+    const [tanggalSelesai, setTanggalSelesai] = useState(tanggalAwal ?? '');
 
     const saldoTerpilih = saldoCuti.find(
         (saldo) => String(saldo.jenis_cuti_id) === jenisCutiId,
