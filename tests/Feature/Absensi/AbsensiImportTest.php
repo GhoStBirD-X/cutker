@@ -7,6 +7,7 @@ use App\Enums\StatusAbsensi;
 use App\Enums\StatusPengajuan;
 use App\Models\Absensi;
 use App\Models\Departemen;
+use App\Models\HariLibur;
 use App\Models\ImportAbsensi;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
@@ -17,6 +18,7 @@ use App\Models\Shift;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -505,7 +507,7 @@ class AbsensiImportTest extends TestCase
         ]);
 
         $response = $this->actingAs($hrd)->get(route('absensi.export.excel', [
-            'mode_periode' => 'bulanan',
+            'mode_periode' => 'periode_21_20',
             'periode_bulan' => 12,
             'periode_tahun' => 2026,
         ]));
@@ -524,14 +526,15 @@ class AbsensiImportTest extends TestCase
         $this->assertSame('Plg Cepat ≥ 4 jam', $rekapSheet->getCell('J1')->getValue());
         $this->assertSame('Sakit (SD)', $rekapSheet->getCell('N1')->getValue());
         $this->assertSame('Sakit (ST)', $rekapSheet->getCell('O1')->getValue());
-        $this->assertSame('Poin Insentif', $rekapSheet->getCell('R1')->getValue());
-        $this->assertSame('Insentif (Rp)', $rekapSheet->getCell('S1')->getValue());
+        $this->assertSame('Blank (Hari Kerja)', $rekapSheet->getCell('R1')->getValue());
+        $this->assertSame('Poin Insentif', $rekapSheet->getCell('S1')->getValue());
+        $this->assertSame('Insentif (Rp)', $rekapSheet->getCell('T1')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('F2')->getValue());
         $this->assertEquals(1, $rekapSheet->getCell('G2')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('I2')->getValue());
         $this->assertEquals(1, $rekapSheet->getCell('J2')->getValue());
-        $this->assertEquals(2, $rekapSheet->getCell('R2')->getValue());
-        $this->assertEquals(0, $rekapSheet->getCell('S2')->getValue());
+        $this->assertEquals(2, $rekapSheet->getCell('S2')->getValue());
+        $this->assertEquals(0, $rekapSheet->getCell('T2')->getValue());
 
         $detailSheet = $spreadsheet->getSheetByName('Detail Harian');
         $this->assertNotNull($detailSheet);
@@ -539,6 +542,32 @@ class AbsensiImportTest extends TestCase
         $this->assertSame('Telat ≥ 15 mnt · Plg Cepat ≥ 4 jam', $detailSheet->getCell('K2')->getValue());
 
         $spreadsheet->disconnectWorksheets();
+
+        // Pada mode Per Bulan (bukan 21–20), nominal insentif dinonaktifkan agar tidak keliru
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'bulanan',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('insentifBerlaku', false)
+                ->where('matriksAbsensi.0.insentif_nominal', null)
+                ->where('matriksAbsensi.0.insentif_status', null)
+            );
+
+        $responseBulanan = $this->actingAs($hrd)->get(route('absensi.export.excel', [
+            'mode_periode' => 'bulanan',
+            'periode_bulan' => 12,
+            'periode_tahun' => 2026,
+        ]));
+        $responseBulanan->assertOk();
+        $wbBulanan = IOFactory::load($responseBulanan->baseResponse->getFile()->getPathname());
+        $rekapBulanan = $wbBulanan->getSheetByName('Rekap Insentif');
+        $this->assertNotNull($rekapBulanan);
+        $this->assertSame('-', $rekapBulanan->getCell('T2')->getValue());
+        $wbBulanan->disconnectWorksheets();
     }
 
     public function test_input_absensi_manual_sakit_bisa_tanpa_jadwal_shift_dan_aman_saat_sinkron(): void
@@ -675,6 +704,72 @@ class AbsensiImportTest extends TestCase
         $r = Absensi::hitungInsentif(0, 0, 0, 0, 0, 0, 1);
         $this->assertSame(0, $r['nominal']);
         $this->assertSame('gugur', $r['status']);
+
+        // 13. Blank space pada hari kerja (bukan hari libur) -> gugur langsung Rp 0
+        $r = Absensi::hitungInsentif(0, 0, 0, 0, 0, 0, 0, 1);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame('gugur', $r['status']);
+        $this->assertStringContainsString('Blank 1 hari kerja', $r['alasan']);
+    }
+
+    public function test_blank_space_bukan_hari_libur_menggugurkan_insentif_sedangkan_hari_libur_tidak(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $kPenuh = Karyawan::factory()->create(['nip' => 'K-40', 'nama' => 'Hadir Penuh']);
+        $kBlank = Karyawan::factory()->create(['nip' => 'K-41', 'nama' => 'Ada Blank']);
+
+        // Periode 21 Okt – 20 Nov 2026 (sudah selesai), tetapkan 1 Hari Libur di hari kerja (2026-11-10 Selasa)
+        HariLibur::factory()->create([
+            'tanggal' => '2026-11-10',
+            'keterangan' => 'Hari Pahlawan (Libur)',
+        ]);
+
+        // Isi semua hari kerja (Senin–Jumat di luar 2026-11-10) untuk K-40 (kosong di Sabtu/Minggu & 10 Nov saja!)
+        // Untuk K-41, kosongkan 1 hari kerja (2026-11-11 Rabu) sebagai blank space.
+        $cursor = Carbon::parse('2026-10-21');
+        $akhir = Carbon::parse('2026-11-20');
+        while ($cursor->lessThanOrEqualTo($akhir)) {
+            $tgl = $cursor->toDateString();
+            if (! $cursor->isWeekend() && $tgl !== '2026-11-10') {
+                Absensi::factory()->create([
+                    'karyawan_id' => $kPenuh->id,
+                    'tanggal' => $tgl,
+                    'status' => StatusAbsensi::Hadir,
+                    'menit_terlambat' => 0,
+                    'menit_pulang_cepat' => 0,
+                ]);
+
+                if ($tgl !== '2026-11-11') {
+                    Absensi::factory()->create([
+                        'karyawan_id' => $kBlank->id,
+                        'tanggal' => $tgl,
+                        'status' => StatusAbsensi::Hadir,
+                        'menit_terlambat' => 0,
+                        'menit_pulang_cepat' => 0,
+                    ]);
+                }
+            }
+            $cursor = $cursor->addDay();
+        }
+
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'periode_21_20',
+                'periode_bulan' => 11,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('insentifBerlaku', true)
+                ->where('matriksAbsensi.0.nip', 'K-40')
+                ->where('matriksAbsensi.0.hari_kosong', 0)
+                ->where('matriksAbsensi.0.insentif_nominal', 150000)
+                ->where('matriksAbsensi.0.insentif_status', 'penuh')
+                ->where('matriksAbsensi.1.nip', 'K-41')
+                ->where('matriksAbsensi.1.hari_kosong', 1)
+                ->where('matriksAbsensi.1.insentif_nominal', 0)
+                ->where('matriksAbsensi.1.insentif_status', 'gugur')
+            );
     }
 
     /**

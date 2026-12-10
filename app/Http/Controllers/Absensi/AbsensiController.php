@@ -85,11 +85,14 @@ class AbsensiController extends Controller
 
         [$daftarTanggal, $matriksAbsensi] = $this->bangunMatriksPeriode($filters);
 
+        $insentifBerlaku = $filters['mode_periode'] === 'periode_21_20';
+
         return Inertia::render('absensi/index', [
             'absensis' => $absensis,
             'summary' => $this->ringkasanStatus($filters),
             'daftarTanggal' => $daftarTanggal,
             'matriksAbsensi' => $matriksAbsensi,
+            'insentifBerlaku' => $insentifBerlaku,
             'riwayatImport' => $riwayatImport,
             'pemetaanTersimpan' => $pemetaanTersimpan,
             'departemens' => $departemens,
@@ -246,10 +249,11 @@ class AbsensiController extends Controller
             ->orderBy(Karyawan::query()->select('nip')->whereColumn('karyawans.id', 'absensis.karyawan_id'));
 
         [, $rekapKaryawan] = $this->bangunMatriksPeriode($filters);
+        $insentifBerlaku = $filters['mode_periode'] === 'periode_21_20';
 
         $nama = 'absensi-karyawan-'.now()->format('Y-m-d').'.xlsx';
 
-        return Excel::download(new AbsensiExport($query, $rekapKaryawan), $nama);
+        return Excel::download(new AbsensiExport($query, $rekapKaryawan, $insentifBerlaku), $nama);
     }
 
     public function sinkronkan(SinkronkanAbsensiRequest $request, AbsensiRekonsiliasiService $rekonsiliasi): RedirectResponse
@@ -611,9 +615,42 @@ class AbsensiController extends Controller
             }
         }
 
+        $insentifBerlaku = $filters['mode_periode'] === 'periode_21_20';
+
+        // Daftar tanggal hari kerja (bukan Sabtu/Minggu & bukan HariLibur) yang sudah
+        // berjalan pada periode ini — dipakai mendeteksi blank space (hari kerja kosong).
+        $hariIniStr = today()->toDateString();
+        $tanggalTerakhirData = $rows->isNotEmpty()
+            ? (string) $rows->max(fn (Absensi $a): string => $a->tanggal->toDateString())
+            : '';
+        $batasCekKosong = $sampaiStr !== null && $sampaiStr <= $hariIniStr
+            ? $sampaiStr
+            : max($hariIniStr, $tanggalTerakhirData);
+
+        $hariKerjaWajib = array_values(array_map(
+            fn (array $col): string => $col['tanggal'],
+            array_filter(
+                $daftarTanggal,
+                fn (array $col): bool => ! $col['is_weekend'] && ! $col['is_libur'] && $col['tanggal'] <= $batasCekKosong,
+            ),
+        ));
+
+        // Jika filter status/konflik/insentif aktif, cek keberadaan catatan harian dari
+        // baseQuery (tanpa filter status) agar hari kerja yang Hadir tidak dianggap blank.
+        $adaFilterParsial = $filters['status'] !== null || $filters['konflik_cuti'] || $filters['kategori_insentif'] !== null;
+        $tanggalTerisiPerKaryawan = [];
+        if ($adaFilterParsial && $rows->isNotEmpty()) {
+            $this->baseQuery($filters)
+                ->whereIn('karyawan_id', $rows->pluck('karyawan_id')->unique()->all())
+                ->get(['karyawan_id', 'tanggal'])
+                ->each(function (Absensi $a) use (&$tanggalTerisiPerKaryawan): void {
+                    $tanggalTerisiPerKaryawan[$a->karyawan_id][$a->tanggal->toDateString()] = true;
+                });
+        }
+
         $matriks = array_values($rows
             ->groupBy('karyawan_id')
-            ->map(function (Collection $grup): ?array {
+            ->map(function (Collection $grup) use ($insentifBerlaku, $hariKerjaWajib, $adaFilterParsial, $tanggalTerisiPerKaryawan): ?array {
                 /** @var Absensi|null $pertama */
                 $pertama = $grup->first();
                 if (! $pertama || ! $pertama->karyawan) {
@@ -666,6 +703,16 @@ class AbsensiController extends Controller
                 $sakitTanpaSurat = $grup->where('status', StatusAbsensi::SakitTanpaSurat)->count();
                 $alpha = $grup->where('status', StatusAbsensi::Alpha)->count();
 
+                $tanggalTerisi = $adaFilterParsial
+                    ? ($tanggalTerisiPerKaryawan[$k->id] ?? [])
+                    : $sel;
+                $hariKosong = 0;
+                foreach ($hariKerjaWajib as $tglKerja) {
+                    if (! isset($tanggalTerisi[$tglKerja])) {
+                        $hariKosong++;
+                    }
+                }
+
                 $insentif = Absensi::hitungInsentif(
                     $terlambatLt15,
                     $terlambatGte15,
@@ -674,6 +721,7 @@ class AbsensiController extends Controller
                     $sakitDenganSurat,
                     $sakitTanpaSurat,
                     $alpha,
+                    $hariKosong,
                 );
 
                 return [
@@ -707,15 +755,18 @@ class AbsensiController extends Controller
                     'sakit_tanpa_surat' => $sakitTanpaSurat,
                     'libur' => $grup->where('status', StatusAbsensi::Libur)->count(),
                     'alpha' => $alpha,
+                    'hari_kosong' => $hariKosong,
                     'konflik_cuti' => $grup->where('konflik_cuti', true)->count(),
                     'total_menit_terlambat' => (int) $grup->sum('menit_terlambat'),
                     'total_menit_pulang_cepat' => (int) $grup->sum('menit_pulang_cepat'),
                     'total_menit_kerja' => (int) $grup->sum('durasi_kerja_menit'),
                     'poin_insentif' => $insentif['poin'],
-                    'insentif_persen' => $insentif['persen'],
-                    'insentif_nominal' => $insentif['nominal'],
-                    'insentif_status' => $insentif['status'],
-                    'insentif_alasan' => $insentif['alasan'],
+                    'insentif_persen' => $insentifBerlaku ? $insentif['persen'] : null,
+                    'insentif_nominal' => $insentifBerlaku ? $insentif['nominal'] : null,
+                    'insentif_status' => $insentifBerlaku ? $insentif['status'] : null,
+                    'insentif_alasan' => $insentifBerlaku
+                        ? $insentif['alasan']
+                        : 'Hanya dihitung pada mode Buka–Tutup Periode (21–20)',
                     'sel' => $sel,
                 ];
             })

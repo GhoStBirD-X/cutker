@@ -18,6 +18,7 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
      */
     public function __construct(
         protected array $rekapKaryawan,
+        protected bool $insentifBerlaku = true,
     ) {}
 
     public function title(): string
@@ -48,6 +49,7 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
             'Sakit (ST)',
             'Libur',
             'Alpha',
+            'Blank (Hari Kerja)',
             'Poin Insentif',
             'Insentif (Rp)',
             'Keterangan Insentif',
@@ -80,8 +82,9 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 (int) ($baris['sakit_tanpa_surat'] ?? 0),
                 (int) ($baris['libur'] ?? 0),
                 (int) ($baris['alpha'] ?? 0),
+                (int) ($baris['hari_kosong'] ?? 0),
                 (int) ($baris['poin_insentif'] ?? 0),
-                (int) ($baris['insentif_nominal'] ?? 0),
+                $this->insentifBerlaku ? (int) ($baris['insentif_nominal'] ?? 0) : '-',
                 (string) ($baris['insentif_alasan'] ?? '-'),
             ];
         }
@@ -93,14 +96,19 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
     {
         $highestRow = max(1, $sheet->getHighestRow());
 
-        ExcelStyler::header($sheet, 'A1:T1');
-        ExcelStyler::border($sheet, "A1:T{$highestRow}");
+        ExcelStyler::header($sheet, 'A1:U1');
+        ExcelStyler::border($sheet, "A1:U{$highestRow}");
 
         if ($highestRow >= 2) {
-            $sheet->getStyle("E2:R{$highestRow}")
+            $sheet->getStyle("E2:S{$highestRow}")
                 ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("S2:S{$highestRow}")
-                ->getNumberFormat()->setFormatCode('#,##0');
+            if ($this->insentifBerlaku) {
+                $sheet->getStyle("T2:T{$highestRow}")
+                    ->getNumberFormat()->setFormatCode('#,##0');
+            } else {
+                $sheet->getStyle("T2:T{$highestRow}")
+                    ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            }
 
             foreach ($this->rekapKaryawan as $indeks => $baris) {
                 $nomor = $indeks + 2;
@@ -119,19 +127,24 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 if (((int) ($baris['alpha'] ?? 0)) > 0) {
                     ExcelStyler::tandaiSel($sheet, "Q{$nomor}", 'FEE2E2', '991B1B');
                 }
+                if (((int) ($baris['hari_kosong'] ?? 0)) > 0) {
+                    ExcelStyler::tandaiSel($sheet, "R{$nomor}", 'FEE2E2', '991B1B');
+                }
 
-                $statusInsentif = (string) ($baris['insentif_status'] ?? 'gugur');
-                if ($statusInsentif === 'penuh') {
-                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'D1FAE5', '065F46');
-                } elseif ($statusInsentif === 'setengah') {
-                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'FEF3C7', '92400E');
-                } else {
-                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'FEE2E2', '991B1B');
+                if ($this->insentifBerlaku) {
+                    $statusInsentif = (string) ($baris['insentif_status'] ?? 'gugur');
+                    if ($statusInsentif === 'penuh') {
+                        ExcelStyler::tandaiSel($sheet, "T{$nomor}", 'D1FAE5', '065F46');
+                    } elseif ($statusInsentif === 'setengah') {
+                        ExcelStyler::tandaiSel($sheet, "T{$nomor}", 'FEF3C7', '92400E');
+                    } else {
+                        ExcelStyler::tandaiSel($sheet, "T{$nomor}", 'FEE2E2', '991B1B');
+                    }
                 }
             }
         }
 
-        $sheet->setAutoFilter('A1:T1');
+        $sheet->setAutoFilter('A1:U1');
         $sheet->freezePane('E2');
 
         return null;

@@ -111,6 +111,7 @@ type PageProps = {
     summary: Summary;
     daftarTanggal: KolomTanggalPeriode[];
     matriksAbsensi: BarisMatriksAbsensi[];
+    insentifBerlaku: boolean;
     riwayatImport: ImportAbsensi[];
     pemetaanTersimpan: PemetaanAbsensiKaryawan[];
     departemens: Departemen[];
@@ -305,6 +306,7 @@ export default function AbsensiIndex() {
         summary,
         daftarTanggal,
         matriksAbsensi,
+        insentifBerlaku,
         riwayatImport,
         pemetaanTersimpan,
         departemens,
@@ -484,6 +486,21 @@ export default function AbsensiIndex() {
         });
     };
 
+    const aktifkanPeriode2120 = () => {
+        applyFilters({
+            ...form,
+            mode_periode: 'periode_21_20',
+        });
+    };
+
+    const bukaTabInsentif = () => {
+        setActiveTab('insentif');
+
+        if (form.mode_periode !== 'periode_21_20') {
+            aktifkanPeriode2120();
+        }
+    };
+
     const handleSinkronkan = () => {
         setSinkronProcessing(true);
         router.post(
@@ -656,7 +673,8 @@ export default function AbsensiIndex() {
             sakit_dengan_surat: acc.sakit_dengan_surat + b.sakit_dengan_surat,
             sakit_tanpa_surat: acc.sakit_tanpa_surat + b.sakit_tanpa_surat,
             alpha: acc.alpha + b.alpha,
-            insentif_nominal: acc.insentif_nominal + b.insentif_nominal,
+            hari_kosong: acc.hari_kosong + b.hari_kosong,
+            insentif_nominal: acc.insentif_nominal + (b.insentif_nominal ?? 0),
         }),
         {
             hadir: 0,
@@ -671,6 +689,7 @@ export default function AbsensiIndex() {
             sakit_dengan_surat: 0,
             sakit_tanpa_surat: 0,
             alpha: 0,
+            hari_kosong: 0,
             insentif_nominal: 0,
         },
     );
@@ -779,7 +798,7 @@ export default function AbsensiIndex() {
                                 type="button"
                                 role="tab"
                                 aria-selected={activeTab === 'insentif'}
-                                onClick={() => setActiveTab('insentif')}
+                                onClick={bukaTabInsentif}
                                 className={cn(
                                     'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors',
                                     activeTab === 'insentif'
@@ -1595,330 +1614,423 @@ export default function AbsensiIndex() {
 
                 {/* TAB 2: REKAP INSENTIF PER KARYAWAN */}
                 {activeTab === 'insentif' && (
-                    <div className="overflow-hidden rounded-lg border bg-card shadow-2xs">
-                        {matriksAbsensi.length === 0 ? (
-                            <div className="p-10 text-center text-sm text-muted-foreground">
-                                Belum ada data absensi untuk dihitung rekap
-                                insentif pada periode ini.
-                            </div>
-                        ) : (
-                            <>
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+                    <div className="space-y-3">
+                        {!insentifBerlaku && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                                <div className="flex items-center gap-2">
+                                    <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
                                     <span>
-                                        Rekap Insentif{' '}
-                                        <strong className="text-foreground">
-                                            {matriksAbsensi.length} karyawan
-                                        </strong>{' '}
-                                        &middot; Dasar{' '}
-                                        <strong className="text-foreground">
-                                            Rp 150.000
-                                        </strong>{' '}
-                                        (1 poin toleransi &rarr; 100%, 2 poin
-                                        &rarr; 50% / Rp 75.000, &ge;3 poin /
-                                        PC&ge;4j / Sakit / Alpha &rarr; Rp 0)
-                                    </span>
-                                    <span>
-                                        Klik nama karyawan untuk audit detail
-                                        harian
+                                        Nominal insentif{' '}
+                                        <strong>Rp 150.000</strong> hanya
+                                        dihitung pada mode{' '}
+                                        <strong>
+                                            Buka–Tutup Periode (tgl 21 s.d. 20)
+                                        </strong>
+                                        . Saat ini Anda sedang melihat mode lain
+                                        sehingga nominal dinonaktifkan agar
+                                        tidak keliru.
                                     </span>
                                 </div>
-                                <div className="max-h-[68vh] overflow-auto">
-                                    <table className="w-full border-collapse text-left text-xs">
-                                        <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
-                                            <tr className="border-b text-[11px] text-muted-foreground">
-                                                <th className="w-10 border-r px-2.5 py-2.5 text-center font-semibold">
-                                                    No
-                                                </th>
-                                                <th className="min-w-48 border-r px-3 py-2.5 font-semibold">
-                                                    Karyawan (NPK)
-                                                </th>
-                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-400">
-                                                    Hadir
-                                                </th>
-                                                <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                                                    Telat &lt; 15m
-                                                </th>
-                                                <th className="border-r bg-orange-50/70 px-2 py-2.5 text-center font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300">
-                                                    Telat &ge; 15m
-                                                </th>
-                                                <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                                                    PC &lt; 4j
-                                                </th>
-                                                <th className="border-r bg-rose-50/70 px-2 py-2.5 text-center font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
-                                                    PC &ge; 4j
-                                                </th>
-                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-yellow-700 dark:text-yellow-400">
-                                                    SK
-                                                </th>
-                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-sky-700 dark:text-sky-400">
-                                                    Cuti
-                                                </th>
-                                                <th
-                                                    className="border-r bg-purple-50/60 px-2 py-2.5 text-center font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300"
-                                                    title="Sakit dengan Surat Dokter"
-                                                >
-                                                    Sakit (SD)
-                                                </th>
-                                                <th
-                                                    className="border-r bg-pink-50/60 px-2 py-2.5 text-center font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300"
-                                                    title="Sakit tanpa Surat Dokter"
-                                                >
-                                                    Sakit (ST)
-                                                </th>
-                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-red-700 dark:text-red-400">
-                                                    Alpha
-                                                </th>
-                                                <th
-                                                    className="border-r px-2 py-2.5 text-center font-semibold"
-                                                    title="Poin setara telat < 15m: Telat <15m (1) + Telat ≥15m (2) + PC <4j (2)"
-                                                >
-                                                    Poin
-                                                </th>
-                                                <th className="min-w-40 px-3 py-2.5 text-right font-semibold text-foreground">
-                                                    Insentif (Rp)
-                                                </th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y">
-                                            {matriksAbsensi.map(
-                                                (baris, idx) => (
-                                                    <tr
-                                                        key={baris.karyawan_id}
-                                                        className="hover:bg-muted/30"
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={aktifkanPeriode2120}
+                                    className="h-7 border-amber-400 bg-background text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                                >
+                                    Gunakan Periode 21–20
+                                </Button>
+                            </div>
+                        )}
+                        <div className="overflow-hidden rounded-lg border bg-card shadow-2xs">
+                            {matriksAbsensi.length === 0 ? (
+                                <div className="p-10 text-center text-sm text-muted-foreground">
+                                    Belum ada data absensi untuk dihitung rekap
+                                    insentif pada periode ini.
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+                                        <span>
+                                            Rekap Insentif{' '}
+                                            <strong className="text-foreground">
+                                                {matriksAbsensi.length} karyawan
+                                            </strong>{' '}
+                                            &middot; Dasar{' '}
+                                            <strong className="text-foreground">
+                                                Rp 150.000
+                                            </strong>{' '}
+                                            (1 poin toleransi &rarr; 100%, 2
+                                            poin &rarr; 50% / Rp 75.000, &ge;3
+                                            poin / PC&ge;4j / Sakit / Alpha /
+                                            Blank hari kerja &rarr; Rp 0)
+                                        </span>
+                                        <span>
+                                            Klik nama karyawan untuk audit
+                                            detail harian
+                                        </span>
+                                    </div>
+                                    <div className="max-h-[68vh] overflow-auto">
+                                        <table className="w-full border-collapse text-left text-xs">
+                                            <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+                                                <tr className="border-b text-[11px] text-muted-foreground">
+                                                    <th className="w-10 border-r px-2.5 py-2.5 text-center font-semibold">
+                                                        No
+                                                    </th>
+                                                    <th className="min-w-48 border-r px-3 py-2.5 font-semibold">
+                                                        Karyawan (NPK)
+                                                    </th>
+                                                    <th className="border-r px-2 py-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-400">
+                                                        Hadir
+                                                    </th>
+                                                    <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                        Telat &lt; 15m
+                                                    </th>
+                                                    <th className="border-r bg-orange-50/70 px-2 py-2.5 text-center font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300">
+                                                        Telat &ge; 15m
+                                                    </th>
+                                                    <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                        PC &lt; 4j
+                                                    </th>
+                                                    <th className="border-r bg-rose-50/70 px-2 py-2.5 text-center font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+                                                        PC &ge; 4j
+                                                    </th>
+                                                    <th className="border-r px-2 py-2.5 text-center font-semibold text-yellow-700 dark:text-yellow-400">
+                                                        SK
+                                                    </th>
+                                                    <th className="border-r px-2 py-2.5 text-center font-semibold text-sky-700 dark:text-sky-400">
+                                                        Cuti
+                                                    </th>
+                                                    <th
+                                                        className="border-r bg-purple-50/60 px-2 py-2.5 text-center font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300"
+                                                        title="Sakit dengan Surat Dokter"
                                                     >
-                                                        <td className="border-r px-2.5 py-2 text-center font-mono text-[11px] text-muted-foreground tabular-nums">
-                                                            {idx + 1}
-                                                        </td>
-                                                        <td className="border-r px-3 py-2">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    lihatHarianKaryawan(
-                                                                        baris,
-                                                                    )
-                                                                }
-                                                                className="text-left hover:underline"
-                                                            >
-                                                                <div className="font-medium text-foreground">
-                                                                    {baris.nama}
-                                                                </div>
-                                                                <div className="text-[11px] text-muted-foreground">
-                                                                    <span className="font-mono font-medium text-foreground/80">
-                                                                        {
-                                                                            baris.nip
-                                                                        }
-                                                                    </span>
-                                                                    {baris.pin_absensi &&
-                                                                        ` · PIN ${baris.pin_absensi}`}{' '}
-                                                                    &middot;{' '}
-                                                                    {
-                                                                        baris.departemen
+                                                        Sakit (SD)
+                                                    </th>
+                                                    <th
+                                                        className="border-r bg-pink-50/60 px-2 py-2.5 text-center font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300"
+                                                        title="Sakit tanpa Surat Dokter"
+                                                    >
+                                                        Sakit (ST)
+                                                    </th>
+                                                    <th className="border-r px-2 py-2.5 text-center font-semibold text-red-700 dark:text-red-400">
+                                                        Alpha
+                                                    </th>
+                                                    <th
+                                                        className="border-r px-2 py-2.5 text-center font-semibold text-red-700 dark:text-red-400"
+                                                        title="Jumlah hari kerja kosong (blank) di luar Sabtu/Minggu & Hari Libur"
+                                                    >
+                                                        Blank
+                                                    </th>
+                                                    <th
+                                                        className="border-r px-2 py-2.5 text-center font-semibold"
+                                                        title="Poin setara telat < 15m: Telat <15m (1) + Telat ≥15m (2) + PC <4j (2)"
+                                                    >
+                                                        Poin
+                                                    </th>
+                                                    <th className="min-w-40 px-3 py-2.5 text-right font-semibold text-foreground">
+                                                        Insentif (Rp)
+                                                    </th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y">
+                                                {matriksAbsensi.map(
+                                                    (baris, idx) => (
+                                                        <tr
+                                                            key={
+                                                                baris.karyawan_id
+                                                            }
+                                                            className="hover:bg-muted/30"
+                                                        >
+                                                            <td className="border-r px-2.5 py-2 text-center font-mono text-[11px] text-muted-foreground tabular-nums">
+                                                                {idx + 1}
+                                                            </td>
+                                                            <td className="border-r px-3 py-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        lihatHarianKaryawan(
+                                                                            baris,
+                                                                        )
                                                                     }
-                                                                </div>
-                                                            </button>
-                                                        </td>
-                                                        <td className="border-r px-2 py-2 text-center font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
-                                                            {baris.hadir}
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.terlambat_lt_15 >
-                                                                    0
-                                                                    ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.terlambat_lt_15
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.terlambat_gte_15 >
-                                                                    0
-                                                                    ? 'bg-orange-50/70 font-semibold text-orange-800 dark:bg-orange-950/35 dark:text-orange-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.terlambat_gte_15
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.pulang_cepat_lt_4_jam >
-                                                                    0
-                                                                    ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.pulang_cepat_lt_4_jam
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.pulang_cepat_gte_4_jam >
-                                                                    0
-                                                                    ? 'bg-rose-50/70 font-semibold text-rose-800 dark:bg-rose-950/35 dark:text-rose-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.pulang_cepat_gte_4_jam
-                                                            }
-                                                        </td>
-                                                        <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
-                                                            {
-                                                                baris.scan_tidak_lengkap
-                                                            }
-                                                        </td>
-                                                        <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
-                                                            {baris.cuti}
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.sakit_dengan_surat >
-                                                                    0
-                                                                    ? 'bg-purple-50/60 font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.sakit_dengan_surat
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.sakit_tanpa_surat >
-                                                                    0
-                                                                    ? 'bg-pink-50/60 font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {
-                                                                baris.sakit_tanpa_surat
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'border-r px-2 py-2 text-center tabular-nums',
-                                                                baris.alpha > 0
-                                                                    ? 'bg-red-50/60 font-semibold text-red-700 dark:bg-red-950/30 dark:text-red-300'
-                                                                    : 'text-muted-foreground/50',
-                                                            )}
-                                                        >
-                                                            {baris.alpha}
-                                                        </td>
-                                                        <td className="border-r px-2 py-2 text-center font-mono tabular-nums">
-                                                            {
-                                                                baris.poin_insentif
-                                                            }
-                                                        </td>
-                                                        <td
-                                                            className={cn(
-                                                                'px-3 py-2 text-right tabular-nums',
-                                                                baris.insentif_status ===
-                                                                    'penuh' &&
-                                                                    'bg-emerald-50/50 text-emerald-900 dark:bg-emerald-950/25 dark:text-emerald-200',
-                                                                baris.insentif_status ===
-                                                                    'setengah' &&
-                                                                    'bg-amber-50/60 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
-                                                                baris.insentif_status ===
-                                                                    'gugur' &&
-                                                                    'bg-red-50/60 text-red-900 dark:bg-red-950/30 dark:text-red-200',
-                                                            )}
-                                                            title={
-                                                                baris.insentif_alasan
-                                                            }
-                                                        >
-                                                            <div className="font-semibold whitespace-nowrap">
-                                                                {formatRupiah(
-                                                                    baris.insentif_nominal,
+                                                                    className="text-left hover:underline"
+                                                                >
+                                                                    <div className="font-medium text-foreground">
+                                                                        {
+                                                                            baris.nama
+                                                                        }
+                                                                    </div>
+                                                                    <div className="text-[11px] text-muted-foreground">
+                                                                        <span className="font-mono font-medium text-foreground/80">
+                                                                            {
+                                                                                baris.nip
+                                                                            }
+                                                                        </span>
+                                                                        {baris.pin_absensi &&
+                                                                            ` · PIN ${baris.pin_absensi}`}{' '}
+                                                                        &middot;{' '}
+                                                                        {
+                                                                            baris.departemen
+                                                                        }
+                                                                    </div>
+                                                                </button>
+                                                            </td>
+                                                            <td className="border-r px-2 py-2 text-center font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                                {baris.hadir}
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.terlambat_lt_15 >
+                                                                        0
+                                                                        ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
+                                                                        : 'text-muted-foreground/50',
                                                                 )}
-                                                            </div>
-                                                            <div className="text-[10px] leading-tight opacity-80">
+                                                            >
                                                                 {
+                                                                    baris.terlambat_lt_15
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.terlambat_gte_15 >
+                                                                        0
+                                                                        ? 'bg-orange-50/70 font-semibold text-orange-800 dark:bg-orange-950/35 dark:text-orange-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.terlambat_gte_15
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.pulang_cepat_lt_4_jam >
+                                                                        0
+                                                                        ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.pulang_cepat_lt_4_jam
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.pulang_cepat_gte_4_jam >
+                                                                        0
+                                                                        ? 'bg-rose-50/70 font-semibold text-rose-800 dark:bg-rose-950/35 dark:text-rose-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.pulang_cepat_gte_4_jam
+                                                                }
+                                                            </td>
+                                                            <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                                {
+                                                                    baris.scan_tidak_lengkap
+                                                                }
+                                                            </td>
+                                                            <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                                {baris.cuti}
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.sakit_dengan_surat >
+                                                                        0
+                                                                        ? 'bg-purple-50/60 font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.sakit_dengan_surat
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.sakit_tanpa_surat >
+                                                                        0
+                                                                        ? 'bg-pink-50/60 font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.sakit_tanpa_surat
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.alpha >
+                                                                        0
+                                                                        ? 'bg-red-50/60 font-semibold text-red-700 dark:bg-red-950/30 dark:text-red-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {baris.alpha}
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'border-r px-2 py-2 text-center tabular-nums',
+                                                                    baris.hari_kosong >
+                                                                        0
+                                                                        ? 'bg-red-50/60 font-semibold text-red-700 dark:bg-red-950/30 dark:text-red-300'
+                                                                        : 'text-muted-foreground/50',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    baris.hari_kosong
+                                                                }
+                                                            </td>
+                                                            <td className="border-r px-2 py-2 text-center font-mono tabular-nums">
+                                                                {
+                                                                    baris.poin_insentif
+                                                                }
+                                                            </td>
+                                                            <td
+                                                                className={cn(
+                                                                    'px-3 py-2 text-right tabular-nums',
+                                                                    insentifBerlaku &&
+                                                                        baris.insentif_status ===
+                                                                            'penuh' &&
+                                                                        'bg-emerald-50/50 text-emerald-900 dark:bg-emerald-950/25 dark:text-emerald-200',
+                                                                    insentifBerlaku &&
+                                                                        baris.insentif_status ===
+                                                                            'setengah' &&
+                                                                        'bg-amber-50/60 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
+                                                                    insentifBerlaku &&
+                                                                        baris.insentif_status ===
+                                                                            'gugur' &&
+                                                                        'bg-red-50/60 text-red-900 dark:bg-red-950/30 dark:text-red-200',
+                                                                    !insentifBerlaku &&
+                                                                        'text-muted-foreground',
+                                                                )}
+                                                                title={
                                                                     baris.insentif_alasan
                                                                 }
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                ),
-                                            )}
-                                        </tbody>
-                                        <tfoot className="sticky bottom-0 border-t bg-muted/90 font-semibold backdrop-blur-xs">
-                                            <tr>
-                                                <td
-                                                    colSpan={2}
-                                                    className="border-r px-3 py-2 text-right text-[11px] tracking-wide text-muted-foreground uppercase"
-                                                >
-                                                    Total Keseluruhan
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-emerald-700 tabular-nums dark:text-emerald-400">
-                                                    {totalRekapInsentif.hadir}
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
-                                                    {
-                                                        totalRekapInsentif.terlambat_lt_15
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-orange-800 tabular-nums dark:text-orange-300">
-                                                    {
-                                                        totalRekapInsentif.terlambat_gte_15
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
-                                                    {
-                                                        totalRekapInsentif.pulang_cepat_lt_4_jam
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-rose-800 tabular-nums dark:text-rose-300">
-                                                    {
-                                                        totalRekapInsentif.pulang_cepat_gte_4_jam
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
-                                                    {
-                                                        totalRekapInsentif.scan_tidak_lengkap
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
-                                                    {totalRekapInsentif.cuti}
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-purple-800 tabular-nums dark:text-purple-300">
-                                                    {
-                                                        totalRekapInsentif.sakit_dengan_surat
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-pink-800 tabular-nums dark:text-pink-300">
-                                                    {
-                                                        totalRekapInsentif.sakit_tanpa_surat
-                                                    }
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
-                                                    {totalRekapInsentif.alpha}
-                                                </td>
-                                                <td className="border-r px-2 py-2 text-center text-muted-foreground">
-                                                    —
-                                                </td>
-                                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-emerald-800 tabular-nums dark:text-emerald-300">
-                                                    {formatRupiah(
-                                                        totalRekapInsentif.insentif_nominal,
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        </tfoot>
-                                    </table>
-                                </div>
-                            </>
-                        )}
+                                                            >
+                                                                {insentifBerlaku &&
+                                                                baris.insentif_nominal !==
+                                                                    null ? (
+                                                                    <>
+                                                                        <div className="font-semibold whitespace-nowrap">
+                                                                            {formatRupiah(
+                                                                                baris.insentif_nominal,
+                                                                            )}
+                                                                        </div>
+                                                                        <div className="text-[10px] leading-tight opacity-80">
+                                                                            {
+                                                                                baris.insentif_alasan
+                                                                            }
+                                                                        </div>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <div className="font-medium">
+                                                                            —
+                                                                        </div>
+                                                                        <div className="text-[10px] leading-tight">
+                                                                            Khusus
+                                                                            periode
+                                                                            21–20
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ),
+                                                )}
+                                            </tbody>
+                                            <tfoot className="sticky bottom-0 border-t bg-muted/90 font-semibold backdrop-blur-xs">
+                                                <tr>
+                                                    <td
+                                                        colSpan={2}
+                                                        className="border-r px-3 py-2 text-right text-[11px] tracking-wide text-muted-foreground uppercase"
+                                                    >
+                                                        Total Keseluruhan
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                        {
+                                                            totalRekapInsentif.hadir
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                        {
+                                                            totalRekapInsentif.terlambat_lt_15
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-orange-800 tabular-nums dark:text-orange-300">
+                                                        {
+                                                            totalRekapInsentif.terlambat_gte_15
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                        {
+                                                            totalRekapInsentif.pulang_cepat_lt_4_jam
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-rose-800 tabular-nums dark:text-rose-300">
+                                                        {
+                                                            totalRekapInsentif.pulang_cepat_gte_4_jam
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                        {
+                                                            totalRekapInsentif.scan_tidak_lengkap
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                        {
+                                                            totalRekapInsentif.cuti
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-purple-800 tabular-nums dark:text-purple-300">
+                                                        {
+                                                            totalRekapInsentif.sakit_dengan_surat
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-pink-800 tabular-nums dark:text-pink-300">
+                                                        {
+                                                            totalRekapInsentif.sakit_tanpa_surat
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
+                                                        {
+                                                            totalRekapInsentif.alpha
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
+                                                        {
+                                                            totalRekapInsentif.hari_kosong
+                                                        }
+                                                    </td>
+                                                    <td className="border-r px-2 py-2 text-center text-muted-foreground">
+                                                        —
+                                                    </td>
+                                                    <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-emerald-800 tabular-nums dark:text-emerald-300">
+                                                        {insentifBerlaku ? (
+                                                            formatRupiah(
+                                                                totalRekapInsentif.insentif_nominal,
+                                                            )
+                                                        ) : (
+                                                            <span className="font-normal text-muted-foreground">
+                                                                —
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </div>
                 )}
 

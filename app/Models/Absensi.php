@@ -72,7 +72,8 @@ class Absensi extends Model
     /**
      * Menghitung insentif kehadiran per periode berdasarkan aturan perusahaan:
      * - Nominal penuh: Rp 150.000 (100%).
-     * - Pelanggaran gugur langsung (Rp 0): pulang cepat ≥ 4 jam, sakit (dengan/tanpa surat dokter), atau alpha.
+     * - Pelanggaran gugur langsung (Rp 0): pulang cepat ≥ 4 jam, sakit (dengan/tanpa surat dokter),
+     *   alpha, atau ada hari kerja kosong/blank (di luar akhir pekan & hari libur).
      * - Sistem poin ekuivalen telat < 15 menit:
      *   - 1× telat < 15 mnt = 1 poin (1× ditoleransi → tetap Rp 150.000)
      *   - 1× telat ≥ 15 mnt = 2 poin (setara 2× telat < 15 mnt)
@@ -95,12 +96,16 @@ class Absensi extends Model
         int $sakitDenganSurat,
         int $sakitTanpaSurat,
         int $alpha,
+        int $hariKosong = 0,
     ): array {
         $poin = $terlambatLt15 + ($terlambatGte15 * 2) + ($pulangCepatLt4Jam * 2);
 
         $alasanGugur = [];
         if ($alpha > 0) {
             $alasanGugur[] = "Alpha {$alpha}×";
+        }
+        if ($hariKosong > 0) {
+            $alasanGugur[] = "Blank {$hariKosong} hari kerja";
         }
         if ($sakitDenganSurat > 0) {
             $alasanGugur[] = "Sakit (SD) {$sakitDenganSurat}×";

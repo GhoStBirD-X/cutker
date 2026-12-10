@@ -421,14 +421,15 @@ export type RekapAbsensiKaryawan = {
     sakit_tanpa_surat: number;
     libur: number;
     alpha: number;
+    hari_kosong: number;
     konflik_cuti: number;
     total_menit_terlambat: number;
     total_menit_pulang_cepat: number;
     total_menit_kerja: number;
     poin_insentif: number;
-    insentif_persen: number;
-    insentif_nominal: number;
-    insentif_status: StatusInsentifAbsensi;
+    insentif_persen: number | null;
+    insentif_nominal: number | null;
+    insentif_status: StatusInsentifAbsensi | null;
     insentif_alasan: string;
 };
 

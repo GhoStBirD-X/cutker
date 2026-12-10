@@ -342,7 +342,11 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                                                 <strong>Gugur (Rp 0)</strong>:
                                                 &ge; 3 poin, atau minimal
                                                 1&times; Plg Cepat &ge; 4j,
-                                                Sakit (SD/ST), maupun Alpha.
+                                                Sakit (SD/ST), Alpha, maupun ada
+                                                sel kosong (
+                                                <strong>Blank</strong>) pada
+                                                hari kerja di luar Sabtu/Minggu
+                                                &amp; Hari Libur.
                                             </li>
                                         </ul>
                                     </div>

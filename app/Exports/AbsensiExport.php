@@ -16,6 +16,7 @@ class AbsensiExport implements Export, WithMultipleSheets
     public function __construct(
         protected Builder $query,
         protected array $rekapKaryawan = [],
+        protected bool $insentifBerlaku = true,
     ) {}
 
     /**
@@ -24,7 +25,7 @@ class AbsensiExport implements Export, WithMultipleSheets
     public function sheets(): array
     {
         return [
-            new AbsensiRekapInsentifSheet($this->rekapKaryawan),
+            new AbsensiRekapInsentifSheet($this->rekapKaryawan, $this->insentifBerlaku),
             new AbsensiDetailHarianSheet($this->query),
         ];
     }
