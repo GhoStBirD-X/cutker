@@ -36,11 +36,11 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
             'Nama Karyawan',
             'Departemen',
             'Hadir',
-            'Telat ≤ 15 mnt',
-            'Telat > 15 mnt',
+            'Telat < 15 mnt',
+            'Telat ≥ 15 mnt',
             'Total Menit Telat',
-            'Plg Cepat ≤ 4 jam',
-            'Plg Cepat > 4 jam',
+            'Plg Cepat < 4 jam',
+            'Plg Cepat ≥ 4 jam',
             'Total Menit Plg Cepat',
             'Scan Kurang',
             'Cuti',
@@ -64,11 +64,11 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 (string) ($baris['nama'] ?? '-'),
                 (string) ($baris['departemen'] ?? '-'),
                 (int) ($baris['hadir'] ?? 0),
-                (int) ($baris['terlambat_lte_15'] ?? 0),
-                (int) ($baris['terlambat_gt_15'] ?? 0),
+                (int) ($baris['terlambat_lt_15'] ?? 0),
+                (int) ($baris['terlambat_gte_15'] ?? 0),
                 (int) ($baris['total_menit_terlambat'] ?? 0),
-                (int) ($baris['pulang_cepat_lte_4_jam'] ?? 0),
-                (int) ($baris['pulang_cepat_gt_4_jam'] ?? 0),
+                (int) ($baris['pulang_cepat_lt_4_jam'] ?? 0),
+                (int) ($baris['pulang_cepat_gte_4_jam'] ?? 0),
                 (int) ($baris['total_menit_pulang_cepat'] ?? 0),
                 (int) ($baris['scan_tidak_lengkap'] ?? 0),
                 (int) ($baris['cuti'] ?? 0),
@@ -94,10 +94,10 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
 
             foreach ($this->rekapKaryawan as $indeks => $baris) {
                 $nomor = $indeks + 2;
-                if (((int) ($baris['terlambat_gt_15'] ?? 0)) > 0) {
+                if (((int) ($baris['terlambat_gte_15'] ?? 0)) > 0) {
                     ExcelStyler::tandaiSel($sheet, "G{$nomor}", 'FFEDD5', '9A3412');
                 }
-                if (((int) ($baris['pulang_cepat_gt_4_jam'] ?? 0)) > 0) {
+                if (((int) ($baris['pulang_cepat_gte_4_jam'] ?? 0)) > 0) {
                     ExcelStyler::tandaiSel($sheet, "J{$nomor}", 'FEE2E2', '991B1B');
                 }
                 if (((int) ($baris['alpha'] ?? 0)) > 0) {

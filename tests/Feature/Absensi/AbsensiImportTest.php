@@ -410,40 +410,40 @@ class AbsensiImportTest extends TestCase
         $hrd = $this->karyawanUser('hrd');
         $karyawan = Karyawan::factory()->create(['nip' => 'K-12', 'nama' => 'Andi Insentif']);
 
-        // 1) Telat tepat 15 menit → masuk kategori ≤ 15m
+        // 1) Telat 14 menit → masuk kategori < 15m
         Absensi::factory()->create([
             'karyawan_id' => $karyawan->id,
             'tanggal' => '2026-12-01',
+            'status' => StatusAbsensi::Terlambat,
+            'menit_terlambat' => 14,
+            'menit_pulang_cepat' => 0,
+        ]);
+
+        // 2) Telat tepat 15 menit → masuk kategori ≥ 15m
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-02',
             'status' => StatusAbsensi::Terlambat,
             'menit_terlambat' => 15,
             'menit_pulang_cepat' => 0,
         ]);
 
-        // 2) Telat 16 menit → masuk kategori > 15m
-        Absensi::factory()->create([
-            'karyawan_id' => $karyawan->id,
-            'tanggal' => '2026-12-02',
-            'status' => StatusAbsensi::Terlambat,
-            'menit_terlambat' => 16,
-            'menit_pulang_cepat' => 0,
-        ]);
-
-        // 3) Pulang cepat tepat 4 jam (240 menit) → masuk kategori ≤ 4 jam
+        // 3) Pulang cepat 3 jam 59 menit (239 menit) → masuk kategori < 4 jam
         Absensi::factory()->create([
             'karyawan_id' => $karyawan->id,
             'tanggal' => '2026-12-03',
             'status' => StatusAbsensi::PulangCepat,
             'menit_terlambat' => 0,
-            'menit_pulang_cepat' => 240,
+            'menit_pulang_cepat' => 239,
         ]);
 
-        // 4) Pulang cepat 4 jam 1 menit (241 menit) + telat 10 menit → masuk > 4 jam dan ≤ 15m
+        // 4) Pulang cepat tepat 4 jam (240 menit) + telat 10 menit → masuk ≥ 4 jam dan < 15m
         Absensi::factory()->create([
             'karyawan_id' => $karyawan->id,
             'tanggal' => '2026-12-04',
             'status' => StatusAbsensi::TerlambatPulangCepat,
             'menit_terlambat' => 10,
-            'menit_pulang_cepat' => 241,
+            'menit_pulang_cepat' => 240,
         ]);
 
         // Cek summary global + rekap per karyawan
@@ -455,24 +455,24 @@ class AbsensiImportTest extends TestCase
             ]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('summary.terlambat_lte_15', 2)
-                ->where('summary.terlambat_gt_15', 1)
-                ->where('summary.pulang_cepat_lte_4_jam', 1)
-                ->where('summary.pulang_cepat_gt_4_jam', 1)
-                ->where('matriksAbsensi.0.terlambat_lte_15', 2)
-                ->where('matriksAbsensi.0.terlambat_gt_15', 1)
-                ->where('matriksAbsensi.0.total_menit_terlambat', 41)
-                ->where('matriksAbsensi.0.pulang_cepat_lte_4_jam', 1)
-                ->where('matriksAbsensi.0.pulang_cepat_gt_4_jam', 1)
-                ->where('matriksAbsensi.0.total_menit_pulang_cepat', 481)
+                ->where('summary.terlambat_lt_15', 2)
+                ->where('summary.terlambat_gte_15', 1)
+                ->where('summary.pulang_cepat_lt_4_jam', 1)
+                ->where('summary.pulang_cepat_gte_4_jam', 1)
+                ->where('matriksAbsensi.0.terlambat_lt_15', 2)
+                ->where('matriksAbsensi.0.terlambat_gte_15', 1)
+                ->where('matriksAbsensi.0.total_menit_terlambat', 39)
+                ->where('matriksAbsensi.0.pulang_cepat_lt_4_jam', 1)
+                ->where('matriksAbsensi.0.pulang_cepat_gte_4_jam', 1)
+                ->where('matriksAbsensi.0.total_menit_pulang_cepat', 479)
             );
 
         // Cek filter cepat kategori_insentif untuk masing-masing batas
         $ekspektasi = [
-            'terlambat_lte_15' => 2,
-            'terlambat_gt_15' => 1,
-            'pulang_cepat_lte_4_jam' => 1,
-            'pulang_cepat_gt_4_jam' => 1,
+            'terlambat_lt_15' => 2,
+            'terlambat_gte_15' => 1,
+            'pulang_cepat_lt_4_jam' => 1,
+            'pulang_cepat_gte_4_jam' => 1,
         ];
 
         foreach ($ekspektasi as $kategori => $jumlah) {
@@ -500,8 +500,8 @@ class AbsensiImportTest extends TestCase
             'karyawan_id' => $karyawan->id,
             'tanggal' => '2026-12-05',
             'status' => StatusAbsensi::TerlambatPulangCepat,
-            'menit_terlambat' => 25,
-            'menit_pulang_cepat' => 270,
+            'menit_terlambat' => 15,
+            'menit_pulang_cepat' => 240,
         ]);
 
         $response = $this->actingAs($hrd)->get(route('absensi.export.excel', [
@@ -518,10 +518,10 @@ class AbsensiImportTest extends TestCase
 
         $rekapSheet = $spreadsheet->getSheetByName('Rekap Insentif');
         $this->assertNotNull($rekapSheet);
-        $this->assertSame('Telat ≤ 15 mnt', $rekapSheet->getCell('F1')->getValue());
-        $this->assertSame('Telat > 15 mnt', $rekapSheet->getCell('G1')->getValue());
-        $this->assertSame('Plg Cepat ≤ 4 jam', $rekapSheet->getCell('I1')->getValue());
-        $this->assertSame('Plg Cepat > 4 jam', $rekapSheet->getCell('J1')->getValue());
+        $this->assertSame('Telat < 15 mnt', $rekapSheet->getCell('F1')->getValue());
+        $this->assertSame('Telat ≥ 15 mnt', $rekapSheet->getCell('G1')->getValue());
+        $this->assertSame('Plg Cepat < 4 jam', $rekapSheet->getCell('I1')->getValue());
+        $this->assertSame('Plg Cepat ≥ 4 jam', $rekapSheet->getCell('J1')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('F2')->getValue());
         $this->assertEquals(1, $rekapSheet->getCell('G2')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('I2')->getValue());
@@ -530,7 +530,7 @@ class AbsensiImportTest extends TestCase
         $detailSheet = $spreadsheet->getSheetByName('Detail Harian');
         $this->assertNotNull($detailSheet);
         $this->assertSame('Kategori Insentif', $detailSheet->getCell('K1')->getValue());
-        $this->assertSame('Telat > 15 mnt · Plg Cepat > 4 jam', $detailSheet->getCell('K2')->getValue());
+        $this->assertSame('Telat ≥ 15 mnt · Plg Cepat ≥ 4 jam', $detailSheet->getCell('K2')->getValue());
 
         $spreadsheet->disconnectWorksheets();
     }

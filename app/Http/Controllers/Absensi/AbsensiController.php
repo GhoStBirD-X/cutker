@@ -284,10 +284,10 @@ class AbsensiController extends Controller
 
         $kategoriInsentif = $request->string('kategori_insentif')->toString() ?: null;
         if (! in_array($kategoriInsentif, [
-            'terlambat_lte_15',
-            'terlambat_gt_15',
-            'pulang_cepat_lte_4_jam',
-            'pulang_cepat_gt_4_jam',
+            'terlambat_lt_15',
+            'terlambat_gte_15',
+            'pulang_cepat_lt_4_jam',
+            'pulang_cepat_gte_4_jam',
         ], true)) {
             $kategoriInsentif = null;
         }
@@ -411,10 +411,10 @@ class AbsensiController extends Controller
         return $this->baseQuery($filters)
             ->when($filters['status'] !== null, fn (Builder $q) => $q->where('status', $filters['status']))
             ->when($filters['konflik_cuti'], fn (Builder $q) => $q->where('konflik_cuti', true))
-            ->when($filters['kategori_insentif'] === 'terlambat_lte_15', fn (Builder $q) => $q->where('menit_terlambat', '>', 0)->where('menit_terlambat', '<=', $batasTelat))
-            ->when($filters['kategori_insentif'] === 'terlambat_gt_15', fn (Builder $q) => $q->where('menit_terlambat', '>', $batasTelat))
-            ->when($filters['kategori_insentif'] === 'pulang_cepat_lte_4_jam', fn (Builder $q) => $q->where('menit_pulang_cepat', '>', 0)->where('menit_pulang_cepat', '<=', $batasPulangCepat))
-            ->when($filters['kategori_insentif'] === 'pulang_cepat_gt_4_jam', fn (Builder $q) => $q->where('menit_pulang_cepat', '>', $batasPulangCepat));
+            ->when($filters['kategori_insentif'] === 'terlambat_lt_15', fn (Builder $q) => $q->where('menit_terlambat', '>', 0)->where('menit_terlambat', '<', $batasTelat))
+            ->when($filters['kategori_insentif'] === 'terlambat_gte_15', fn (Builder $q) => $q->where('menit_terlambat', '>=', $batasTelat))
+            ->when($filters['kategori_insentif'] === 'pulang_cepat_lt_4_jam', fn (Builder $q) => $q->where('menit_pulang_cepat', '>', 0)->where('menit_pulang_cepat', '<', $batasPulangCepat))
+            ->when($filters['kategori_insentif'] === 'pulang_cepat_gte_4_jam', fn (Builder $q) => $q->where('menit_pulang_cepat', '>=', $batasPulangCepat));
     }
 
     /**
@@ -443,10 +443,10 @@ class AbsensiController extends Controller
      *     libur: int,
      *     alpha: int,
      *     konflik_cuti: int,
-     *     terlambat_lte_15: int,
-     *     terlambat_gt_15: int,
-     *     pulang_cepat_lte_4_jam: int,
-     *     pulang_cepat_gt_4_jam: int
+     *     terlambat_lt_15: int,
+     *     terlambat_gte_15: int,
+     *     pulang_cepat_lt_4_jam: int,
+     *     pulang_cepat_gte_4_jam: int
      * }
      */
     private function ringkasanStatus(array $filters): array
@@ -464,10 +464,10 @@ class AbsensiController extends Controller
 
         $insentif = (clone $base)
             ->selectRaw(
-                'SUM(CASE WHEN menit_terlambat > 0 AND menit_terlambat <= ? THEN 1 ELSE 0 END) as terlambat_lte_15, '.
-                'SUM(CASE WHEN menit_terlambat > ? THEN 1 ELSE 0 END) as terlambat_gt_15, '.
-                'SUM(CASE WHEN menit_pulang_cepat > 0 AND menit_pulang_cepat <= ? THEN 1 ELSE 0 END) as pulang_cepat_lte_4_jam, '.
-                'SUM(CASE WHEN menit_pulang_cepat > ? THEN 1 ELSE 0 END) as pulang_cepat_gt_4_jam',
+                'SUM(CASE WHEN menit_terlambat > 0 AND menit_terlambat < ? THEN 1 ELSE 0 END) as terlambat_lt_15, '.
+                'SUM(CASE WHEN menit_terlambat >= ? THEN 1 ELSE 0 END) as terlambat_gte_15, '.
+                'SUM(CASE WHEN menit_pulang_cepat > 0 AND menit_pulang_cepat < ? THEN 1 ELSE 0 END) as pulang_cepat_lt_4_jam, '.
+                'SUM(CASE WHEN menit_pulang_cepat >= ? THEN 1 ELSE 0 END) as pulang_cepat_gte_4_jam',
                 [$batasTelat, $batasTelat, $batasPulangCepat, $batasPulangCepat],
             )
             ->first();
@@ -483,10 +483,10 @@ class AbsensiController extends Controller
             'libur' => (int) ($counts[StatusAbsensi::Libur->value] ?? 0),
             'alpha' => (int) ($counts[StatusAbsensi::Alpha->value] ?? 0),
             'konflik_cuti' => $konflik,
-            'terlambat_lte_15' => (int) ($insentif?->getAttribute('terlambat_lte_15') ?? 0),
-            'terlambat_gt_15' => (int) ($insentif?->getAttribute('terlambat_gt_15') ?? 0),
-            'pulang_cepat_lte_4_jam' => (int) ($insentif?->getAttribute('pulang_cepat_lte_4_jam') ?? 0),
-            'pulang_cepat_gt_4_jam' => (int) ($insentif?->getAttribute('pulang_cepat_gt_4_jam') ?? 0),
+            'terlambat_lt_15' => (int) ($insentif?->getAttribute('terlambat_lt_15') ?? 0),
+            'terlambat_gte_15' => (int) ($insentif?->getAttribute('terlambat_gte_15') ?? 0),
+            'pulang_cepat_lt_4_jam' => (int) ($insentif?->getAttribute('pulang_cepat_lt_4_jam') ?? 0),
+            'pulang_cepat_gte_4_jam' => (int) ($insentif?->getAttribute('pulang_cepat_gte_4_jam') ?? 0),
         ];
     }
 
@@ -625,21 +625,21 @@ class AbsensiController extends Controller
                         StatusAbsensi::Terlambat,
                         StatusAbsensi::TerlambatPulangCepat,
                     ])->count(),
-                    'terlambat_lte_15' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_terlambat > 0 && $a->menit_terlambat <= Absensi::BATAS_TELAT_RINGAN_MENIT,
+                    'terlambat_lt_15' => $grup->filter(
+                        fn (Absensi $a): bool => $a->menit_terlambat > 0 && $a->menit_terlambat < Absensi::BATAS_TELAT_RINGAN_MENIT,
                     )->count(),
-                    'terlambat_gt_15' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_terlambat > Absensi::BATAS_TELAT_RINGAN_MENIT,
+                    'terlambat_gte_15' => $grup->filter(
+                        fn (Absensi $a): bool => $a->menit_terlambat >= Absensi::BATAS_TELAT_RINGAN_MENIT,
                     )->count(),
                     'pulang_cepat' => $grup->whereIn('status', [
                         StatusAbsensi::PulangCepat,
                         StatusAbsensi::TerlambatPulangCepat,
                     ])->count(),
-                    'pulang_cepat_lte_4_jam' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_pulang_cepat > 0 && $a->menit_pulang_cepat <= Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
+                    'pulang_cepat_lt_4_jam' => $grup->filter(
+                        fn (Absensi $a): bool => $a->menit_pulang_cepat > 0 && $a->menit_pulang_cepat < Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
                     )->count(),
-                    'pulang_cepat_gt_4_jam' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_pulang_cepat > Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
+                    'pulang_cepat_gte_4_jam' => $grup->filter(
+                        fn (Absensi $a): bool => $a->menit_pulang_cepat >= Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
                     )->count(),
                     'scan_tidak_lengkap' => $grup->where('status', StatusAbsensi::ScanTidakLengkap)->count(),
                     'cuti' => $grup->where('status', StatusAbsensi::Cuti)->count(),

@@ -392,10 +392,10 @@ export type PemetaanAbsensiKaryawan = {
 };
 
 export type KategoriInsentifAbsensi =
-    | 'terlambat_lte_15'
-    | 'terlambat_gt_15'
-    | 'pulang_cepat_lte_4_jam'
-    | 'pulang_cepat_gt_4_jam';
+    | 'terlambat_lt_15'
+    | 'terlambat_gte_15'
+    | 'pulang_cepat_lt_4_jam'
+    | 'pulang_cepat_gte_4_jam';
 
 export type RekapAbsensiKaryawan = {
     karyawan_id: number;
@@ -406,11 +406,11 @@ export type RekapAbsensiKaryawan = {
     total_hari: number;
     hadir: number;
     terlambat: number;
-    terlambat_lte_15: number;
-    terlambat_gt_15: number;
+    terlambat_lt_15: number;
+    terlambat_gte_15: number;
     pulang_cepat: number;
-    pulang_cepat_lte_4_jam: number;
-    pulang_cepat_gt_4_jam: number;
+    pulang_cepat_lt_4_jam: number;
+    pulang_cepat_gte_4_jam: number;
     scan_tidak_lengkap: number;
     cuti: number;
     libur: number;
