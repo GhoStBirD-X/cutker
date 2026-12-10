@@ -378,6 +378,32 @@ class AbsensiImportTest extends TestCase
             );
     }
 
+    public function test_matriks_absensi_diurutkan_berdasarkan_npk_terkecil_hingga_terbesar(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $k100 = Karyawan::factory()->create(['nip' => 'K-100', 'nama' => 'Aaaa Pertama Secara Nama']);
+        $k3 = Karyawan::factory()->create(['nip' => 'K-3', 'nama' => 'Zzzz Terakhir Secara Nama']);
+        $k10 = Karyawan::factory()->create(['nip' => 'K-10', 'nama' => 'Mmmm Tengah Secara Nama']);
+
+        foreach ([$k100, $k3, $k10] as $k) {
+            Absensi::factory()->create(['karyawan_id' => $k->id, 'tanggal' => '2026-12-05']);
+        }
+
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'bulanan',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('matriksAbsensi', 3)
+                ->where('matriksAbsensi.0.nip', 'K-3')
+                ->where('matriksAbsensi.1.nip', 'K-10')
+                ->where('matriksAbsensi.2.nip', 'K-100')
+            );
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

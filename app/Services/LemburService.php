@@ -397,6 +397,7 @@ class LemburService
      * @param  list<string>  $tanggalLiburTerdaftar
      * @return array{
      *     karyawan_id: int,
+     *     nip: string,
      *     nama: string,
      *     departemen: string,
      *     total_jam_lembur: float,
@@ -492,6 +493,7 @@ class LemburService
 
         return [
             'karyawan_id' => $karyawan->id,
+            'nip' => $karyawan->nip,
             'nama' => $karyawan->nama,
             'departemen' => $karyawan->departemen->nama_departemen,
             'total_jam_lembur' => round($totalJam, 2),

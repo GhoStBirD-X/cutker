@@ -185,6 +185,7 @@ class LaporanCutiController extends Controller
      *
      * @return Collection<int, array{
      *     karyawan_id: int,
+     *     nip: string,
      *     nama: string,
      *     departemen: string,
      *     total_jam_lembur: float,
@@ -262,7 +263,7 @@ class LaporanCutiController extends Controller
                 return $ringkasan['total_jam_lembur'] > 0.0 ? $ringkasan : null;
             })
             ->filter()
-            ->sortBy('nama')
+            ->sort(fn (array $a, array $b): int => strnatcasecmp($a['nip'], $b['nip']))
             ->values();
     }
 

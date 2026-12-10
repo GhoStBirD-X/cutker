@@ -221,7 +221,7 @@ class AbsensiRekonsiliasiService
             }
         }
 
-        usort($rows, fn (array $a, array $b): int => [$b['tanggal'], $a['karyawan_nama']] <=> [$a['tanggal'], $b['karyawan_nama']]);
+        usort($rows, fn (array $a, array $b): int => [$b['tanggal'], 0] <=> [$a['tanggal'], 0] ?: strnatcasecmp($a['karyawan_nip'], $b['karyawan_nip']));
 
         return [
             'periode_mulai' => $periodeMulai,
@@ -443,6 +443,7 @@ class AbsensiRekonsiliasiService
         // Tetapkan tiap scan ke tanggal kerja (memperhitungkan Shift 3 / Shift Malam lintas hari!)
         $grupTanggal = [];
         $logMentahTanggal = [];
+        $pulangLintasHariPadaTanggal = [];
 
         foreach ($scanBersih as $idx => $scan) {
             $waktu = $scan['waktu'];
@@ -464,18 +465,37 @@ class AbsensiRekonsiliasiService
                 // Tarik scan pagi H+1 (atau masuk telat lewat tengah malam 00:xx) ke Shift Malam kemarin
                 if ($waktu->lessThanOrEqualTo($batasPulang) && ($sudahAdaMasukKemarin || $scan['status_io'] === 'out' || ! $hariIniShiftPagi)) {
                     $tglTarget = $tglKemarin;
+                    $pulangLintasHariPadaTanggal[$tglScan] = true;
                 }
             } elseif ($jadwalKemarin === null && $jadwalHariIni === null && $waktu->hour < 11 && isset($grupTanggal[$tglKemarin])) {
-                // Heuristik Shift Malam tanpa JadwalShift: kemarin ada scan malam >= 20:00,
-                // pagi ini <= 10:59 dengan jarak 4–14 jam, dan hari ini tidak ada pulang sore reguler.
-                $scanKemarinTerakhir = $grupTanggal[$tglKemarin][array_key_last($grupTanggal[$tglKemarin])]['waktu'];
-                $jarakMenit = (int) $scanKemarinTerakhir->diffInMinutes($waktu);
-                $adaPulangSoreHariIni = collect($scanKalender[$tglScan] ?? [])->contains(
-                    fn (Carbon $w): bool => $w->hour >= 13 && $w->hour <= 20,
-                );
+                // Heuristik Shift Malam tanpa JadwalShift:
+                // Hanya berlaku jika kemarin memiliki scan masuk malam yang masih terbuka (belum berpasangan).
+                $grupKemarin = $grupTanggal[$tglKemarin];
+                $pertamaKemarin = $grupKemarin[0]['waktu'];
+                $terakhirKemarin = $grupKemarin[array_key_last($grupKemarin)]['waktu'];
+                $rentangKemarinMenit = (int) $pertamaKemarin->diffInMinutes($terakhirKemarin);
+                $kemarinMasihTerbuka = $rentangKemarinMenit < self::MIN_RENTANG_KERJA_MENIT;
+                $jarakMenit = (int) $terakhirKemarin->diffInMinutes($waktu);
 
-                if ($scanKemarinTerakhir->hour >= 20 && $jarakMenit >= 240 && $jarakMenit <= 840 && ! $adaPulangSoreHariIni) {
-                    $tglTarget = $tglKemarin;
+                if ($kemarinMasihTerbuka && $jarakMenit >= 240 && $jarakMenit <= 900) {
+                    if ($pertamaKemarin->hour >= 20) {
+                        // Scan masuk malam >= 20:00 (mis. 22:25) SELALU punya prioritas utama
+                        // mengklaim scan pulang pagi H+1 (mis. 07:42), meskipun sore H+1 ada scan
+                        // masuk awal/lembur lagi (mis. 18:24).
+                        $tglTarget = $tglKemarin;
+                        $pulangLintasHariPadaTanggal[$tglScan] = true;
+                    } elseif ($pertamaKemarin->hour >= 18) {
+                        // Scan masuk awal 18:00–19:59 (mis. 18:24): tarik pulang pagi H+1 bila H+1
+                        // tidak terlihat sebagai shift pagi lengkap (tidak ada pulang 13:00–17:59).
+                        $adaPulangSiangSore = collect($scanKalender[$tglScan] ?? [])->contains(
+                            fn (Carbon $w): bool => $w->hour >= 13 && $w->hour < 18,
+                        );
+
+                        if (! $adaPulangSiangSore) {
+                            $tglTarget = $tglKemarin;
+                            $pulangLintasHariPadaTanggal[$tglScan] = true;
+                        }
+                    }
                 }
             }
 
@@ -495,7 +515,8 @@ class AbsensiRekonsiliasiService
             $catatanAgregasi = null;
 
             if (count($list) === 1) {
-                $peran = $this->tentukanPeranScanTunggal($tgl, $pertama['waktu'], $pertama['status_io'], $jadwal);
+                $baruPulangShiftMalam = isset($pulangLintasHariPadaTanggal[$tgl]);
+                $peran = $this->tentukanPeranScanTunggal($tgl, $pertama['waktu'], $pertama['status_io'], $jadwal, $baruPulangShiftMalam);
                 if ($peran === 'out') {
                     $jamMasuk = null;
                     $jamPulang = $pertama['waktu'];
@@ -534,8 +555,13 @@ class AbsensiRekonsiliasiService
      * (Masuk) atau 'out' (Pulang) berdasarkan status IO, kedekatan ke jam shift,
      * atau jam tengah hari bila tanpa jadwal shift.
      */
-    private function tentukanPeranScanTunggal(string $tanggal, Carbon $waktu, ?string $statusIo, ?JadwalShift $jadwal): string
-    {
+    private function tentukanPeranScanTunggal(
+        string $tanggal,
+        Carbon $waktu,
+        ?string $statusIo,
+        ?JadwalShift $jadwal,
+        bool $baruPulangShiftMalam = false,
+    ): string {
         if ($statusIo === 'in' || $statusIo === 'out') {
             return $statusIo;
         }
@@ -546,6 +572,12 @@ class AbsensiRekonsiliasiService
             $jarakKePulang = abs($waktu->diffInMinutes($selesaiShift));
 
             return $jarakKePulang < $jarakKeMasuk ? 'out' : 'in';
+        }
+
+        // Jika pagi hari ini baru saja pulang Shift Malam (mis. 07:42), maka scan sore/malam
+        // berikutnya pada hari yang sama (mis. 18:24) adalah jam MASUK shift berikutnya!
+        if ($baruPulangShiftMalam && $waktu->hour >= 15) {
+            return 'in';
         }
 
         // Tanpa jadwal shift: jam 13:00–19:59 cenderung scan pulang shift pagi

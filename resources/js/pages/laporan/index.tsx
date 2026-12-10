@@ -64,6 +64,7 @@ type CutiSummary = {
 
 type LemburSummary = {
     karyawan_id: number;
+    nip: string;
     nama: string;
     departemen: string;
     total_jam_lembur: number;
@@ -1306,6 +1307,7 @@ export default function LaporanIndex() {
                                                         {ringkasan.nama}
                                                     </div>
                                                     <div className="truncate text-[10px] text-muted-foreground">
+                                                        {ringkasan.nip} &middot;{' '}
                                                         {ringkasan.departemen}
                                                     </div>
                                                 </td>
@@ -1428,6 +1430,7 @@ export default function LaporanIndex() {
                                                         {ringkasan.nama}
                                                     </div>
                                                     <div className="text-[11px] text-muted-foreground">
+                                                        {ringkasan.nip} &middot;{' '}
                                                         {ringkasan.departemen}
                                                     </div>
                                                 </td>

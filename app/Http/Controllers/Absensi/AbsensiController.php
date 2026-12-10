@@ -48,7 +48,8 @@ class AbsensiController extends Controller
                 'pengajuanCuti.jenisCuti:id,nama_jenis',
             ])
             ->orderByDesc('tanggal')
-            ->orderBy('karyawan_id')
+            ->orderByRaw('LENGTH((SELECT nip FROM karyawans WHERE karyawans.id = absensis.karyawan_id))')
+            ->orderBy(Karyawan::query()->select('nip')->whereColumn('karyawans.id', 'absensis.karyawan_id'))
             ->paginate($this->resolvePerPage($request, 25))
             ->withQueryString();
 
@@ -59,8 +60,9 @@ class AbsensiController extends Controller
 
         $karyawans = Karyawan::query()
             ->when($departemenTerkunciId, fn (Builder $q) => $q->where('departemen_id', $departemenTerkunciId))
-            ->orderBy('nama')
-            ->get(['id', 'nip', 'pin_absensi', 'nama', 'departemen_id']);
+            ->get(['id', 'nip', 'pin_absensi', 'nama', 'departemen_id'])
+            ->sort(fn (Karyawan $a, Karyawan $b): int => strnatcasecmp($a->nip, $b->nip))
+            ->values();
 
         $shifts = Shift::query()
             ->orderBy('jam_mulai')
@@ -202,7 +204,8 @@ class AbsensiController extends Controller
         $query = $this->filteredQuery($filters)
             ->with(['karyawan.departemen', 'shift'])
             ->orderByDesc('tanggal')
-            ->orderBy('karyawan_id');
+            ->orderByRaw('LENGTH((SELECT nip FROM karyawans WHERE karyawans.id = absensis.karyawan_id))')
+            ->orderBy(Karyawan::query()->select('nip')->whereColumn('karyawans.id', 'absensis.karyawan_id'));
 
         $nama = 'absensi-karyawan-'.now()->format('Y-m-d').'.xlsx';
 
@@ -592,7 +595,7 @@ class AbsensiController extends Controller
                 ];
             })
             ->filter()
-            ->sortBy('nama')
+            ->sort(fn (array $a, array $b): int => strnatcasecmp((string) $a['nip'], (string) $b['nip']))
             ->all());
 
         return [$daftarTanggal, $matriks];
