@@ -142,6 +142,8 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
             StatusAbsensi::TerlambatPulangCepat => ['fill' => 'FFEDD5', 'teks' => '9A3412'],
             StatusAbsensi::ScanTidakLengkap => ['fill' => 'FEF9C3', 'teks' => '854D0E'],
             StatusAbsensi::Cuti => ['fill' => 'E0F2FE', 'teks' => '075985'],
+            StatusAbsensi::SakitDenganSurat => ['fill' => 'F3E8FF', 'teks' => '6B21A8'],
+            StatusAbsensi::SakitTanpaSurat => ['fill' => 'FCE7F3', 'teks' => '9D174D'],
             StatusAbsensi::Libur => ['fill' => 'F3F4F6', 'teks' => '4B5563'],
             StatusAbsensi::Alpha => ['fill' => 'FEE2E2', 'teks' => '991B1B'],
         };

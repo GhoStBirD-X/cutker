@@ -8,6 +8,7 @@ use App\Exports\AbsensiExport;
 use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Absensi\SinkronkanAbsensiRequest;
+use App\Http\Requests\Absensi\StoreAbsensiRequest;
 use App\Http\Requests\Absensi\UpdateAbsensiRequest;
 use App\Models\Absensi;
 use App\Models\Departemen;
@@ -102,11 +103,55 @@ class AbsensiController extends Controller
         ]);
     }
 
+    public function store(StoreAbsensiRequest $request): RedirectResponse
+    {
+        $data = $request->validated();
+        $karyawan = Karyawan::query()->findOrFail((int) $data['karyawan_id']);
+        $tanggalStr = Carbon::parse((string) $data['tanggal'])->toDateString();
+
+        $payload = $this->bangunPayloadManual($tanggalStr, $data);
+
+        Absensi::query()->updateOrCreate(
+            [
+                'karyawan_id' => $karyawan->id,
+                'tanggal' => $tanggalStr,
+            ],
+            array_merge($payload, [
+                'pin_mesin' => $karyawan->pin_absensi,
+                'nama_di_mesin' => $karyawan->nama,
+                'merek_mesin' => MerekMesinAbsensi::Lainnya,
+            ]),
+        );
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Data absensi manual berhasil disimpan.',
+        ]);
+
+        return back();
+    }
+
     public function update(UpdateAbsensiRequest $request, Absensi $absensi): RedirectResponse
     {
         $data = $request->validated();
         $tanggalStr = $absensi->tanggal->toDateString();
 
+        $absensi->update($this->bangunPayloadManual($tanggalStr, $data));
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Data absensi berhasil diperbarui.',
+        ]);
+
+        return back();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function bangunPayloadManual(string $tanggalStr, array $data): array
+    {
         $jamMasuk = isset($data['jam_masuk']) && $data['jam_masuk'] !== ''
             ? Carbon::parse($tanggalStr.' '.$data['jam_masuk'])
             : null;
@@ -161,7 +206,7 @@ class AbsensiController extends Controller
             }
         }
 
-        $absensi->update([
+        return [
             'jam_masuk' => $jamMasuk,
             'jam_pulang' => $jamPulang,
             'durasi_kerja_menit' => $durasiMenit,
@@ -173,14 +218,7 @@ class AbsensiController extends Controller
             'keterangan' => isset($data['keterangan']) && trim((string) $data['keterangan']) !== ''
                 ? trim((string) $data['keterangan'])
                 : null,
-        ]);
-
-        Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => 'Data absensi berhasil diperbarui.',
-        ]);
-
-        return back();
+        ];
     }
 
     public function destroy(Absensi $absensi): RedirectResponse
@@ -440,6 +478,8 @@ class AbsensiController extends Controller
      *     terlambat_pulang_cepat: int,
      *     scan_tidak_lengkap: int,
      *     cuti: int,
+     *     sakit_dengan_surat: int,
+     *     sakit_tanpa_surat: int,
      *     libur: int,
      *     alpha: int,
      *     konflik_cuti: int,
@@ -480,6 +520,8 @@ class AbsensiController extends Controller
             'terlambat_pulang_cepat' => (int) ($counts[StatusAbsensi::TerlambatPulangCepat->value] ?? 0),
             'scan_tidak_lengkap' => (int) ($counts[StatusAbsensi::ScanTidakLengkap->value] ?? 0),
             'cuti' => (int) ($counts[StatusAbsensi::Cuti->value] ?? 0),
+            'sakit_dengan_surat' => (int) ($counts[StatusAbsensi::SakitDenganSurat->value] ?? 0),
+            'sakit_tanpa_surat' => (int) ($counts[StatusAbsensi::SakitTanpaSurat->value] ?? 0),
             'libur' => (int) ($counts[StatusAbsensi::Libur->value] ?? 0),
             'alpha' => (int) ($counts[StatusAbsensi::Alpha->value] ?? 0),
             'konflik_cuti' => $konflik,
@@ -608,6 +650,32 @@ class AbsensiController extends Controller
                     ];
                 }
 
+                $terlambatLt15 = $grup->filter(
+                    fn (Absensi $a): bool => $a->menit_terlambat > 0 && $a->menit_terlambat < Absensi::BATAS_TELAT_RINGAN_MENIT,
+                )->count();
+                $terlambatGte15 = $grup->filter(
+                    fn (Absensi $a): bool => $a->menit_terlambat >= Absensi::BATAS_TELAT_RINGAN_MENIT,
+                )->count();
+                $pulangCepatLt4Jam = $grup->filter(
+                    fn (Absensi $a): bool => $a->menit_pulang_cepat > 0 && $a->menit_pulang_cepat < Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
+                )->count();
+                $pulangCepatGte4Jam = $grup->filter(
+                    fn (Absensi $a): bool => $a->menit_pulang_cepat >= Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
+                )->count();
+                $sakitDenganSurat = $grup->where('status', StatusAbsensi::SakitDenganSurat)->count();
+                $sakitTanpaSurat = $grup->where('status', StatusAbsensi::SakitTanpaSurat)->count();
+                $alpha = $grup->where('status', StatusAbsensi::Alpha)->count();
+
+                $insentif = Absensi::hitungInsentif(
+                    $terlambatLt15,
+                    $terlambatGte15,
+                    $pulangCepatLt4Jam,
+                    $pulangCepatGte4Jam,
+                    $sakitDenganSurat,
+                    $sakitTanpaSurat,
+                    $alpha,
+                );
+
                 return [
                     'karyawan_id' => $k->id,
                     'nip' => $k->nip,
@@ -625,30 +693,29 @@ class AbsensiController extends Controller
                         StatusAbsensi::Terlambat,
                         StatusAbsensi::TerlambatPulangCepat,
                     ])->count(),
-                    'terlambat_lt_15' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_terlambat > 0 && $a->menit_terlambat < Absensi::BATAS_TELAT_RINGAN_MENIT,
-                    )->count(),
-                    'terlambat_gte_15' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_terlambat >= Absensi::BATAS_TELAT_RINGAN_MENIT,
-                    )->count(),
+                    'terlambat_lt_15' => $terlambatLt15,
+                    'terlambat_gte_15' => $terlambatGte15,
                     'pulang_cepat' => $grup->whereIn('status', [
                         StatusAbsensi::PulangCepat,
                         StatusAbsensi::TerlambatPulangCepat,
                     ])->count(),
-                    'pulang_cepat_lt_4_jam' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_pulang_cepat > 0 && $a->menit_pulang_cepat < Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
-                    )->count(),
-                    'pulang_cepat_gte_4_jam' => $grup->filter(
-                        fn (Absensi $a): bool => $a->menit_pulang_cepat >= Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT,
-                    )->count(),
+                    'pulang_cepat_lt_4_jam' => $pulangCepatLt4Jam,
+                    'pulang_cepat_gte_4_jam' => $pulangCepatGte4Jam,
                     'scan_tidak_lengkap' => $grup->where('status', StatusAbsensi::ScanTidakLengkap)->count(),
                     'cuti' => $grup->where('status', StatusAbsensi::Cuti)->count(),
+                    'sakit_dengan_surat' => $sakitDenganSurat,
+                    'sakit_tanpa_surat' => $sakitTanpaSurat,
                     'libur' => $grup->where('status', StatusAbsensi::Libur)->count(),
-                    'alpha' => $grup->where('status', StatusAbsensi::Alpha)->count(),
+                    'alpha' => $alpha,
                     'konflik_cuti' => $grup->where('konflik_cuti', true)->count(),
                     'total_menit_terlambat' => (int) $grup->sum('menit_terlambat'),
                     'total_menit_pulang_cepat' => (int) $grup->sum('menit_pulang_cepat'),
                     'total_menit_kerja' => (int) $grup->sum('durasi_kerja_menit'),
+                    'poin_insentif' => $insentif['poin'],
+                    'insentif_persen' => $insentif['persen'],
+                    'insentif_nominal' => $insentif['nominal'],
+                    'insentif_status' => $insentif['status'],
+                    'insentif_alasan' => $insentif['alasan'],
                     'sel' => $sel,
                 ];
             })

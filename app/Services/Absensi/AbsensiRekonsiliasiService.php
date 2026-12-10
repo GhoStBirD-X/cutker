@@ -317,6 +317,20 @@ class AbsensiRekonsiliasiService
             $libur = $liburMap[$tgl] ?? null;
             $toleransi = $absensi->importAbsensi->toleransi_terlambat_menit ?? 0;
 
+            // Pertahankan status manual Sakit (dengan/tanpa surat dokter) jika tidak ada
+            // scan mesin maupun pengajuan cuti disetujui pada tanggal tersebut.
+            $adalahSakitManual = $absensi->jam_masuk === null
+                && $absensi->jam_pulang === null
+                && in_array($absensi->status, [
+                    StatusAbsensi::SakitDenganSurat,
+                    StatusAbsensi::SakitTanpaSurat,
+                ], true)
+                && ($cuti === null || $cuti->status !== StatusPengajuan::Disetujui);
+
+            if ($adalahSakitManual) {
+                continue;
+            }
+
             $evaluasi = $this->evaluasiStatusHarian(
                 $tgl,
                 $absensi->jam_masuk,

@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { useEffect } from 'react';
 import AbsensiController from '@/actions/App/Http/Controllers/Absensi/AbsensiController';
 import { konfirmasi } from '@/components/confirm-dialog';
@@ -18,12 +18,14 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDate } from '@/lib/format';
-import type { Shift, StatusAbsensi } from '@/types';
+import type { Karyawan, Shift, StatusAbsensi } from '@/types';
 
 export type EditableAbsensi = {
-    id: number;
-    karyawan_nama: string;
-    karyawan_nip: string;
+    /** `null` berarti mode input manual baru (bisa tanpa jadwal shift). */
+    id: number | null;
+    karyawan_id?: number | null;
+    karyawan_nama?: string;
+    karyawan_nip?: string;
     tanggal: string;
     jam_masuk: string | null;
     jam_pulang: string | null;
@@ -37,6 +39,10 @@ export type EditableAbsensi = {
 };
 
 type OpsiItem = { value: string; label: string };
+type KaryawanOption = Pick<
+    Karyawan,
+    'id' | 'nip' | 'pin_absensi' | 'nama' | 'departemen_id'
+>;
 
 function normalisasiJamInput(val: string | null): string {
     if (!val) {
@@ -58,16 +64,23 @@ function normalisasiJamInput(val: string | null): string {
 
 export function AbsensiEditDialog({
     item,
+    karyawans,
     shifts,
     opsiStatus,
     onClose,
 }: {
     item: EditableAbsensi | null;
+    karyawans: KaryawanOption[];
     shifts: Shift[];
     opsiStatus: OpsiItem[];
     onClose: () => void;
 }) {
+    const modeBaru = item !== null && item.id === null;
+    const perluPilihKaryawan = modeBaru && !item?.karyawan_id;
+
     const form = useForm({
+        karyawan_id: '',
+        tanggal: '',
         jam_masuk: '',
         jam_pulang: '',
         shift_id: '',
@@ -85,6 +98,8 @@ export function AbsensiEditDialog({
         }
 
         form.setData({
+            karyawan_id: item.karyawan_id ? String(item.karyawan_id) : '',
+            tanggal: item.tanggal,
             jam_masuk: normalisasiJamInput(item.jam_masuk),
             jam_pulang: normalisasiJamInput(item.jam_pulang),
             shift_id: item.shift_id ? String(item.shift_id) : '',
@@ -97,7 +112,7 @@ export function AbsensiEditDialog({
         });
         form.clearErrors();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [item?.id]);
+    }, [item?.id, item?.karyawan_id, item?.tanggal]);
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -108,26 +123,34 @@ export function AbsensiEditDialog({
 
         form.transform((data) => ({
             ...data,
+            karyawan_id: data.karyawan_id ? Number(data.karyawan_id) : null,
             jam_masuk: data.jam_masuk || null,
             jam_pulang: data.jam_pulang || null,
             shift_id: data.shift_id ? Number(data.shift_id) : null,
             keterangan: data.keterangan.trim() || null,
         }));
 
-        form.patch(AbsensiController.update.url(item.id), {
-            preserveScroll: true,
-            onSuccess: () => onClose(),
-        });
+        if (item.id === null) {
+            form.post(AbsensiController.store.url(), {
+                preserveScroll: true,
+                onSuccess: () => onClose(),
+            });
+        } else {
+            form.patch(AbsensiController.update.url(item.id), {
+                preserveScroll: true,
+                onSuccess: () => onClose(),
+            });
+        }
     };
 
     const hapus = async () => {
-        if (!item) {
+        if (!item || item.id === null) {
             return;
         }
 
         if (
             await konfirmasi({
-                title: `Hapus absensi ${item.karyawan_nama}?`,
+                title: `Hapus absensi ${item.karyawan_nama ?? ''}?`,
                 description: `Data absensi tanggal ${formatDate(item.tanggal)} akan dihapus permanen.`,
                 confirmText: 'Hapus',
                 destructive: true,
@@ -140,9 +163,11 @@ export function AbsensiEditDialog({
         }
     };
 
+    const tanggalAktif = form.data.tanggal || item?.tanggal || '';
     const shiftAktif = shifts.find((s) => String(s.id) === form.data.shift_id);
     const adalahJumat =
-        item !== null && new Date(`${item.tanggal}T00:00:00`).getDay() === 5;
+        tanggalAktif !== '' &&
+        new Date(`${tanggalAktif}T00:00:00`).getDay() === 5;
     const jamSelesaiShiftAktif = shiftAktif
         ? adalahJumat && shiftAktif.jam_selesai_jumat
             ? shiftAktif.jam_selesai_jumat.slice(0, 5)
@@ -156,15 +181,81 @@ export function AbsensiEditDialog({
                     <form onSubmit={submit} className="space-y-4">
                         <div className="space-y-1">
                             <DialogTitle className="flex items-center gap-2">
-                                <Pencil className="size-4 text-primary" />
-                                Edit Hasil Absensi
+                                {modeBaru ? (
+                                    <PlusCircle className="size-4 text-primary" />
+                                ) : (
+                                    <Pencil className="size-4 text-primary" />
+                                )}
+                                {modeBaru
+                                    ? 'Input Absensi / Keterangan Manual'
+                                    : 'Edit Hasil Absensi'}
                             </DialogTitle>
                             <DialogDescription>
-                                <strong>{item.karyawan_nama}</strong> (
-                                {item.karyawan_nip}) &middot;{' '}
-                                {formatDate(item.tanggal)}
+                                {!perluPilihKaryawan && item.karyawan_nama ? (
+                                    <>
+                                        <strong>{item.karyawan_nama}</strong> (
+                                        {item.karyawan_nip}) &middot;{' '}
+                                        {formatDate(item.tanggal)}
+                                    </>
+                                ) : (
+                                    'Catat status kehadiran atau keterangan (mis. Sakit dengan/tanpa Surat Dokter, Alpha) meskipun tidak ada jadwal shift.'
+                                )}
                             </DialogDescription>
                         </div>
+
+                        {perluPilihKaryawan && (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="manual-karyawan">
+                                        Karyawan
+                                    </Label>
+                                    <NativeSelect
+                                        id="manual-karyawan"
+                                        value={form.data.karyawan_id}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'karyawan_id',
+                                                e.target.value,
+                                            )
+                                        }
+                                        required
+                                    >
+                                        <option value="">
+                                            — Pilih Karyawan —
+                                        </option>
+                                        {karyawans.map((k) => (
+                                            <option
+                                                key={k.id}
+                                                value={String(k.id)}
+                                            >
+                                                {k.nip} · {k.nama}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                    <InputError
+                                        message={form.errors.karyawan_id}
+                                    />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="manual-tanggal">
+                                        Tanggal
+                                    </Label>
+                                    <Input
+                                        id="manual-tanggal"
+                                        type="date"
+                                        value={form.data.tanggal}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'tanggal',
+                                                e.target.value,
+                                            )
+                                        }
+                                        required
+                                    />
+                                    <InputError message={form.errors.tanggal} />
+                                </div>
+                            </div>
+                        )}
 
                         {item.log_scan && item.log_scan.length > 0 && (
                             <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
@@ -191,7 +282,7 @@ export function AbsensiEditDialog({
                             <div className="grid gap-1.5">
                                 <div className="flex items-center justify-between gap-1">
                                     <Label htmlFor="edit-jam-masuk">
-                                        Jam Masuk
+                                        Jam Masuk (Opsional)
                                     </Label>
                                     {shiftAktif && (
                                         <button
@@ -229,7 +320,7 @@ export function AbsensiEditDialog({
                             <div className="grid gap-1.5">
                                 <div className="flex items-center justify-between gap-1">
                                     <Label htmlFor="edit-jam-pulang">
-                                        Jam Pulang
+                                        Jam Pulang (Opsional)
                                     </Label>
                                     {jamSelesaiShiftAktif && (
                                         <button
@@ -262,7 +353,9 @@ export function AbsensiEditDialog({
                         </div>
 
                         <div className="grid gap-1.5">
-                            <Label htmlFor="edit-shift">Shift Acuan</Label>
+                            <Label htmlFor="edit-shift">
+                                Shift Acuan (Opsional — boleh dikosongkan)
+                            </Label>
                             <NativeSelect
                                 id="edit-shift"
                                 value={form.data.shift_id}
@@ -370,11 +463,11 @@ export function AbsensiEditDialog({
 
                         <div className="grid gap-1.5">
                             <Label htmlFor="edit-keterangan">
-                                Keterangan / Catatan Koreksi
+                                Keterangan / Catatan
                             </Label>
                             <Input
                                 id="edit-keterangan"
-                                placeholder="Mis. Lupa tap pulang, dikonfirmasi kepala bagian"
+                                placeholder="Mis. Surat dokter RS Harapan / Sakit demam tanpa surat / Lupa tap pulang"
                                 value={form.data.keterangan}
                                 onChange={(e) =>
                                     form.setData('keterangan', e.target.value)
@@ -383,30 +476,36 @@ export function AbsensiEditDialog({
                             <InputError message={form.errors.keterangan} />
                         </div>
 
-                        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                            <Checkbox
-                                checked={form.data.konflik_cuti}
-                                onCheckedChange={(checked) =>
-                                    form.setData(
-                                        'konflik_cuti',
-                                        Boolean(checked),
-                                    )
-                                }
-                            />
-                            <span>Tandai memiliki konflik cuti</span>
-                        </label>
+                        {!modeBaru && (
+                            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                                <Checkbox
+                                    checked={form.data.konflik_cuti}
+                                    onCheckedChange={(checked) =>
+                                        form.setData(
+                                            'konflik_cuti',
+                                            Boolean(checked),
+                                        )
+                                    }
+                                />
+                                <span>Tandai memiliki konflik cuti</span>
+                            </label>
+                        )}
 
                         <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => void hapus()}
-                            >
-                                <Trash2 className="size-3.5" />
-                                Hapus Baris
-                            </Button>
+                            {!modeBaru ? (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    onClick={() => void hapus()}
+                                >
+                                    <Trash2 className="size-3.5" />
+                                    Hapus Baris
+                                </Button>
+                            ) : (
+                                <span />
+                            )}
                             <div className="flex items-center gap-2">
                                 <Button
                                     type="button"
@@ -422,7 +521,9 @@ export function AbsensiEditDialog({
                                     {form.processing && (
                                         <Spinner className="mr-1.5 size-4" />
                                     )}
-                                    Simpan Perubahan
+                                    {modeBaru
+                                        ? 'Simpan Absensi'
+                                        : 'Simpan Perubahan'}
                                 </Button>
                             </div>
                         </DialogFooter>

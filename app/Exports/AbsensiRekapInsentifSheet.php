@@ -44,9 +44,13 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
             'Total Menit Plg Cepat',
             'Scan Kurang',
             'Cuti',
+            'Sakit (SD)',
+            'Sakit (ST)',
             'Libur',
             'Alpha',
-            'Konflik Cuti',
+            'Poin Insentif',
+            'Insentif (Rp)',
+            'Keterangan Insentif',
         ];
     }
 
@@ -72,9 +76,13 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 (int) ($baris['total_menit_pulang_cepat'] ?? 0),
                 (int) ($baris['scan_tidak_lengkap'] ?? 0),
                 (int) ($baris['cuti'] ?? 0),
+                (int) ($baris['sakit_dengan_surat'] ?? 0),
+                (int) ($baris['sakit_tanpa_surat'] ?? 0),
                 (int) ($baris['libur'] ?? 0),
                 (int) ($baris['alpha'] ?? 0),
-                (int) ($baris['konflik_cuti'] ?? 0),
+                (int) ($baris['poin_insentif'] ?? 0),
+                (int) ($baris['insentif_nominal'] ?? 0),
+                (string) ($baris['insentif_alasan'] ?? '-'),
             ];
         }
 
@@ -85,12 +93,14 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
     {
         $highestRow = max(1, $sheet->getHighestRow());
 
-        ExcelStyler::header($sheet, 'A1:P1');
-        ExcelStyler::border($sheet, "A1:P{$highestRow}");
+        ExcelStyler::header($sheet, 'A1:T1');
+        ExcelStyler::border($sheet, "A1:T{$highestRow}");
 
         if ($highestRow >= 2) {
-            $sheet->getStyle("E2:P{$highestRow}")
+            $sheet->getStyle("E2:R{$highestRow}")
                 ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("S2:S{$highestRow}")
+                ->getNumberFormat()->setFormatCode('#,##0');
 
             foreach ($this->rekapKaryawan as $indeks => $baris) {
                 $nomor = $indeks + 2;
@@ -100,13 +110,28 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 if (((int) ($baris['pulang_cepat_gte_4_jam'] ?? 0)) > 0) {
                     ExcelStyler::tandaiSel($sheet, "J{$nomor}", 'FEE2E2', '991B1B');
                 }
+                if (((int) ($baris['sakit_dengan_surat'] ?? 0)) > 0) {
+                    ExcelStyler::tandaiSel($sheet, "N{$nomor}", 'F3E8FF', '6B21A8');
+                }
+                if (((int) ($baris['sakit_tanpa_surat'] ?? 0)) > 0) {
+                    ExcelStyler::tandaiSel($sheet, "O{$nomor}", 'FCE7F3', '9D174D');
+                }
                 if (((int) ($baris['alpha'] ?? 0)) > 0) {
-                    ExcelStyler::tandaiSel($sheet, "O{$nomor}", 'FEE2E2', '991B1B');
+                    ExcelStyler::tandaiSel($sheet, "Q{$nomor}", 'FEE2E2', '991B1B');
+                }
+
+                $statusInsentif = (string) ($baris['insentif_status'] ?? 'gugur');
+                if ($statusInsentif === 'penuh') {
+                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'D1FAE5', '065F46');
+                } elseif ($statusInsentif === 'setengah') {
+                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'FEF3C7', '92400E');
+                } else {
+                    ExcelStyler::tandaiSel($sheet, "S{$nomor}", 'FEE2E2', '991B1B');
                 }
             }
         }
 
-        $sheet->setAutoFilter('A1:P1');
+        $sheet->setAutoFilter('A1:T1');
         $sheet->freezePane('E2');
 
         return null;

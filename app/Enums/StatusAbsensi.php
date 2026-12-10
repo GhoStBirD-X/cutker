@@ -10,6 +10,8 @@ enum StatusAbsensi: string
     case TerlambatPulangCepat = 'terlambat_pulang_cepat';
     case ScanTidakLengkap = 'scan_tidak_lengkap';
     case Cuti = 'cuti';
+    case SakitDenganSurat = 'sakit_dengan_surat';
+    case SakitTanpaSurat = 'sakit_tanpa_surat';
     case Libur = 'libur';
     case Alpha = 'alpha';
 
@@ -22,6 +24,8 @@ enum StatusAbsensi: string
             self::TerlambatPulangCepat => 'Terlambat & Pulang Cepat',
             self::ScanTidakLengkap => 'Scan Tidak Lengkap',
             self::Cuti => 'Cuti',
+            self::SakitDenganSurat => 'Sakit (Surat Dokter)',
+            self::SakitTanpaSurat => 'Sakit (Tanpa Surat Dokter)',
             self::Libur => 'Libur',
             self::Alpha => 'Alpha',
         };

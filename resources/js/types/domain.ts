@@ -325,8 +325,12 @@ export type StatusAbsensi =
     | 'terlambat_pulang_cepat'
     | 'scan_tidak_lengkap'
     | 'cuti'
+    | 'sakit_dengan_surat'
+    | 'sakit_tanpa_surat'
     | 'libur'
     | 'alpha';
+
+export type StatusInsentifAbsensi = 'penuh' | 'setengah' | 'gugur';
 
 export type Absensi = {
     id: number;
@@ -413,12 +417,19 @@ export type RekapAbsensiKaryawan = {
     pulang_cepat_gte_4_jam: number;
     scan_tidak_lengkap: number;
     cuti: number;
+    sakit_dengan_surat: number;
+    sakit_tanpa_surat: number;
     libur: number;
     alpha: number;
     konflik_cuti: number;
     total_menit_terlambat: number;
     total_menit_pulang_cepat: number;
     total_menit_kerja: number;
+    poin_insentif: number;
+    insentif_persen: number;
+    insentif_nominal: number;
+    insentif_status: StatusInsentifAbsensi;
+    insentif_alasan: string;
 };
 
 export type ModePeriode = 'bulanan' | 'periode_21_20' | 'custom';

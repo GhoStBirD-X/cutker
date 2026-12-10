@@ -63,6 +63,89 @@ class Absensi extends Model
     /** Batas pulang cepat ringan (< 4 jam / 240 menit) vs berat (≥ 4 jam) untuk rekap insentif. */
     public const BATAS_PULANG_CEPAT_RINGAN_MENIT = 240;
 
+    /** Nominal insentif kehadiran penuh per periode (Rp 150.000). */
+    public const INSENTIF_PENUH_RUPIAH = 150000;
+
+    /** Nominal insentif kehadiran potongan 50% (Rp 75.000). */
+    public const INSENTIF_SETENGAH_RUPIAH = 75000;
+
+    /**
+     * Menghitung insentif kehadiran per periode berdasarkan aturan perusahaan:
+     * - Nominal penuh: Rp 150.000 (100%).
+     * - Pelanggaran gugur langsung (Rp 0): pulang cepat ≥ 4 jam, sakit (dengan/tanpa surat dokter), atau alpha.
+     * - Sistem poin ekuivalen telat < 15 menit:
+     *   - 1× telat < 15 mnt = 1 poin (1× ditoleransi → tetap Rp 150.000)
+     *   - 1× telat ≥ 15 mnt = 2 poin (setara 2× telat < 15 mnt)
+     *   - 1× pulang cepat < 4 jam = 2 poin (setara 2× telat < 15 mnt)
+     * - 2 poin → potong setengah (Rp 75.000); ≥ 3 poin → tidak dapat insentif (Rp 0).
+     *
+     * @return array{
+     *     poin: int,
+     *     persen: int,
+     *     nominal: int,
+     *     status: 'penuh'|'setengah'|'gugur',
+     *     alasan: string
+     * }
+     */
+    public static function hitungInsentif(
+        int $terlambatLt15,
+        int $terlambatGte15,
+        int $pulangCepatLt4Jam,
+        int $pulangCepatGte4Jam,
+        int $sakitDenganSurat,
+        int $sakitTanpaSurat,
+        int $alpha,
+    ): array {
+        $poin = $terlambatLt15 + ($terlambatGte15 * 2) + ($pulangCepatLt4Jam * 2);
+
+        $alasanGugur = [];
+        if ($alpha > 0) {
+            $alasanGugur[] = "Alpha {$alpha}×";
+        }
+        if ($sakitDenganSurat > 0) {
+            $alasanGugur[] = "Sakit (SD) {$sakitDenganSurat}×";
+        }
+        if ($sakitTanpaSurat > 0) {
+            $alasanGugur[] = "Sakit (ST) {$sakitTanpaSurat}×";
+        }
+        if ($pulangCepatGte4Jam > 0) {
+            $alasanGugur[] = "Plg Cepat ≥ 4j {$pulangCepatGte4Jam}×";
+        }
+        if ($poin >= 3) {
+            $alasanGugur[] = "{$poin} poin (≥ 3× telat < 15m)";
+        }
+
+        if ($alasanGugur !== []) {
+            return [
+                'poin' => $poin,
+                'persen' => 0,
+                'nominal' => 0,
+                'status' => 'gugur',
+                'alasan' => 'Gugur: '.implode(', ', $alasanGugur),
+            ];
+        }
+
+        if ($poin === 2) {
+            return [
+                'poin' => $poin,
+                'persen' => 50,
+                'nominal' => self::INSENTIF_SETENGAH_RUPIAH,
+                'status' => 'setengah',
+                'alasan' => 'Potong 50% (setara 2× telat < 15m)',
+            ];
+        }
+
+        return [
+            'poin' => $poin,
+            'persen' => 100,
+            'nominal' => self::INSENTIF_PENUH_RUPIAH,
+            'status' => 'penuh',
+            'alasan' => $poin === 1
+                ? 'Penuh (toleransi 1× telat < 15m)'
+                : 'Penuh',
+        ];
+    }
+
     /**
      * Label kategori keterlambatan & pulang cepat untuk kebutuhan insentif.
      *

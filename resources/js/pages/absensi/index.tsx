@@ -7,6 +7,7 @@ import {
     History,
     Link2,
     Pencil,
+    PlusCircle,
     RefreshCw,
     RotateCcw,
     Search,
@@ -62,6 +63,8 @@ type Summary = {
     terlambat_pulang_cepat: number;
     scan_tidak_lengkap: number;
     cuti: number;
+    sakit_dengan_surat: number;
+    sakit_tanpa_surat: number;
     libur: number;
     alpha: number;
     konflik_cuti: number;
@@ -135,6 +138,8 @@ const KODE_STATUS: Record<StatusAbsensi, string> = {
     terlambat_pulang_cepat: 'TP',
     scan_tidak_lengkap: 'SK',
     cuti: 'C',
+    sakit_dengan_surat: 'SD',
+    sakit_tanpa_surat: 'ST',
     libur: 'L',
     alpha: 'A',
 };
@@ -146,6 +151,8 @@ const LABEL_STATUS: Record<StatusAbsensi, string> = {
     terlambat_pulang_cepat: 'Terlambat & Pulang Cepat',
     scan_tidak_lengkap: 'Scan Tidak Lengkap',
     cuti: 'Cuti',
+    sakit_dengan_surat: 'Sakit (Surat Dokter)',
+    sakit_tanpa_surat: 'Sakit (Tanpa Surat Dokter)',
     libur: 'Libur',
     alpha: 'Alpha',
 };
@@ -161,6 +168,10 @@ const WARNA_SEL_MATRIKS: Record<StatusAbsensi, string> = {
     scan_tidak_lengkap:
         'bg-yellow-50/90 text-yellow-900 border-yellow-300/80 dark:bg-yellow-950/40 dark:text-yellow-200 dark:border-yellow-900',
     cuti: 'bg-sky-50/90 text-sky-900 border-sky-200/90 dark:bg-sky-950/40 dark:text-sky-200 dark:border-sky-900',
+    sakit_dengan_surat:
+        'bg-purple-50/90 text-purple-900 border-purple-200/90 dark:bg-purple-950/40 dark:text-purple-200 dark:border-purple-900',
+    sakit_tanpa_surat:
+        'bg-pink-50/90 text-pink-900 border-pink-200/90 dark:bg-pink-950/40 dark:text-pink-200 dark:border-pink-900',
     libur: 'bg-muted/70 text-muted-foreground border-border/60',
     alpha: 'bg-red-50/90 text-red-900 border-red-200/90 dark:bg-red-950/40 dark:text-red-200 dark:border-red-900',
 };
@@ -229,6 +240,10 @@ function formatDurasi(menit: number | null): string {
     const sisa = menit % 60;
 
     return `${jam}j ${String(sisa).padStart(2, '0')}m`;
+}
+
+function formatRupiah(nominal: number): string {
+    return `Rp ${nominal.toLocaleString('id-ID')}`;
 }
 
 function buatTooltipSel(
@@ -515,6 +530,7 @@ export default function AbsensiIndex() {
 
         setEditingItem({
             id: sel.id,
+            karyawan_id: baris.karyawan_id,
             karyawan_nama: baris.nama,
             karyawan_nip: baris.nip,
             tanggal: sel.tanggal,
@@ -527,6 +543,52 @@ export default function AbsensiIndex() {
             konflik_cuti: sel.konflik_cuti,
             keterangan: sel.keterangan,
             log_scan: sel.log_scan,
+        });
+    };
+
+    const bukaInputManualPadaSel = (
+        baris: BarisMatriksAbsensi,
+        tanggal: string,
+    ) => {
+        if (!bisaKelola) {
+            return;
+        }
+
+        setEditingItem({
+            id: null,
+            karyawan_id: baris.karyawan_id,
+            karyawan_nama: baris.nama,
+            karyawan_nip: baris.nip,
+            tanggal,
+            jam_masuk: null,
+            jam_pulang: null,
+            shift_id: null,
+            status: 'sakit_dengan_surat',
+            menit_terlambat: 0,
+            menit_pulang_cepat: 0,
+            konflik_cuti: false,
+            keterangan: null,
+            log_scan: null,
+        });
+    };
+
+    const bukaInputManualBaru = () => {
+        const defaultTgl =
+            filters.dari || new Date().toISOString().slice(0, 10);
+
+        setEditingItem({
+            id: null,
+            karyawan_id: null,
+            tanggal: defaultTgl,
+            jam_masuk: null,
+            jam_pulang: null,
+            shift_id: null,
+            status: 'sakit_dengan_surat',
+            menit_terlambat: 0,
+            menit_pulang_cepat: 0,
+            konflik_cuti: false,
+            keterangan: null,
+            log_scan: null,
         });
     };
 
@@ -591,7 +653,10 @@ export default function AbsensiIndex() {
                 acc.total_menit_pulang_cepat + b.total_menit_pulang_cepat,
             scan_tidak_lengkap: acc.scan_tidak_lengkap + b.scan_tidak_lengkap,
             cuti: acc.cuti + b.cuti,
+            sakit_dengan_surat: acc.sakit_dengan_surat + b.sakit_dengan_surat,
+            sakit_tanpa_surat: acc.sakit_tanpa_surat + b.sakit_tanpa_surat,
             alpha: acc.alpha + b.alpha,
+            insentif_nominal: acc.insentif_nominal + b.insentif_nominal,
         }),
         {
             hadir: 0,
@@ -603,7 +668,10 @@ export default function AbsensiIndex() {
             total_menit_pulang_cepat: 0,
             scan_tidak_lengkap: 0,
             cuti: 0,
+            sakit_dengan_surat: 0,
+            sakit_tanpa_surat: 0,
             alpha: 0,
+            insentif_nominal: 0,
         },
     );
 
@@ -631,6 +699,16 @@ export default function AbsensiIndex() {
                                     karyawans={karyawans}
                                     opsiMerek={opsiMerek}
                                 />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={bukaInputManualBaru}
+                                    className="gap-1.5"
+                                >
+                                    <PlusCircle className="size-3.5" />
+                                    Input Manual
+                                </Button>
                                 <Button
                                     type="button"
                                     size="sm"
@@ -973,6 +1051,44 @@ export default function AbsensiIndex() {
 
                                 <button
                                     type="button"
+                                    onClick={() =>
+                                        toggleQuickStatus('sakit_dengan_surat')
+                                    }
+                                    title="Izin sakit dengan surat dokter"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.status === 'sakit_dengan_surat'
+                                            ? 'border-purple-600 bg-purple-600 text-white'
+                                            : 'border-purple-200 bg-purple-50/80 text-purple-800 hover:bg-purple-100 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300',
+                                    )}
+                                >
+                                    <span>Sakit (SD)</span>
+                                    <span className="font-semibold">
+                                        {summary.sakit_dengan_surat}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        toggleQuickStatus('sakit_tanpa_surat')
+                                    }
+                                    title="Izin sakit tanpa surat dokter"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.status === 'sakit_tanpa_surat'
+                                            ? 'border-pink-600 bg-pink-600 text-white'
+                                            : 'border-pink-200 bg-pink-50/80 text-pink-800 hover:bg-pink-100 dark:border-pink-900 dark:bg-pink-950/40 dark:text-pink-300',
+                                    )}
+                                >
+                                    <span>Sakit (ST)</span>
+                                    <span className="font-semibold">
+                                        {summary.sakit_tanpa_surat}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
                                     onClick={() => toggleQuickStatus('alpha')}
                                     className={cn(
                                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
@@ -1219,6 +1335,18 @@ export default function AbsensiIndex() {
                                                     C
                                                 </th>
                                                 <th
+                                                    className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-purple-700 dark:text-purple-400"
+                                                    title="Total Sakit dengan Surat Dokter"
+                                                >
+                                                    SD
+                                                </th>
+                                                <th
+                                                    className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-pink-700 dark:text-pink-400"
+                                                    title="Total Sakit tanpa Surat Dokter"
+                                                >
+                                                    ST
+                                                </th>
+                                                <th
                                                     className="min-w-9 px-1.5 py-2 text-center font-semibold text-red-700 dark:text-red-400"
                                                     title="Total Hari Alpha"
                                                 >
@@ -1275,13 +1403,29 @@ export default function AbsensiIndex() {
                                                                                 col.tanggal
                                                                             }
                                                                             className={cn(
-                                                                                'border-r px-1 py-1 text-center text-muted-foreground/35',
+                                                                                'border-r p-1 text-center text-muted-foreground/35',
                                                                                 (col.is_weekend ||
                                                                                     col.is_libur) &&
                                                                                     'bg-red-50/35 dark:bg-red-950/15',
                                                                             )}
                                                                         >
-                                                                            ·
+                                                                            {bisaKelola ? (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() =>
+                                                                                        bukaInputManualPadaSel(
+                                                                                            baris,
+                                                                                            col.tanggal,
+                                                                                        )
+                                                                                    }
+                                                                                    title={`Klik untuk input keterangan / status manual ${baris.nama} (${formatDate(col.tanggal)}) — bisa tanpa jadwal shift`}
+                                                                                    className="flex h-8 w-full cursor-pointer items-center justify-center rounded-md text-muted-foreground/40 transition-colors hover:bg-muted/70 hover:text-primary"
+                                                                                >
+                                                                                    ·
+                                                                                </button>
+                                                                            ) : (
+                                                                                '·'
+                                                                            )}
                                                                         </td>
                                                                     );
                                                                 }
@@ -1409,6 +1553,32 @@ export default function AbsensiIndex() {
                                                         <td className="border-r px-1.5 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
                                                             {baris.cuti}
                                                         </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-1.5 py-2 text-center tabular-nums',
+                                                                baris.sakit_dengan_surat >
+                                                                    0
+                                                                    ? 'bg-purple-50/70 font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300'
+                                                                    : 'text-muted-foreground/60',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.sakit_dengan_surat
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-1.5 py-2 text-center tabular-nums',
+                                                                baris.sakit_tanpa_surat >
+                                                                    0
+                                                                    ? 'bg-pink-50/70 font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300'
+                                                                    : 'text-muted-foreground/60',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.sakit_tanpa_surat
+                                                            }
+                                                        </td>
                                                         <td className="px-1.5 py-2 text-center font-semibold text-red-700 tabular-nums dark:text-red-400">
                                                             {baris.alpha}
                                                         </td>
@@ -1439,9 +1609,13 @@ export default function AbsensiIndex() {
                                         <strong className="text-foreground">
                                             {matriksAbsensi.length} karyawan
                                         </strong>{' '}
-                                        &middot; Batas Telat: &lt;15 mnt vs
-                                        &ge;15 mnt &middot; Batas Pulang Cepat:
-                                        &lt;4 jam vs &ge;4 jam
+                                        &middot; Dasar{' '}
+                                        <strong className="text-foreground">
+                                            Rp 150.000
+                                        </strong>{' '}
+                                        (1 poin toleransi &rarr; 100%, 2 poin
+                                        &rarr; 50% / Rp 75.000, &ge;3 poin /
+                                        PC&ge;4j / Sakit / Alpha &rarr; Rp 0)
                                     </span>
                                     <span>
                                         Klik nama karyawan untuk audit detail
@@ -1455,38 +1629,53 @@ export default function AbsensiIndex() {
                                                 <th className="w-10 border-r px-2.5 py-2.5 text-center font-semibold">
                                                     No
                                                 </th>
-                                                <th className="min-w-52 border-r px-3 py-2.5 font-semibold">
+                                                <th className="min-w-48 border-r px-3 py-2.5 font-semibold">
                                                     Karyawan (NPK)
                                                 </th>
-                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-400">
+                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-400">
                                                     Hadir
                                                 </th>
-                                                <th className="border-r bg-amber-50/60 px-2.5 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
                                                     Telat &lt; 15m
                                                 </th>
-                                                <th className="border-r bg-orange-50/70 px-2.5 py-2.5 text-center font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300">
+                                                <th className="border-r bg-orange-50/70 px-2 py-2.5 text-center font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300">
                                                     Telat &ge; 15m
                                                 </th>
-                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold">
-                                                    Total Telat
+                                                <th className="border-r bg-amber-50/60 px-2 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                    PC &lt; 4j
                                                 </th>
-                                                <th className="border-r bg-amber-50/60 px-2.5 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                                                    Plg Cepat &lt; 4j
+                                                <th className="border-r bg-rose-50/70 px-2 py-2.5 text-center font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+                                                    PC &ge; 4j
                                                 </th>
-                                                <th className="border-r bg-rose-50/70 px-2.5 py-2.5 text-center font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
-                                                    Plg Cepat &ge; 4j
+                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-yellow-700 dark:text-yellow-400">
+                                                    SK
                                                 </th>
-                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold">
-                                                    Total Plg Cepat
-                                                </th>
-                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-yellow-700 dark:text-yellow-400">
-                                                    Scan Kurang
-                                                </th>
-                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-sky-700 dark:text-sky-400">
+                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-sky-700 dark:text-sky-400">
                                                     Cuti
                                                 </th>
-                                                <th className="px-2.5 py-2.5 text-center font-semibold text-red-700 dark:text-red-400">
+                                                <th
+                                                    className="border-r bg-purple-50/60 px-2 py-2.5 text-center font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300"
+                                                    title="Sakit dengan Surat Dokter"
+                                                >
+                                                    Sakit (SD)
+                                                </th>
+                                                <th
+                                                    className="border-r bg-pink-50/60 px-2 py-2.5 text-center font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300"
+                                                    title="Sakit tanpa Surat Dokter"
+                                                >
+                                                    Sakit (ST)
+                                                </th>
+                                                <th className="border-r px-2 py-2.5 text-center font-semibold text-red-700 dark:text-red-400">
                                                     Alpha
+                                                </th>
+                                                <th
+                                                    className="border-r px-2 py-2.5 text-center font-semibold"
+                                                    title="Poin setara telat < 15m: Telat <15m (1) + Telat ≥15m (2) + PC <4j (2)"
+                                                >
+                                                    Poin
+                                                </th>
+                                                <th className="min-w-40 px-3 py-2.5 text-right font-semibold text-foreground">
+                                                    Insentif (Rp)
                                                 </th>
                                             </tr>
                                         </thead>
@@ -1528,12 +1717,12 @@ export default function AbsensiIndex() {
                                                                 </div>
                                                             </button>
                                                         </td>
-                                                        <td className="border-r px-2.5 py-2 text-center font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                        <td className="border-r px-2 py-2 text-center font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
                                                             {baris.hadir}
                                                         </td>
                                                         <td
                                                             className={cn(
-                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                'border-r px-2 py-2 text-center tabular-nums',
                                                                 baris.terlambat_lt_15 >
                                                                     0
                                                                     ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
@@ -1546,7 +1735,7 @@ export default function AbsensiIndex() {
                                                         </td>
                                                         <td
                                                             className={cn(
-                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                'border-r px-2 py-2 text-center tabular-nums',
                                                                 baris.terlambat_gte_15 >
                                                                     0
                                                                     ? 'bg-orange-50/70 font-semibold text-orange-800 dark:bg-orange-950/35 dark:text-orange-300'
@@ -1557,15 +1746,9 @@ export default function AbsensiIndex() {
                                                                 baris.terlambat_gte_15
                                                             }
                                                         </td>
-                                                        <td className="border-r px-2.5 py-2 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-                                                            {baris.total_menit_terlambat >
-                                                            0
-                                                                ? `${baris.total_menit_terlambat} mnt`
-                                                                : '—'}
-                                                        </td>
                                                         <td
                                                             className={cn(
-                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                'border-r px-2 py-2 text-center tabular-nums',
                                                                 baris.pulang_cepat_lt_4_jam >
                                                                     0
                                                                     ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
@@ -1578,7 +1761,7 @@ export default function AbsensiIndex() {
                                                         </td>
                                                         <td
                                                             className={cn(
-                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                'border-r px-2 py-2 text-center tabular-nums',
                                                                 baris.pulang_cepat_gte_4_jam >
                                                                     0
                                                                     ? 'bg-rose-50/70 font-semibold text-rose-800 dark:bg-rose-950/35 dark:text-rose-300'
@@ -1589,31 +1772,82 @@ export default function AbsensiIndex() {
                                                                 baris.pulang_cepat_gte_4_jam
                                                             }
                                                         </td>
-                                                        <td className="border-r px-2.5 py-2 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-                                                            {baris.total_menit_pulang_cepat >
-                                                            0
-                                                                ? formatDurasi(
-                                                                      baris.total_menit_pulang_cepat,
-                                                                  )
-                                                                : '—'}
-                                                        </td>
-                                                        <td className="border-r px-2.5 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                        <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
                                                             {
                                                                 baris.scan_tidak_lengkap
                                                             }
                                                         </td>
-                                                        <td className="border-r px-2.5 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                        <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
                                                             {baris.cuti}
                                                         </td>
                                                         <td
                                                             className={cn(
-                                                                'px-2.5 py-2 text-center tabular-nums',
+                                                                'border-r px-2 py-2 text-center tabular-nums',
+                                                                baris.sakit_dengan_surat >
+                                                                    0
+                                                                    ? 'bg-purple-50/60 font-semibold text-purple-800 dark:bg-purple-950/30 dark:text-purple-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.sakit_dengan_surat
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2 py-2 text-center tabular-nums',
+                                                                baris.sakit_tanpa_surat >
+                                                                    0
+                                                                    ? 'bg-pink-50/60 font-semibold text-pink-800 dark:bg-pink-950/30 dark:text-pink-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.sakit_tanpa_surat
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2 py-2 text-center tabular-nums',
                                                                 baris.alpha > 0
                                                                     ? 'bg-red-50/60 font-semibold text-red-700 dark:bg-red-950/30 dark:text-red-300'
                                                                     : 'text-muted-foreground/50',
                                                             )}
                                                         >
                                                             {baris.alpha}
+                                                        </td>
+                                                        <td className="border-r px-2 py-2 text-center font-mono tabular-nums">
+                                                            {
+                                                                baris.poin_insentif
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'px-3 py-2 text-right tabular-nums',
+                                                                baris.insentif_status ===
+                                                                    'penuh' &&
+                                                                    'bg-emerald-50/50 text-emerald-900 dark:bg-emerald-950/25 dark:text-emerald-200',
+                                                                baris.insentif_status ===
+                                                                    'setengah' &&
+                                                                    'bg-amber-50/60 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
+                                                                baris.insentif_status ===
+                                                                    'gugur' &&
+                                                                    'bg-red-50/60 text-red-900 dark:bg-red-950/30 dark:text-red-200',
+                                                            )}
+                                                            title={
+                                                                baris.insentif_alasan
+                                                            }
+                                                        >
+                                                            <div className="font-semibold whitespace-nowrap">
+                                                                {formatRupiah(
+                                                                    baris.insentif_nominal,
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[10px] leading-tight opacity-80">
+                                                                {
+                                                                    baris.insentif_alasan
+                                                                }
+                                                            </div>
                                                         </td>
                                                     </tr>
                                                 ),
@@ -1627,53 +1861,57 @@ export default function AbsensiIndex() {
                                                 >
                                                     Total Keseluruhan
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                <td className="border-r px-2 py-2 text-center text-emerald-700 tabular-nums dark:text-emerald-400">
                                                     {totalRekapInsentif.hadir}
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
                                                     {
                                                         totalRekapInsentif.terlambat_lt_15
                                                     }
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-orange-800 tabular-nums dark:text-orange-300">
+                                                <td className="border-r px-2 py-2 text-center text-orange-800 tabular-nums dark:text-orange-300">
                                                     {
                                                         totalRekapInsentif.terlambat_gte_15
                                                     }
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center whitespace-nowrap tabular-nums">
-                                                    {totalRekapInsentif.total_menit_terlambat >
-                                                    0
-                                                        ? `${totalRekapInsentif.total_menit_terlambat} mnt`
-                                                        : '—'}
-                                                </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                <td className="border-r px-2 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
                                                     {
                                                         totalRekapInsentif.pulang_cepat_lt_4_jam
                                                     }
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-rose-800 tabular-nums dark:text-rose-300">
+                                                <td className="border-r px-2 py-2 text-center text-rose-800 tabular-nums dark:text-rose-300">
                                                     {
                                                         totalRekapInsentif.pulang_cepat_gte_4_jam
                                                     }
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center whitespace-nowrap tabular-nums">
-                                                    {totalRekapInsentif.total_menit_pulang_cepat >
-                                                    0
-                                                        ? formatDurasi(
-                                                              totalRekapInsentif.total_menit_pulang_cepat,
-                                                          )
-                                                        : '—'}
-                                                </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                <td className="border-r px-2 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
                                                     {
                                                         totalRekapInsentif.scan_tidak_lengkap
                                                     }
                                                 </td>
-                                                <td className="border-r px-2.5 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                <td className="border-r px-2 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
                                                     {totalRekapInsentif.cuti}
                                                 </td>
-                                                <td className="px-2.5 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
+                                                <td className="border-r px-2 py-2 text-center text-purple-800 tabular-nums dark:text-purple-300">
+                                                    {
+                                                        totalRekapInsentif.sakit_dengan_surat
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2 py-2 text-center text-pink-800 tabular-nums dark:text-pink-300">
+                                                    {
+                                                        totalRekapInsentif.sakit_tanpa_surat
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
                                                     {totalRekapInsentif.alpha}
+                                                </td>
+                                                <td className="border-r px-2 py-2 text-center text-muted-foreground">
+                                                    —
+                                                </td>
+                                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-emerald-800 tabular-nums dark:text-emerald-300">
+                                                    {formatRupiah(
+                                                        totalRekapInsentif.insentif_nominal,
+                                                    )}
                                                 </td>
                                             </tr>
                                         </tfoot>
@@ -2169,6 +2407,7 @@ export default function AbsensiIndex() {
                 {bisaKelola && (
                     <AbsensiEditDialog
                         item={editingItem}
+                        karyawans={karyawans}
                         shifts={shifts}
                         opsiStatus={opsiStatus}
                         onClose={() => setEditingItem(null)}

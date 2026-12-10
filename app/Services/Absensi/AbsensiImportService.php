@@ -3,6 +3,7 @@
 namespace App\Services\Absensi;
 
 use App\Enums\MerekMesinAbsensi;
+use App\Enums\StatusAbsensi;
 use App\Models\Absensi;
 use App\Models\ImportAbsensi;
 use App\Models\Karyawan;
@@ -196,6 +197,35 @@ class AbsensiImportService
             ]);
 
             $now = now()->format('Y-m-d H:i:s');
+
+            // Jangan timpa catatan manual Sakit (Surat Dokter / Tanpa Surat Dokter)
+            // dengan baris Alpha otomatis bila file Excel tidak memuat scan pada tanggal tersebut.
+            $kunciSakitTersimpan = [];
+            if ($hasil['periode_mulai'] !== null && $hasil['periode_selesai'] !== null) {
+                $karyawanIdsHasil = array_values(array_unique(array_map(fn (array $r): int => $r['karyawan_id'], $hasil['rows'])));
+                Absensi::query()
+                    ->whereIn('karyawan_id', $karyawanIdsHasil)
+                    ->whereBetween('tanggal', [$hasil['periode_mulai'], $hasil['periode_selesai']])
+                    ->whereIn('status', [
+                        StatusAbsensi::SakitDenganSurat->value,
+                        StatusAbsensi::SakitTanpaSurat->value,
+                    ])
+                    ->get(['karyawan_id', 'tanggal'])
+                    ->each(function (Absensi $a) use (&$kunciSakitTersimpan): void {
+                        $kunciSakitTersimpan[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = true;
+                    });
+            }
+
+            $rowsUntukUpsert = array_values(array_filter(
+                $hasil['rows'],
+                function (array $row) use ($kunciSakitTersimpan): bool {
+                    $kunci = $row['karyawan_id'].'|'.$row['tanggal'];
+                    $tanpaScan = $row['jam_masuk'] === null && $row['jam_pulang'] === null;
+
+                    return ! ($tanpaScan && $row['status'] === StatusAbsensi::Alpha->value && isset($kunciSakitTersimpan[$kunci]));
+                },
+            ));
+
             $payload = array_map(fn (array $row): array => [
                 'karyawan_id' => $row['karyawan_id'],
                 'import_absensi_id' => $import->id,
@@ -217,7 +247,7 @@ class AbsensiImportService
                 'keterangan' => $row['keterangan'],
                 'created_at' => $now,
                 'updated_at' => $now,
-            ], $hasil['rows']);
+            ], $rowsUntukUpsert);
 
             // Chunk per 100 baris agar aman terhadap batas SQLITE_MAX_VARIABLE_NUMBER
             foreach (array_chunk($payload, self::CHUNK_UPSERT) as $chunk) {

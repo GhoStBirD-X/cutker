@@ -522,10 +522,16 @@ class AbsensiImportTest extends TestCase
         $this->assertSame('Telat ≥ 15 mnt', $rekapSheet->getCell('G1')->getValue());
         $this->assertSame('Plg Cepat < 4 jam', $rekapSheet->getCell('I1')->getValue());
         $this->assertSame('Plg Cepat ≥ 4 jam', $rekapSheet->getCell('J1')->getValue());
+        $this->assertSame('Sakit (SD)', $rekapSheet->getCell('N1')->getValue());
+        $this->assertSame('Sakit (ST)', $rekapSheet->getCell('O1')->getValue());
+        $this->assertSame('Poin Insentif', $rekapSheet->getCell('R1')->getValue());
+        $this->assertSame('Insentif (Rp)', $rekapSheet->getCell('S1')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('F2')->getValue());
         $this->assertEquals(1, $rekapSheet->getCell('G2')->getValue());
         $this->assertEquals(0, $rekapSheet->getCell('I2')->getValue());
         $this->assertEquals(1, $rekapSheet->getCell('J2')->getValue());
+        $this->assertEquals(2, $rekapSheet->getCell('R2')->getValue());
+        $this->assertEquals(0, $rekapSheet->getCell('S2')->getValue());
 
         $detailSheet = $spreadsheet->getSheetByName('Detail Harian');
         $this->assertNotNull($detailSheet);
@@ -533,6 +539,142 @@ class AbsensiImportTest extends TestCase
         $this->assertSame('Telat ≥ 15 mnt · Plg Cepat ≥ 4 jam', $detailSheet->getCell('K2')->getValue());
 
         $spreadsheet->disconnectWorksheets();
+    }
+
+    public function test_input_absensi_manual_sakit_bisa_tanpa_jadwal_shift_dan_aman_saat_sinkron(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-30', 'nama' => 'Budi Sakit']);
+
+        // Input Sakit dengan Surat Dokter tanpa shift_id maupun jam masuk/pulang
+        $this->actingAs($hrd)
+            ->post(route('absensi.store'), [
+                'karyawan_id' => $karyawan->id,
+                'tanggal' => '2026-12-06',
+                'shift_id' => null,
+                'jam_masuk' => null,
+                'jam_pulang' => null,
+                'status' => StatusAbsensi::SakitDenganSurat->value,
+                'keterangan' => 'Surat dokter RS Harapan (istirahat 1 hari)',
+            ])
+            ->assertRedirect();
+
+        // Input Sakit tanpa Surat Dokter tanpa shift_id
+        $this->actingAs($hrd)
+            ->post(route('absensi.store'), [
+                'karyawan_id' => $karyawan->id,
+                'tanggal' => '2026-12-07',
+                'shift_id' => null,
+                'jam_masuk' => null,
+                'jam_pulang' => null,
+                'status' => StatusAbsensi::SakitTanpaSurat->value,
+                'keterangan' => 'Demam tanpa surat dokter',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-06',
+            'shift_id' => null,
+            'status' => StatusAbsensi::SakitDenganSurat->value,
+            'keterangan' => 'Surat dokter RS Harapan (istirahat 1 hari)',
+        ]);
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-07',
+            'shift_id' => null,
+            'status' => StatusAbsensi::SakitTanpaSurat->value,
+            'keterangan' => 'Demam tanpa surat dokter',
+        ]);
+
+        // Sinkronkan Cuti/Shift TIDAK boleh menimpa status Sakit manual menjadi Alpha
+        $this->actingAs($hrd)
+            ->post(route('absensi.sinkronkan'), [
+                'dari' => '2026-12-01',
+                'sampai' => '2026-12-31',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-06',
+            'status' => StatusAbsensi::SakitDenganSurat->value,
+        ]);
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-07',
+            'status' => StatusAbsensi::SakitTanpaSurat->value,
+        ]);
+    }
+
+    public function test_perhitungan_insentif_150000_semua_skenario_ketentuan_perusahaan(): void
+    {
+        // 1. Bersih tanpa pelanggaran -> Rp 150.000 (100%)
+        $r = Absensi::hitungInsentif(0, 0, 0, 0, 0, 0, 0);
+        $this->assertSame(150000, $r['nominal']);
+        $this->assertSame('penuh', $r['status']);
+
+        // 2. Telat 1x < 15m -> ditoleransi, tetap Rp 150.000 (100%)
+        $r = Absensi::hitungInsentif(1, 0, 0, 0, 0, 0, 0);
+        $this->assertSame(150000, $r['nominal']);
+        $this->assertSame(1, $r['poin']);
+        $this->assertSame('penuh', $r['status']);
+
+        // 3. Telat 2x < 15m -> potong setengah Rp 75.000 (50%)
+        $r = Absensi::hitungInsentif(2, 0, 0, 0, 0, 0, 0);
+        $this->assertSame(75000, $r['nominal']);
+        $this->assertSame(2, $r['poin']);
+        $this->assertSame('setengah', $r['status']);
+
+        // 4. Telat 3x < 15m -> gugur Rp 0
+        $r = Absensi::hitungInsentif(3, 0, 0, 0, 0, 0, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame(3, $r['poin']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 5. Telat 1x >= 15m -> setara 2x telat < 15m -> potong setengah Rp 75.000
+        $r = Absensi::hitungInsentif(0, 1, 0, 0, 0, 0, 0);
+        $this->assertSame(75000, $r['nominal']);
+        $this->assertSame(2, $r['poin']);
+        $this->assertSame('setengah', $r['status']);
+
+        // 6. Telat 1x >= 15m + 1x < 15m -> 3 poin -> gugur Rp 0
+        $r = Absensi::hitungInsentif(1, 1, 0, 0, 0, 0, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame(3, $r['poin']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 7. Pulang cepat 1x < 4 jam -> setara 2x telat < 15m -> potong setengah Rp 75.000
+        $r = Absensi::hitungInsentif(0, 0, 1, 0, 0, 0, 0);
+        $this->assertSame(75000, $r['nominal']);
+        $this->assertSame(2, $r['poin']);
+        $this->assertSame('setengah', $r['status']);
+
+        // 8. Pulang cepat 1x < 4 jam + 1x telat < 15m -> 3 poin -> gugur Rp 0
+        $r = Absensi::hitungInsentif(1, 0, 1, 0, 0, 0, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame(3, $r['poin']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 9. Pulang cepat >= 4 jam -> gugur langsung Rp 0
+        $r = Absensi::hitungInsentif(0, 0, 0, 1, 0, 0, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 10. Sakit dengan Surat Dokter -> gugur langsung Rp 0
+        $r = Absensi::hitungInsentif(0, 0, 0, 0, 1, 0, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 11. Sakit tanpa Surat Dokter -> gugur langsung Rp 0
+        $r = Absensi::hitungInsentif(0, 0, 0, 0, 0, 1, 0);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame('gugur', $r['status']);
+
+        // 12. Alpha -> gugur langsung Rp 0
+        $r = Absensi::hitungInsentif(0, 0, 0, 0, 0, 0, 1);
+        $this->assertSame(0, $r['nominal']);
+        $this->assertSame('gugur', $r['status']);
     }
 
     /**

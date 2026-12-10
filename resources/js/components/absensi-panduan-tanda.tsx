@@ -58,6 +58,20 @@ const DAFTAR_KODE_STATUS: ItemKode[] = [
         kelas: 'bg-sky-50 text-sky-900 border-sky-200 dark:bg-sky-950/50 dark:text-sky-200 dark:border-sky-900',
     },
     {
+        kode: 'SD',
+        nama: 'Sakit (Surat Dokter)',
+        deskripsi:
+            'Izin sakit yang disertai surat keterangan dokter. Memengaruhi insentif kehadiran (insentif gugur).',
+        kelas: 'bg-purple-50 text-purple-900 border-purple-200 dark:bg-purple-950/50 dark:text-purple-200 dark:border-purple-900',
+    },
+    {
+        kode: 'ST',
+        nama: 'Sakit (Tanpa Surat)',
+        deskripsi:
+            'Izin sakit tanpa surat keterangan dokter. Memengaruhi insentif kehadiran (insentif gugur).',
+        kelas: 'bg-pink-50 text-pink-900 border-pink-200 dark:bg-pink-950/50 dark:text-pink-200 dark:border-pink-900',
+    },
+    {
         kode: 'L',
         nama: 'Libur',
         deskripsi:
@@ -299,6 +313,38 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                                                 240m)
                                             </span>
                                         </div>
+                                    </div>
+                                    <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">
+                                        <div className="font-medium text-foreground">
+                                            Ketentuan Insentif Kehadiran (Rp
+                                            150.000 / Periode 21–20):
+                                        </div>
+                                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                                            <li>
+                                                <strong>
+                                                    Penuh (Rp 150.000)
+                                                </strong>
+                                                : 0 pelanggaran atau toleransi
+                                                1&times; Telat &lt; 15m (1
+                                                poin).
+                                            </li>
+                                            <li>
+                                                <strong>
+                                                    Potong 50% (Rp 75.000)
+                                                </strong>
+                                                : 2 poin — yaitu 2&times; Telat
+                                                &lt; 15m, atau 1&times; Telat
+                                                &ge; 15m (setara 2&times;), atau
+                                                1&times; Plg Cepat &lt; 4j
+                                                (setara 2&times;).
+                                            </li>
+                                            <li>
+                                                <strong>Gugur (Rp 0)</strong>:
+                                                &ge; 3 poin, atau minimal
+                                                1&times; Plg Cepat &ge; 4j,
+                                                Sakit (SD/ST), maupun Alpha.
+                                            </li>
+                                        </ul>
                                     </div>
                                 </div>
                             </div>
