@@ -9,6 +9,7 @@ use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\PengajuanCuti;
 use App\Models\Shift;
 use App\Services\Absensi\AbsensiRekonsiliasiService;
@@ -383,5 +384,98 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame('2026-12-24 18:24:00', $b24['jam_masuk']);
         $this->assertSame('2026-12-25 07:30:00', $b24['jam_pulang']);
         $this->assertSame(StatusAbsensi::Hadir->value, $b24['status']);
+    }
+
+    public function test_lembur_minggu_shift_3_dilanjutkan_senin_shift_3_berpasangan_lengkap(): void
+    {
+        $shiftMalam = Shift::factory()->create([
+            'nama_shift' => 'Shift Malam',
+            'jam_mulai' => '23:00',
+            'jam_selesai' => '07:30',
+        ]);
+
+        // Karyawan A: Minggu 01 Nov lembur Shift 3 (TANPA JadwalShift & TANPA record Lembur),
+        // Senin 02 Nov terjadwal Shift Malam.
+        $kTanpaLembur = Karyawan::factory()->create(['nip' => 'K-0080', 'nama' => 'Operator Lembur Minggu']);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $kTanpaLembur->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-02',
+        ]);
+
+        // Karyawan B: Minggu 01 Nov ada record Lembur Shift Malam, tapi lupa scan masuk malam (hanya pulang 07:48),
+        // Senin 02 Nov terjadwal Shift Malam (masuk 22:43, pulang 07:53 tgl 3).
+        $kDenganLembur = Karyawan::factory()->create(['nip' => 'K-0081', 'nama' => 'Operator Lembur Lupa Masuk']);
+        Lembur::factory()->create([
+            'karyawan_id' => $kDenganLembur->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-01',
+        ]);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $kDenganLembur->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-02',
+        ]);
+
+        // Karyawan C: File export baru dimulai tgl 02 Nov (tgl 01 tidak ada & tidak ada record Lembur),
+        // sehingga 02 Nov memiliki scan pulang nyasar 07:48 + masuk asli 22:43 + pulang 03 Nov 07:53.
+        $kAwalPeriode = Karyawan::factory()->create(['nip' => 'K-0082', 'nama' => 'Operator Awal Periode']);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $kAwalPeriode->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-02',
+        ]);
+
+        $matched = [
+            // Karyawan A (persis kasus user: Minggu 22:30 -> Senin 07:48, Senin 22:43 -> Selasa 07:53)
+            ['karyawan' => $kTanpaLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '80', 'nama' => 'Op A', 'tanggal' => '2026-11-01', 'waktu_scan' => '2026-11-01 22:30:00', 'status_io' => null]],
+            ['karyawan' => $kTanpaLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '80', 'nama' => 'Op A', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 07:48:00', 'status_io' => null]],
+            ['karyawan' => $kTanpaLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '80', 'nama' => 'Op A', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 22:43:00', 'status_io' => null]],
+            ['karyawan' => $kTanpaLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '80', 'nama' => 'Op A', 'tanggal' => '2026-11-03', 'waktu_scan' => '2026-11-03 07:53:00', 'status_io' => null]],
+
+            // Karyawan B (Lembur Minggu tercatat di tabel lemburs, lupa scan masuk Minggu)
+            ['karyawan' => $kDenganLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '81', 'nama' => 'Op B', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 07:48:00', 'status_io' => null]],
+            ['karyawan' => $kDenganLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '81', 'nama' => 'Op B', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 22:43:00', 'status_io' => null]],
+            ['karyawan' => $kDenganLembur, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '81', 'nama' => 'Op B', 'tanggal' => '2026-11-03', 'waktu_scan' => '2026-11-03 07:53:00', 'status_io' => null]],
+
+            // Karyawan C (awal periode tanpa konteks Minggu sama sekali)
+            ['karyawan' => $kAwalPeriode, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '82', 'nama' => 'Op C', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 07:48:00', 'status_io' => null]],
+            ['karyawan' => $kAwalPeriode, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '82', 'nama' => 'Op C', 'tanggal' => '2026-11-02', 'waktu_scan' => '2026-11-02 22:43:00', 'status_io' => null]],
+            ['karyawan' => $kAwalPeriode, 'sumber_cocok' => 'pin', 'record' => ['tipe' => 'log_scan', 'pin' => '82', 'nama' => 'Op C', 'tanggal' => '2026-11-03', 'waktu_scan' => '2026-11-03 07:53:00', 'status_io' => null]],
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byKey = collect($hasil['rows'])->keyBy(fn (array $r): string => $r['karyawan_id'].'|'.$r['tanggal']);
+
+        // Karyawan A: Minggu 01 Nov = 22:30 -> 07:48 (+1) Hadir; Senin 02 Nov = 22:43 -> 07:53 (+1) Hadir!
+        $a1 = $byKey[$kTanpaLembur->id.'|2026-11-01'];
+        $this->assertSame('2026-11-01 22:30:00', $a1['jam_masuk']);
+        $this->assertSame('2026-11-02 07:48:00', $a1['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $a1['status']);
+        $this->assertSame(558, $a1['durasi_kerja_menit']);
+
+        $a2 = $byKey[$kTanpaLembur->id.'|2026-11-02'];
+        $this->assertSame('2026-11-02 22:43:00', $a2['jam_masuk']);
+        $this->assertSame('2026-11-03 07:53:00', $a2['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $a2['status']);
+        $this->assertSame(550, $a2['durasi_kerja_menit']);
+
+        // Karyawan B: 07:48 ditarik ke Minggu 01 Nov (SK lupa masuk), Senin 02 Nov = 22:43 -> 07:53 (+1) Hadir
+        $b1 = $byKey[$kDenganLembur->id.'|2026-11-01'];
+        $this->assertNull($b1['jam_masuk']);
+        $this->assertSame('2026-11-02 07:48:00', $b1['jam_pulang']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $b1['status']);
+
+        $b2 = $byKey[$kDenganLembur->id.'|2026-11-02'];
+        $this->assertSame('2026-11-02 22:43:00', $b2['jam_masuk']);
+        $this->assertSame('2026-11-03 07:53:00', $b2['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $b2['status']);
+
+        // Karyawan C: pelindung Shift Malam mengabaikan 07:48 nyasar, Senin 02 Nov tetap 22:43 -> 07:53 (+1) Hadir
+        $c2 = $byKey[$kAwalPeriode->id.'|2026-11-02'];
+        $this->assertSame('2026-11-02 22:43:00', $c2['jam_masuk']);
+        $this->assertSame('2026-11-03 07:53:00', $c2['jam_pulang']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $c2['status']);
+        $this->assertSame(550, $c2['durasi_kerja_menit']);
     }
 }
