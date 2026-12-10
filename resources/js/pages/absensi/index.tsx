@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
+    Award,
     Download,
     Fingerprint,
     History,
@@ -43,6 +44,7 @@ import type {
     Departemen,
     ImportAbsensi,
     Karyawan,
+    KategoriInsentifAbsensi,
     KolomTanggalPeriode,
     ModePeriode,
     Paginated,
@@ -63,6 +65,10 @@ type Summary = {
     libur: number;
     alpha: number;
     konflik_cuti: number;
+    terlambat_lte_15: number;
+    terlambat_gt_15: number;
+    pulang_cepat_lte_4_jam: number;
+    pulang_cepat_gt_4_jam: number;
 };
 
 type Filters = {
@@ -72,6 +78,7 @@ type Filters = {
     status: string | null;
     merek_mesin: string | null;
     konflik_cuti: boolean;
+    kategori_insentif: KategoriInsentifAbsensi | null;
     mode_periode: ModePeriode;
     periode_bulan: number;
     periode_tahun: number;
@@ -86,6 +93,7 @@ type FilterForm = {
     status: string;
     merek_mesin: string;
     konflik_cuti: boolean;
+    kategori_insentif: '' | KategoriInsentifAbsensi;
     mode_periode: ModePeriode;
     periode_bulan: number;
     periode_tahun: number;
@@ -115,7 +123,10 @@ type PageProps = {
     departemenTerkunciId: number | null;
 };
 
-type ActiveTab = 'matriks' | 'harian' | 'riwayat';
+type ActiveTab = 'matriks' | 'insentif' | 'harian' | 'riwayat';
+
+const BATAS_TELAT_RINGAN_MENIT = 15;
+const BATAS_PULANG_CEPAT_RINGAN_MENIT = 240;
 
 const KODE_STATUS: Record<StatusAbsensi, string> = {
     hadir: 'H',
@@ -245,11 +256,21 @@ function buatTooltipSel(
     }
 
     if (sel.menit_terlambat > 0) {
-        bagian.push(`Terlambat: ${sel.menit_terlambat} menit`);
+        const ketTelat =
+            sel.menit_terlambat > BATAS_TELAT_RINGAN_MENIT
+                ? '> 15 mnt'
+                : '≤ 15 mnt';
+        bagian.push(`Terlambat: ${sel.menit_terlambat} menit (${ketTelat})`);
     }
 
     if (sel.menit_pulang_cepat > 0) {
-        bagian.push(`Pulang cepat: ${sel.menit_pulang_cepat} menit`);
+        const ketPc =
+            sel.menit_pulang_cepat > BATAS_PULANG_CEPAT_RINGAN_MENIT
+                ? '> 4 jam'
+                : '≤ 4 jam';
+        bagian.push(
+            `Pulang cepat: ${formatDurasi(sel.menit_pulang_cepat)} (${sel.menit_pulang_cepat} mnt · ${ketPc})`,
+        );
     }
 
     if (sel.konflik_cuti) {
@@ -296,6 +317,7 @@ export default function AbsensiIndex() {
         status: filters.status ?? '',
         merek_mesin: filters.merek_mesin ?? '',
         konflik_cuti: filters.konflik_cuti ?? false,
+        kategori_insentif: filters.kategori_insentif ?? '',
         mode_periode: filters.mode_periode ?? 'bulanan',
         periode_bulan: filters.periode_bulan,
         periode_tahun: filters.periode_tahun,
@@ -343,6 +365,10 @@ export default function AbsensiIndex() {
 
         if (f.konflik_cuti) {
             params.konflik_cuti = '1';
+        }
+
+        if (f.kategori_insentif) {
+            params.kategori_insentif = f.kategori_insentif;
         }
 
         return params;
@@ -397,6 +423,7 @@ export default function AbsensiIndex() {
             status: '',
             merek_mesin: '',
             konflik_cuti: false,
+            kategori_insentif: '',
             mode_periode: 'bulanan',
             periode_bulan: bulan,
             periode_tahun: tahun,
@@ -410,6 +437,7 @@ export default function AbsensiIndex() {
             ...form,
             status: form.status === status ? '' : status,
             konflik_cuti: false,
+            kategori_insentif: '',
         });
     };
 
@@ -417,7 +445,27 @@ export default function AbsensiIndex() {
         applyFilters({
             ...form,
             status: '',
+            kategori_insentif: '',
             konflik_cuti: !form.konflik_cuti,
+        });
+    };
+
+    const toggleQuickInsentif = (kategori: KategoriInsentifAbsensi) => {
+        applyFilters({
+            ...form,
+            status: '',
+            konflik_cuti: false,
+            kategori_insentif:
+                form.kategori_insentif === kategori ? '' : kategori,
+        });
+    };
+
+    const lihatHarianKaryawan = (baris: BarisMatriksAbsensi) => {
+        setActiveTab('harian');
+        applyFilters({
+            ...form,
+            search: baris.nip,
+            karyawan_id: String(baris.karyawan_id),
         });
     };
 
@@ -522,9 +570,42 @@ export default function AbsensiIndex() {
     const filterAktif =
         form.search.trim() !== '' ||
         (departemenTerkunciId === null && form.departemen_id !== '') ||
+        form.karyawan_id !== '' ||
         form.status !== '' ||
         form.merek_mesin !== '' ||
-        form.konflik_cuti;
+        form.konflik_cuti ||
+        form.kategori_insentif !== '';
+
+    const totalRekapInsentif = matriksAbsensi.reduce(
+        (acc, b) => ({
+            hadir: acc.hadir + b.hadir,
+            terlambat_lte_15: acc.terlambat_lte_15 + b.terlambat_lte_15,
+            terlambat_gt_15: acc.terlambat_gt_15 + b.terlambat_gt_15,
+            total_menit_terlambat:
+                acc.total_menit_terlambat + b.total_menit_terlambat,
+            pulang_cepat_lte_4_jam:
+                acc.pulang_cepat_lte_4_jam + b.pulang_cepat_lte_4_jam,
+            pulang_cepat_gt_4_jam:
+                acc.pulang_cepat_gt_4_jam + b.pulang_cepat_gt_4_jam,
+            total_menit_pulang_cepat:
+                acc.total_menit_pulang_cepat + b.total_menit_pulang_cepat,
+            scan_tidak_lengkap: acc.scan_tidak_lengkap + b.scan_tidak_lengkap,
+            cuti: acc.cuti + b.cuti,
+            alpha: acc.alpha + b.alpha,
+        }),
+        {
+            hadir: 0,
+            terlambat_lte_15: 0,
+            terlambat_gt_15: 0,
+            total_menit_terlambat: 0,
+            pulang_cepat_lte_4_jam: 0,
+            pulang_cepat_gt_4_jam: 0,
+            total_menit_pulang_cepat: 0,
+            scan_tidak_lengkap: 0,
+            cuti: 0,
+            alpha: 0,
+        },
+    );
 
     return (
         <>
@@ -619,6 +700,21 @@ export default function AbsensiIndex() {
                             <button
                                 type="button"
                                 role="tab"
+                                aria-selected={activeTab === 'insentif'}
+                                onClick={() => setActiveTab('insentif')}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors',
+                                    activeTab === 'insentif'
+                                        ? 'bg-background text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                )}
+                            >
+                                <Award className="size-3.5" />
+                                Rekap Insentif ({matriksAbsensi.length})
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
                                 aria-selected={activeTab === 'harian'}
                                 onClick={() => setActiveTab('harian')}
                                 className={cn(
@@ -665,6 +761,7 @@ export default function AbsensiIndex() {
                                             setForm((prev) => ({
                                                 ...prev,
                                                 search: e.target.value,
+                                                karyawan_id: '',
                                             }))
                                         }
                                         className="h-8 pl-8 text-xs"
@@ -702,6 +799,7 @@ export default function AbsensiIndex() {
                                             ...form,
                                             status: e.target.value,
                                             konflik_cuti: false,
+                                            kategori_insentif: '',
                                         })
                                     }
                                     className="h-8 text-xs lg:w-44"
@@ -769,11 +867,14 @@ export default function AbsensiIndex() {
                                             ...form,
                                             status: '',
                                             konflik_cuti: false,
+                                            kategori_insentif: '',
                                         })
                                     }
                                     className={cn(
                                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
-                                        !form.status && !form.konflik_cuti
+                                        !form.status &&
+                                            !form.konflik_cuti &&
+                                            !form.kategori_insentif
                                             ? 'border-primary bg-primary text-primary-foreground'
                                             : 'bg-muted/40 text-muted-foreground hover:bg-muted',
                                     )}
@@ -904,6 +1005,98 @@ export default function AbsensiIndex() {
                                         </span>
                                     </button>
                                 )}
+
+                                <span
+                                    aria-hidden="true"
+                                    className="mx-1 hidden h-4 w-px bg-border sm:inline-block"
+                                />
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                    Insentif:
+                                </span>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        toggleQuickInsentif('terlambat_lte_15')
+                                    }
+                                    title="Filter keterlambatan 1 s.d. 15 menit"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.kategori_insentif ===
+                                            'terlambat_lte_15'
+                                            ? 'border-amber-600 bg-amber-600 text-white'
+                                            : 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+                                    )}
+                                >
+                                    <span>Telat &le; 15m</span>
+                                    <span className="font-semibold">
+                                        {summary.terlambat_lte_15}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        toggleQuickInsentif('terlambat_gt_15')
+                                    }
+                                    title="Filter keterlambatan lebih dari 15 menit"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.kategori_insentif ===
+                                            'terlambat_gt_15'
+                                            ? 'border-orange-600 bg-orange-600 text-white'
+                                            : 'border-orange-300 bg-orange-50 text-orange-900 hover:bg-orange-100 dark:border-orange-900 dark:bg-orange-950/50 dark:text-orange-300',
+                                    )}
+                                >
+                                    <span>Telat &gt; 15m</span>
+                                    <span className="font-semibold">
+                                        {summary.terlambat_gt_15}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        toggleQuickInsentif(
+                                            'pulang_cepat_lte_4_jam',
+                                        )
+                                    }
+                                    title="Filter pulang cepat s.d. 4 jam (≤ 240 menit)"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.kategori_insentif ===
+                                            'pulang_cepat_lte_4_jam'
+                                            ? 'border-amber-600 bg-amber-600 text-white'
+                                            : 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+                                    )}
+                                >
+                                    <span>PC &le; 4j</span>
+                                    <span className="font-semibold">
+                                        {summary.pulang_cepat_lte_4_jam}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        toggleQuickInsentif(
+                                            'pulang_cepat_gt_4_jam',
+                                        )
+                                    }
+                                    title="Filter pulang cepat lebih dari 4 jam (> 240 menit)"
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                        form.kategori_insentif ===
+                                            'pulang_cepat_gt_4_jam'
+                                            ? 'border-rose-600 bg-rose-600 text-white'
+                                            : 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300',
+                                    )}
+                                >
+                                    <span>PC &gt; 4j</span>
+                                    <span className="font-semibold">
+                                        {summary.pulang_cepat_gt_4_jam}
+                                    </span>
+                                </button>
                             </div>
                         </>
                     )}
@@ -990,10 +1183,28 @@ export default function AbsensiIndex() {
                                                     H
                                                 </th>
                                                 <th
-                                                    className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-amber-700 dark:text-amber-400"
-                                                    title="Total Hari Terlambat"
+                                                    className="min-w-11 border-r px-1.5 py-2 text-center font-semibold text-amber-700 dark:text-amber-400"
+                                                    title="Jumlah Hari Terlambat ≤ 15 menit"
                                                 >
-                                                    T
+                                                    T&le;15
+                                                </th>
+                                                <th
+                                                    className="min-w-11 border-r px-1.5 py-2 text-center font-semibold text-orange-700 dark:text-orange-400"
+                                                    title="Jumlah Hari Terlambat > 15 menit"
+                                                >
+                                                    T&gt;15
+                                                </th>
+                                                <th
+                                                    className="min-w-12 border-r px-1.5 py-2 text-center font-semibold text-amber-700 dark:text-amber-400"
+                                                    title="Jumlah Hari Pulang Cepat ≤ 4 jam (≤ 240 menit)"
+                                                >
+                                                    PC&le;4j
+                                                </th>
+                                                <th
+                                                    className="min-w-12 border-r px-1.5 py-2 text-center font-semibold text-rose-700 dark:text-rose-400"
+                                                    title="Jumlah Hari Pulang Cepat > 4 jam (> 240 menit)"
+                                                >
+                                                    PC&gt;4j
                                                 </th>
                                                 <th
                                                     className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-yellow-700 dark:text-yellow-400"
@@ -1155,7 +1366,40 @@ export default function AbsensiIndex() {
                                                             {baris.hadir}
                                                         </td>
                                                         <td className="border-r px-1.5 py-2 text-center text-amber-700 tabular-nums dark:text-amber-400">
-                                                            {baris.terlambat}
+                                                            {
+                                                                baris.terlambat_lte_15
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-1.5 py-2 text-center tabular-nums',
+                                                                baris.terlambat_gt_15 >
+                                                                    0
+                                                                    ? 'bg-orange-50/70 font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300'
+                                                                    : 'text-muted-foreground/60',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.terlambat_gt_15
+                                                            }
+                                                        </td>
+                                                        <td className="border-r px-1.5 py-2 text-center text-amber-700 tabular-nums dark:text-amber-400">
+                                                            {
+                                                                baris.pulang_cepat_lte_4_jam
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-1.5 py-2 text-center tabular-nums',
+                                                                baris.pulang_cepat_gt_4_jam >
+                                                                    0
+                                                                    ? 'bg-rose-50/70 font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300'
+                                                                    : 'text-muted-foreground/60',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.pulang_cepat_gt_4_jam
+                                                            }
                                                         </td>
                                                         <td className="border-r px-1.5 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
                                                             {
@@ -1179,7 +1423,268 @@ export default function AbsensiIndex() {
                     </div>
                 )}
 
-                {/* TAB 2: TABEL HARIAN DETAIL */}
+                {/* TAB 2: REKAP INSENTIF PER KARYAWAN */}
+                {activeTab === 'insentif' && (
+                    <div className="overflow-hidden rounded-lg border bg-card shadow-2xs">
+                        {matriksAbsensi.length === 0 ? (
+                            <div className="p-10 text-center text-sm text-muted-foreground">
+                                Belum ada data absensi untuk dihitung rekap
+                                insentif pada periode ini.
+                            </div>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+                                    <span>
+                                        Rekap Insentif{' '}
+                                        <strong className="text-foreground">
+                                            {matriksAbsensi.length} karyawan
+                                        </strong>{' '}
+                                        &middot; Batas Telat: &le;15 mnt vs
+                                        &gt;15 mnt &middot; Batas Pulang Cepat:
+                                        &le;4 jam vs &gt;4 jam
+                                    </span>
+                                    <span>
+                                        Klik nama karyawan untuk audit detail
+                                        harian
+                                    </span>
+                                </div>
+                                <div className="max-h-[68vh] overflow-auto">
+                                    <table className="w-full border-collapse text-left text-xs">
+                                        <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+                                            <tr className="border-b text-[11px] text-muted-foreground">
+                                                <th className="w-10 border-r px-2.5 py-2.5 text-center font-semibold">
+                                                    No
+                                                </th>
+                                                <th className="min-w-52 border-r px-3 py-2.5 font-semibold">
+                                                    Karyawan (NPK)
+                                                </th>
+                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-400">
+                                                    Hadir
+                                                </th>
+                                                <th className="border-r bg-amber-50/60 px-2.5 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                    Telat &le; 15m
+                                                </th>
+                                                <th className="border-r bg-orange-50/70 px-2.5 py-2.5 text-center font-semibold text-orange-800 dark:bg-orange-950/30 dark:text-orange-300">
+                                                    Telat &gt; 15m
+                                                </th>
+                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold">
+                                                    Total Telat
+                                                </th>
+                                                <th className="border-r bg-amber-50/60 px-2.5 py-2.5 text-center font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                                                    Plg Cepat &le; 4j
+                                                </th>
+                                                <th className="border-r bg-rose-50/70 px-2.5 py-2.5 text-center font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+                                                    Plg Cepat &gt; 4j
+                                                </th>
+                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold">
+                                                    Total Plg Cepat
+                                                </th>
+                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-yellow-700 dark:text-yellow-400">
+                                                    Scan Kurang
+                                                </th>
+                                                <th className="border-r px-2.5 py-2.5 text-center font-semibold text-sky-700 dark:text-sky-400">
+                                                    Cuti
+                                                </th>
+                                                <th className="px-2.5 py-2.5 text-center font-semibold text-red-700 dark:text-red-400">
+                                                    Alpha
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y">
+                                            {matriksAbsensi.map(
+                                                (baris, idx) => (
+                                                    <tr
+                                                        key={baris.karyawan_id}
+                                                        className="hover:bg-muted/30"
+                                                    >
+                                                        <td className="border-r px-2.5 py-2 text-center font-mono text-[11px] text-muted-foreground tabular-nums">
+                                                            {idx + 1}
+                                                        </td>
+                                                        <td className="border-r px-3 py-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    lihatHarianKaryawan(
+                                                                        baris,
+                                                                    )
+                                                                }
+                                                                className="text-left hover:underline"
+                                                            >
+                                                                <div className="font-medium text-foreground">
+                                                                    {baris.nama}
+                                                                </div>
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    <span className="font-mono font-medium text-foreground/80">
+                                                                        {
+                                                                            baris.nip
+                                                                        }
+                                                                    </span>
+                                                                    {baris.pin_absensi &&
+                                                                        ` · PIN ${baris.pin_absensi}`}{' '}
+                                                                    &middot;{' '}
+                                                                    {
+                                                                        baris.departemen
+                                                                    }
+                                                                </div>
+                                                            </button>
+                                                        </td>
+                                                        <td className="border-r px-2.5 py-2 text-center font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                            {baris.hadir}
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                baris.terlambat_lte_15 >
+                                                                    0
+                                                                    ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.terlambat_lte_15
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                baris.terlambat_gt_15 >
+                                                                    0
+                                                                    ? 'bg-orange-50/70 font-semibold text-orange-800 dark:bg-orange-950/35 dark:text-orange-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.terlambat_gt_15
+                                                            }
+                                                        </td>
+                                                        <td className="border-r px-2.5 py-2 text-center whitespace-nowrap text-muted-foreground tabular-nums">
+                                                            {baris.total_menit_terlambat >
+                                                            0
+                                                                ? `${baris.total_menit_terlambat} mnt`
+                                                                : '—'}
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                baris.pulang_cepat_lte_4_jam >
+                                                                    0
+                                                                    ? 'bg-amber-50/40 font-medium text-amber-800 dark:bg-amber-950/20 dark:text-amber-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.pulang_cepat_lte_4_jam
+                                                            }
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'border-r px-2.5 py-2 text-center tabular-nums',
+                                                                baris.pulang_cepat_gt_4_jam >
+                                                                    0
+                                                                    ? 'bg-rose-50/70 font-semibold text-rose-800 dark:bg-rose-950/35 dark:text-rose-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {
+                                                                baris.pulang_cepat_gt_4_jam
+                                                            }
+                                                        </td>
+                                                        <td className="border-r px-2.5 py-2 text-center whitespace-nowrap text-muted-foreground tabular-nums">
+                                                            {baris.total_menit_pulang_cepat >
+                                                            0
+                                                                ? formatDurasi(
+                                                                      baris.total_menit_pulang_cepat,
+                                                                  )
+                                                                : '—'}
+                                                        </td>
+                                                        <td className="border-r px-2.5 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                            {
+                                                                baris.scan_tidak_lengkap
+                                                            }
+                                                        </td>
+                                                        <td className="border-r px-2.5 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                            {baris.cuti}
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'px-2.5 py-2 text-center tabular-nums',
+                                                                baris.alpha > 0
+                                                                    ? 'bg-red-50/60 font-semibold text-red-700 dark:bg-red-950/30 dark:text-red-300'
+                                                                    : 'text-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {baris.alpha}
+                                                        </td>
+                                                    </tr>
+                                                ),
+                                            )}
+                                        </tbody>
+                                        <tfoot className="sticky bottom-0 border-t bg-muted/90 font-semibold backdrop-blur-xs">
+                                            <tr>
+                                                <td
+                                                    colSpan={2}
+                                                    className="border-r px-3 py-2 text-right text-[11px] tracking-wide text-muted-foreground uppercase"
+                                                >
+                                                    Total Keseluruhan
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-emerald-700 tabular-nums dark:text-emerald-400">
+                                                    {totalRekapInsentif.hadir}
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                    {
+                                                        totalRekapInsentif.terlambat_lte_15
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-orange-800 tabular-nums dark:text-orange-300">
+                                                    {
+                                                        totalRekapInsentif.terlambat_gt_15
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center whitespace-nowrap tabular-nums">
+                                                    {totalRekapInsentif.total_menit_terlambat >
+                                                    0
+                                                        ? `${totalRekapInsentif.total_menit_terlambat} mnt`
+                                                        : '—'}
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-amber-800 tabular-nums dark:text-amber-300">
+                                                    {
+                                                        totalRekapInsentif.pulang_cepat_lte_4_jam
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-rose-800 tabular-nums dark:text-rose-300">
+                                                    {
+                                                        totalRekapInsentif.pulang_cepat_gt_4_jam
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center whitespace-nowrap tabular-nums">
+                                                    {totalRekapInsentif.total_menit_pulang_cepat >
+                                                    0
+                                                        ? formatDurasi(
+                                                              totalRekapInsentif.total_menit_pulang_cepat,
+                                                          )
+                                                        : '—'}
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-yellow-700 tabular-nums dark:text-yellow-400">
+                                                    {
+                                                        totalRekapInsentif.scan_tidak_lengkap
+                                                    }
+                                                </td>
+                                                <td className="border-r px-2.5 py-2 text-center text-sky-700 tabular-nums dark:text-sky-400">
+                                                    {totalRekapInsentif.cuti}
+                                                </td>
+                                                <td className="px-2.5 py-2 text-center text-red-700 tabular-nums dark:text-red-400">
+                                                    {totalRekapInsentif.alpha}
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 3: TABEL HARIAN DETAIL */}
                 {activeTab === 'harian' && (
                     <div className="space-y-3">
                         <div className="overflow-hidden rounded-lg border bg-card shadow-2xs">
@@ -1321,22 +1826,48 @@ export default function AbsensiIndex() {
                                                             />
                                                             {row.menit_terlambat >
                                                                 0 && (
-                                                                <span className="rounded bg-amber-100/70 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                                                <span
+                                                                    className={cn(
+                                                                        'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                                                                        row.menit_terlambat >
+                                                                            BATAS_TELAT_RINGAN_MENIT
+                                                                            ? 'bg-orange-100 text-orange-900 dark:bg-orange-950/70 dark:text-orange-300'
+                                                                            : 'bg-amber-100/70 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+                                                                    )}
+                                                                >
                                                                     +
                                                                     {
                                                                         row.menit_terlambat
                                                                     }
-                                                                    m telat
+                                                                    m telat (
+                                                                    {row.menit_terlambat >
+                                                                    BATAS_TELAT_RINGAN_MENIT
+                                                                        ? '>15m'
+                                                                        : '≤15m'}
+                                                                    )
                                                                 </span>
                                                             )}
                                                             {row.menit_pulang_cepat >
                                                                 0 && (
-                                                                <span className="rounded bg-orange-100/70 px-1.5 py-0.5 text-[11px] font-medium text-orange-800 dark:bg-orange-950/60 dark:text-orange-300">
+                                                                <span
+                                                                    className={cn(
+                                                                        'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                                                                        row.menit_pulang_cepat >
+                                                                            BATAS_PULANG_CEPAT_RINGAN_MENIT
+                                                                            ? 'bg-rose-100 text-rose-900 dark:bg-rose-950/70 dark:text-rose-300'
+                                                                            : 'bg-orange-100/70 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300',
+                                                                    )}
+                                                                >
                                                                     -
-                                                                    {
-                                                                        row.menit_pulang_cepat
-                                                                    }
-                                                                    m plg cepat
+                                                                    {formatDurasi(
+                                                                        row.menit_pulang_cepat,
+                                                                    )}{' '}
+                                                                    plg cepat (
+                                                                    {row.menit_pulang_cepat >
+                                                                    BATAS_PULANG_CEPAT_RINGAN_MENIT
+                                                                        ? '>4j'
+                                                                        : '≤4j'}
+                                                                    )
                                                                 </span>
                                                             )}
                                                             {row.konflik_cuti && (

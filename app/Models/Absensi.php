@@ -57,6 +57,36 @@ class Absensi extends Model
     /** @use HasFactory<AbsensiFactory> */
     use HasFactory;
 
+    /** Batas keterlambatan ringan (≤ 15 menit) vs berat (> 15 menit) untuk rekap insentif. */
+    public const BATAS_TELAT_RINGAN_MENIT = 15;
+
+    /** Batas pulang cepat ringan (≤ 4 jam / 240 menit) vs berat (> 4 jam) untuk rekap insentif. */
+    public const BATAS_PULANG_CEPAT_RINGAN_MENIT = 240;
+
+    /**
+     * Label kategori keterlambatan & pulang cepat untuk kebutuhan insentif.
+     *
+     * @return list<string>
+     */
+    public function labelKategoriInsentif(): array
+    {
+        $label = [];
+
+        if ($this->menit_terlambat > self::BATAS_TELAT_RINGAN_MENIT) {
+            $label[] = 'Telat > 15 mnt';
+        } elseif ($this->menit_terlambat > 0) {
+            $label[] = 'Telat ≤ 15 mnt';
+        }
+
+        if ($this->menit_pulang_cepat > self::BATAS_PULANG_CEPAT_RINGAN_MENIT) {
+            $label[] = 'Plg Cepat > 4 jam';
+        } elseif ($this->menit_pulang_cepat > 0) {
+            $label[] = 'Plg Cepat ≤ 4 jam';
+        }
+
+        return $label;
+    }
+
     /**
      * @return array<string, string>
      */

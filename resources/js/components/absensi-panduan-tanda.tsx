@@ -257,6 +257,43 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                                         </p>
                                     </div>
                                 </div>
+
+                                <div className="rounded-md border bg-background p-2">
+                                    <div className="mb-1.5 font-medium">
+                                        Kategori Rekap Insentif (Kolom Ringkasan
+                                        &amp; Tab Rekap Insentif)
+                                    </div>
+                                    <div className="grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                                                T≤15
+                                            </span>
+                                            <span>Telat 1 s.d. 15 menit</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex rounded border border-orange-300 bg-orange-50 px-1.5 py-0.5 font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-300">
+                                                T&gt;15
+                                            </span>
+                                            <span>Telat lebih dari 15 mnt</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                                                PC≤4j
+                                            </span>
+                                            <span>
+                                                Plg cepat s.d. 4 jam (≤ 240m)
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex rounded border border-rose-300 bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300">
+                                                PC&gt;4j
+                                            </span>
+                                            <span>
+                                                Plg cepat &gt; 4 jam (&gt; 240m)
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>

@@ -17,6 +17,7 @@ use App\Models\Shift;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\Concerns\InteractsWithKaryawan;
@@ -402,6 +403,136 @@ class AbsensiImportTest extends TestCase
                 ->where('matriksAbsensi.1.nip', 'K-10')
                 ->where('matriksAbsensi.2.nip', 'K-100')
             );
+    }
+
+    public function test_rekap_dan_filter_insentif_telat_15_menit_dan_pulang_cepat_4_jam(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-12', 'nama' => 'Andi Insentif']);
+
+        // 1) Telat tepat 15 menit → masuk kategori ≤ 15m
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-01',
+            'status' => StatusAbsensi::Terlambat,
+            'menit_terlambat' => 15,
+            'menit_pulang_cepat' => 0,
+        ]);
+
+        // 2) Telat 16 menit → masuk kategori > 15m
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-02',
+            'status' => StatusAbsensi::Terlambat,
+            'menit_terlambat' => 16,
+            'menit_pulang_cepat' => 0,
+        ]);
+
+        // 3) Pulang cepat tepat 4 jam (240 menit) → masuk kategori ≤ 4 jam
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'status' => StatusAbsensi::PulangCepat,
+            'menit_terlambat' => 0,
+            'menit_pulang_cepat' => 240,
+        ]);
+
+        // 4) Pulang cepat 4 jam 1 menit (241 menit) + telat 10 menit → masuk > 4 jam dan ≤ 15m
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-04',
+            'status' => StatusAbsensi::TerlambatPulangCepat,
+            'menit_terlambat' => 10,
+            'menit_pulang_cepat' => 241,
+        ]);
+
+        // Cek summary global + rekap per karyawan
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'bulanan',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('summary.terlambat_lte_15', 2)
+                ->where('summary.terlambat_gt_15', 1)
+                ->where('summary.pulang_cepat_lte_4_jam', 1)
+                ->where('summary.pulang_cepat_gt_4_jam', 1)
+                ->where('matriksAbsensi.0.terlambat_lte_15', 2)
+                ->where('matriksAbsensi.0.terlambat_gt_15', 1)
+                ->where('matriksAbsensi.0.total_menit_terlambat', 41)
+                ->where('matriksAbsensi.0.pulang_cepat_lte_4_jam', 1)
+                ->where('matriksAbsensi.0.pulang_cepat_gt_4_jam', 1)
+                ->where('matriksAbsensi.0.total_menit_pulang_cepat', 481)
+            );
+
+        // Cek filter cepat kategori_insentif untuk masing-masing batas
+        $ekspektasi = [
+            'terlambat_lte_15' => 2,
+            'terlambat_gt_15' => 1,
+            'pulang_cepat_lte_4_jam' => 1,
+            'pulang_cepat_gt_4_jam' => 1,
+        ];
+
+        foreach ($ekspektasi as $kategori => $jumlah) {
+            $this->actingAs($hrd)
+                ->get(route('absensi.index', [
+                    'mode_periode' => 'bulanan',
+                    'periode_bulan' => 12,
+                    'periode_tahun' => 2026,
+                    'kategori_insentif' => $kategori,
+                ]))
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->where('filters.kategori_insentif', $kategori)
+                    ->where('absensis.total', $jumlah)
+                );
+        }
+    }
+
+    public function test_export_excel_absensi_memuat_sheet_rekap_insentif_dan_detail_harian(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-20', 'nama' => 'Siti Export']);
+
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-05',
+            'status' => StatusAbsensi::TerlambatPulangCepat,
+            'menit_terlambat' => 25,
+            'menit_pulang_cepat' => 270,
+        ]);
+
+        $response = $this->actingAs($hrd)->get(route('absensi.export.excel', [
+            'mode_periode' => 'bulanan',
+            'periode_bulan' => 12,
+            'periode_tahun' => 2026,
+        ]));
+
+        $response->assertOk();
+        $file = $response->baseResponse->getFile();
+        $spreadsheet = IOFactory::load($file->getPathname());
+
+        $this->assertSame(['Rekap Insentif', 'Detail Harian'], $spreadsheet->getSheetNames());
+
+        $rekapSheet = $spreadsheet->getSheetByName('Rekap Insentif');
+        $this->assertNotNull($rekapSheet);
+        $this->assertSame('Telat ≤ 15 mnt', $rekapSheet->getCell('F1')->getValue());
+        $this->assertSame('Telat > 15 mnt', $rekapSheet->getCell('G1')->getValue());
+        $this->assertSame('Plg Cepat ≤ 4 jam', $rekapSheet->getCell('I1')->getValue());
+        $this->assertSame('Plg Cepat > 4 jam', $rekapSheet->getCell('J1')->getValue());
+        $this->assertEquals(0, $rekapSheet->getCell('F2')->getValue());
+        $this->assertEquals(1, $rekapSheet->getCell('G2')->getValue());
+        $this->assertEquals(0, $rekapSheet->getCell('I2')->getValue());
+        $this->assertEquals(1, $rekapSheet->getCell('J2')->getValue());
+
+        $detailSheet = $spreadsheet->getSheetByName('Detail Harian');
+        $this->assertNotNull($detailSheet);
+        $this->assertSame('Kategori Insentif', $detailSheet->getCell('K1')->getValue());
+        $this->assertSame('Telat > 15 mnt · Plg Cepat > 4 jam', $detailSheet->getCell('K2')->getValue());
+
+        $spreadsheet->disconnectWorksheets();
     }
 
     /**
