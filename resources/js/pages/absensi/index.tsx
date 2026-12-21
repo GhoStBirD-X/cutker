@@ -313,7 +313,12 @@ function buatTooltipSel(
     return bagian.join('\n');
 }
 
-type FormatSalinMatriks = 'jam' | 'jam_2_baris' | 'status' | 'lengkap';
+type FormatSalinMatriks =
+    | 'jam'
+    | 'jam_2_baris'
+    | 'jam_2_baris_terpisah'
+    | 'status'
+    | 'lengkap';
 
 function quoteTsvCell(nilai: string): string {
     if (
@@ -337,9 +342,7 @@ function formatNilaiSelSalin(
 
     const kode = KODE_STATUS[sel.status] ?? sel.status;
     const masuk = sel.jam_masuk ?? '—';
-    const pulang = sel.jam_pulang
-        ? `${sel.jam_pulang}${sel.lintas_hari ? ' (+1)' : ''}`
-        : '—';
+    const pulang = sel.jam_pulang ?? '—';
     const adaJam = Boolean(sel.jam_masuk || sel.jam_pulang);
 
     if (format === 'status') {
@@ -409,11 +412,13 @@ function buatTsvDariPilihan(
     }
 
     const hasilBaris: string[] = [];
+    const adalahDuaBarisBedaSel = format === 'jam_2_baris_terpisah';
 
     if (sertakanHeader) {
         const headerCols = [
             'NPK',
             'Nama Karyawan',
+            ...(adalahDuaBarisBedaSel ? ['Baris'] : []),
             ...kolomUrut.map((c) => {
                 const col = daftarTanggal[c];
 
@@ -425,6 +430,49 @@ function buatTsvDariPilihan(
 
     for (const r of barisUrut) {
         const baris = matriksAbsensi[r];
+
+        if (adalahDuaBarisBedaSel) {
+            const nilaiMasuk = kolomUrut.map((c) => {
+                if (!selTerpilih.has(`${r}:${c}`)) {
+                    return '';
+                }
+                const sel = baris.sel[daftarTanggal[c].tanggal];
+                if (!sel) {
+                    return '';
+                }
+                const adaJam = Boolean(sel.jam_masuk || sel.jam_pulang);
+                if (!adaJam) {
+                    return KODE_STATUS[sel.status] ?? sel.status;
+                }
+
+                return sel.jam_masuk ?? '';
+            });
+
+            const nilaiPulang = kolomUrut.map((c) => {
+                if (!selTerpilih.has(`${r}:${c}`)) {
+                    return '';
+                }
+                const sel = baris.sel[daftarTanggal[c].tanggal];
+                if (!sel) {
+                    return '';
+                }
+
+                return sel.jam_pulang ?? '';
+            });
+
+            const rowMasuk = sertakanHeader
+                ? [baris.nip, baris.nama, 'Masuk', ...nilaiMasuk]
+                : nilaiMasuk;
+            const rowPulang = sertakanHeader
+                ? [baris.nip, baris.nama, 'Pulang', ...nilaiPulang]
+                : nilaiPulang;
+
+            hasilBaris.push(rowMasuk.map(quoteTsvCell).join('\t'));
+            hasilBaris.push(rowPulang.map(quoteTsvCell).join('\t'));
+
+            continue;
+        }
+
         const nilaiSel = kolomUrut.map((c) => {
             if (!selTerpilih.has(`${r}:${c}`)) {
                 return '';
@@ -2089,8 +2137,13 @@ export default function AbsensiIndex() {
                                                 <option value="jam">
                                                     Jam (07:00 - 15:30)
                                                 </option>
+                                                <option value="jam_2_baris_terpisah">
+                                                    Jam 2 Baris Beda Sel
+                                                    (Masuk/Pulang)
+                                                </option>
                                                 <option value="jam_2_baris">
-                                                    Jam 2 Baris (Atas/Bawah)
+                                                    Jam 2 Baris 1 Sel
+                                                    (Atas/Bawah)
                                                 </option>
                                                 <option value="status">
                                                     Kode Status (H / T / SK)
