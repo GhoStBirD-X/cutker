@@ -6,12 +6,14 @@ import {
     Copy,
     Download,
     Fingerprint,
+    GripVertical,
     History,
     Link2,
     Lock,
     MousePointerClick,
     Pencil,
     PlusCircle,
+    Puzzle,
     RefreshCw,
     RotateCcw,
     Search,
@@ -517,6 +519,136 @@ export default function AbsensiIndex() {
     const [sertakanHeaderSalin, setSertakanHeaderSalin] = useState(true);
     const [baruDisalin, setBaruDisalin] = useState(false);
 
+    // State Mode Susun Puzzle (pisah Masuk & Pulang + seret / klik pindah antar kolom)
+    type SlotKeping = 'masuk' | 'pulang';
+    type KepingAktif = {
+        karyawan_id: number;
+        karyawan_nama: string;
+        sumber_id: number;
+        sumber_tanggal: string;
+        sumber_slot: SlotKeping;
+        jam_label: string;
+    };
+    const [modePuzzle, setModePuzzle] = useState(false);
+    const [kepingAktif, setKepingAktif] = useState<KepingAktif | null>(null);
+    const [targetHoverPuzzle, setTargetHoverPuzzle] = useState<string | null>(
+        null,
+    );
+    const [memindahKeping, setMemindahKeping] = useState(false);
+
+    const keluarModePuzzle = useCallback(() => {
+        setModePuzzle(false);
+        setKepingAktif(null);
+        setTargetHoverPuzzle(null);
+    }, []);
+
+    const eksekusiPindahKeping = useCallback(
+        (
+            keping: KepingAktif,
+            targetKaryawanId: number,
+            targetTanggal: string,
+            targetSlot: SlotKeping,
+        ) => {
+            if (memindahKeping) {
+                return;
+            }
+
+            if (keping.karyawan_id !== targetKaryawanId) {
+                toast.error(
+                    'Kepingan jam hanya bisa dipindahkan di baris karyawan yang sama.',
+                );
+                setKepingAktif(null);
+                setTargetHoverPuzzle(null);
+
+                return;
+            }
+
+            if (
+                keping.sumber_tanggal === targetTanggal &&
+                keping.sumber_slot === targetSlot
+            ) {
+                setKepingAktif(null);
+                setTargetHoverPuzzle(null);
+
+                return;
+            }
+
+            setMemindahKeping(true);
+            setTargetHoverPuzzle(null);
+
+            router.post(
+                AbsensiController.pindahKeping.url(),
+                {
+                    sumber_id: keping.sumber_id,
+                    sumber_slot: keping.sumber_slot,
+                    target_tanggal: targetTanggal,
+                    target_slot: targetSlot,
+                },
+                {
+                    preserveScroll: true,
+                    onFinish: () => {
+                        setMemindahKeping(false);
+                        setKepingAktif(null);
+                    },
+                },
+            );
+        },
+        [memindahKeping],
+    );
+
+    const klikSlotPuzzle = (
+        baris: BarisMatriksAbsensi,
+        tanggal: string,
+        slot: SlotKeping,
+        sel: SelAbsensiMatriks | undefined,
+    ) => {
+        if (!modePuzzle || memindahKeping) {
+            return;
+        }
+
+        const jamDiSlot =
+            slot === 'masuk' ? sel?.jam_masuk ?? null : sel?.jam_pulang ?? null;
+
+        // Jika sudah memegang 1 kepingan -> tempatkan/tukar ke slot yang diklik!
+        if (kepingAktif) {
+            if (
+                kepingAktif.karyawan_id === baris.karyawan_id &&
+                kepingAktif.sumber_tanggal === tanggal &&
+                kepingAktif.sumber_slot === slot
+            ) {
+                setKepingAktif(null);
+
+                return;
+            }
+
+            if (kepingAktif.karyawan_id === baris.karyawan_id) {
+                eksekusiPindahKeping(
+                    kepingAktif,
+                    baris.karyawan_id,
+                    tanggal,
+                    slot,
+                );
+
+                return;
+            }
+        }
+
+        // Belum memegang kepingan (atau klik baris karyawan lain): angkat kepingan bila slot terisi
+        if (sel && jamDiSlot) {
+            setKepingAktif({
+                karyawan_id: baris.karyawan_id,
+                karyawan_nama: baris.nama,
+                sumber_id: sel.id,
+                sumber_tanggal: tanggal,
+                sumber_slot: slot,
+                jam_label:
+                    slot === 'pulang' && sel.lintas_hari
+                        ? `${jamDiSlot} (+1)`
+                        : jamDiSlot,
+            });
+        }
+    };
+
     const ringkasanPilihan = useMemo(() => {
         const barisSet = new Set<number>();
         const kolomSet = new Set<number>();
@@ -588,7 +720,7 @@ export default function AbsensiIndex() {
     }, [seretState]);
 
     useEffect(() => {
-        if (!modePilih && selTerpilih.size === 0) {
+        if (!modePilih && selTerpilih.size === 0 && !modePuzzle && !kepingAktif) {
             return;
         }
 
@@ -611,14 +743,29 @@ export default function AbsensiIndex() {
                     void salinPilihanSekarang();
                 }
             } else if (e.key === 'Escape') {
-                keluarModePilih();
+                if (kepingAktif) {
+                    setKepingAktif(null);
+                    setTargetHoverPuzzle(null);
+                } else if (modePuzzle) {
+                    keluarModePuzzle();
+                } else {
+                    keluarModePilih();
+                }
             }
         };
 
         window.addEventListener('keydown', onKeyDown);
 
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [modePilih, selTerpilih.size, salinPilihanSekarang, keluarModePilih]);
+    }, [
+        modePilih,
+        selTerpilih.size,
+        modePuzzle,
+        kepingAktif,
+        salinPilihanSekarang,
+        keluarModePilih,
+        keluarModePuzzle,
+    ]);
 
     const buatBlokRentang = (
         r1: number,
@@ -1738,12 +1885,43 @@ export default function AbsensiIndex() {
                                         (urut NPK terkecil &rarr; terbesar)
                                     </span>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        {bisaKelola && !modePilih && (
-                                            <span className="hidden sm:inline">
-                                                Klik sel untuk edit / aksi
-                                                puzzle · Shift+Klik untuk pilih
-                                                &amp; salin
-                                            </span>
+                                        {bisaKelola &&
+                                            !modePilih &&
+                                            !modePuzzle && (
+                                                <span className="hidden lg:inline">
+                                                    Klik sel untuk edit ·
+                                                    Shift+Klik untuk pilih &amp;
+                                                    salin
+                                                </span>
+                                            )}
+                                        {bisaKelola && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={
+                                                    modePuzzle
+                                                        ? 'default'
+                                                        : 'outline'
+                                                }
+                                                className={cn(
+                                                    'h-7 gap-1.5 text-xs',
+                                                    modePuzzle &&
+                                                        'bg-indigo-600 text-white hover:bg-indigo-700',
+                                                )}
+                                                onClick={() => {
+                                                    if (modePuzzle) {
+                                                        keluarModePuzzle();
+                                                    } else {
+                                                        keluarModePilih();
+                                                        setModePuzzle(true);
+                                                    }
+                                                }}
+                                            >
+                                                <Puzzle className="size-3.5" />
+                                                {modePuzzle
+                                                    ? 'Mode Puzzle Aktif'
+                                                    : 'Susun Puzzle'}
+                                            </Button>
                                         )}
                                         <Button
                                             type="button"
@@ -1758,6 +1936,7 @@ export default function AbsensiIndex() {
                                                 if (modePilih) {
                                                     keluarModePilih();
                                                 } else {
+                                                    keluarModePuzzle();
                                                     setModePilih(true);
                                                 }
                                             }}
@@ -1769,6 +1948,93 @@ export default function AbsensiIndex() {
                                         </Button>
                                     </div>
                                 </div>
+
+                                {modePuzzle && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-indigo-50/85 px-3.5 py-2 text-xs dark:bg-indigo-950/40">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Badge
+                                                variant="secondary"
+                                                className="gap-1 bg-indigo-600 text-white hover:bg-indigo-600"
+                                            >
+                                                <Puzzle className="size-3" />
+                                                Susun Puzzle
+                                            </Badge>
+                                            {memindahKeping ? (
+                                                <span className="inline-flex items-center gap-1.5 font-medium text-indigo-950 dark:text-indigo-100">
+                                                    <Spinner className="size-3.5" />
+                                                    Memindahkan &amp; menghitung
+                                                    ulang...
+                                                </span>
+                                            ) : kepingAktif ? (
+                                                <span className="text-indigo-950 dark:text-indigo-100">
+                                                    Memegang{' '}
+                                                    <strong className="rounded bg-indigo-600/15 px-1.5 py-0.5 font-mono">
+                                                        {kepingAktif.jam_label}
+                                                    </strong>{' '}
+                                                    ({kepingAktif.karyawan_nama}{' '}
+                                                    &middot;{' '}
+                                                    {formatDate(
+                                                        kepingAktif.sumber_tanggal,
+                                                    )}{' '}
+                                                    &middot;{' '}
+                                                    {kepingAktif.sumber_slot ===
+                                                    'masuk'
+                                                        ? 'Masuk'
+                                                        : 'Pulang'}
+                                                    ) — klik slot{' '}
+                                                    <strong>M</strong> /{' '}
+                                                    <strong>P</strong> di
+                                                    tanggal tujuan pada baris
+                                                    yang sama
+                                                </span>
+                                            ) : (
+                                                <span className="text-indigo-950/90 dark:text-indigo-100/90">
+                                                    Slot{' '}
+                                                    <strong>Masuk (M)</strong>{' '}
+                                                    dan{' '}
+                                                    <strong>Pulang (P)</strong>{' '}
+                                                    terpisah.{' '}
+                                                    <strong>Seret</strong>{' '}
+                                                    kepingan jam ke kolom/slot
+                                                    mana saja (atau{' '}
+                                                    <strong>klik</strong>{' '}
+                                                    kepingan lalu klik slot
+                                                    tujuan). Hasil otomatis
+                                                    dikunci.
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                            {kepingAktif && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 bg-background text-xs"
+                                                    onClick={() => {
+                                                        setKepingAktif(null);
+                                                        setTargetHoverPuzzle(
+                                                            null,
+                                                        );
+                                                    }}
+                                                >
+                                                    Batal Pegang (Esc)
+                                                </Button>
+                                            )}
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-7 gap-1 text-xs"
+                                                onClick={keluarModePuzzle}
+                                            >
+                                                <X className="size-3.5" />
+                                                Selesai
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
 
                                 {(modePilih || selTerpilih.size > 0) && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-blue-50/80 px-3.5 py-2 text-xs dark:bg-blue-950/35">
@@ -1912,7 +2178,8 @@ export default function AbsensiIndex() {
                                 <div
                                     className={cn(
                                         'max-h-[68vh] overflow-auto',
-                                        modePilih && 'select-none',
+                                        (modePilih || modePuzzle) &&
+                                            'select-none',
                                     )}
                                 >
                                     <table className="w-full border-collapse text-left text-xs">
@@ -2023,10 +2290,21 @@ export default function AbsensiIndex() {
                                         </thead>
                                         <tbody className="divide-y">
                                             {matriksAbsensi.map(
-                                                (baris, idx) => (
+                                                (baris, idx) => {
+                                                    const barisLainSaatPegang =
+                                                        modePuzzle &&
+                                                        kepingAktif !== null &&
+                                                        kepingAktif.karyawan_id !==
+                                                            baris.karyawan_id;
+
+                                                    return (
                                                     <tr
                                                         key={baris.karyawan_id}
-                                                        className="group hover:bg-muted/30"
+                                                        className={cn(
+                                                            'group hover:bg-muted/30',
+                                                            barisLainSaatPegang &&
+                                                                'opacity-45',
+                                                        )}
                                                     >
                                                         <td
                                                             onClick={() =>
@@ -2082,6 +2360,264 @@ export default function AbsensiIndex() {
                                                                     selTerpilih.has(
                                                                         `${idx}:${colIdx}`,
                                                                     );
+
+                                                                if (modePuzzle) {
+                                                                    const kodePuzzle =
+                                                                        sel
+                                                                            ? (KODE_STATUS[
+                                                                                  sel
+                                                                                      .status
+                                                                              ] ??
+                                                                              '?')
+                                                                            : null;
+
+                                                                    const renderSlotPuzzle = (
+                                                                        slot: SlotKeping,
+                                                                    ) => {
+                                                                        const jamVal =
+                                                                            slot ===
+                                                                            'masuk'
+                                                                                ? sel?.jam_masuk ??
+                                                                                  null
+                                                                                : sel?.jam_pulang ??
+                                                                                  null;
+                                                                        const kunciSlot = `${baris.karyawan_id}:${col.tanggal}:${slot}`;
+                                                                        const adalahKepingDipegang =
+                                                                            kepingAktif !==
+                                                                                null &&
+                                                                            kepingAktif.karyawan_id ===
+                                                                                baris.karyawan_id &&
+                                                                            kepingAktif.sumber_tanggal ===
+                                                                                col.tanggal &&
+                                                                            kepingAktif.sumber_slot ===
+                                                                                slot;
+                                                                        const bolehJadiTarget =
+                                                                            kepingAktif !==
+                                                                                null &&
+                                                                            kepingAktif.karyawan_id ===
+                                                                                baris.karyawan_id &&
+                                                                            !adalahKepingDipegang;
+                                                                        const sedangHover =
+                                                                            targetHoverPuzzle ===
+                                                                                kunciSlot &&
+                                                                            bolehJadiTarget;
+
+                                                                        return (
+                                                                            <div
+                                                                                key={
+                                                                                    slot
+                                                                                }
+                                                                                draggable={Boolean(
+                                                                                    sel &&
+                                                                                        jamVal &&
+                                                                                        !memindahKeping,
+                                                                                )}
+                                                                                onDragStart={(
+                                                                                    e,
+                                                                                ) => {
+                                                                                    if (
+                                                                                        !sel ||
+                                                                                        !jamVal
+                                                                                    ) {
+                                                                                        e.preventDefault();
+
+                                                                                        return;
+                                                                                    }
+                                                                                    e.dataTransfer.effectAllowed =
+                                                                                        'move';
+                                                                                    e.dataTransfer.setData(
+                                                                                        'text/plain',
+                                                                                        kunciSlot,
+                                                                                    );
+                                                                                    setKepingAktif(
+                                                                                        {
+                                                                                            karyawan_id:
+                                                                                                baris.karyawan_id,
+                                                                                            karyawan_nama:
+                                                                                                baris.nama,
+                                                                                            sumber_id:
+                                                                                                sel.id,
+                                                                                            sumber_tanggal:
+                                                                                                col.tanggal,
+                                                                                            sumber_slot:
+                                                                                                slot,
+                                                                                            jam_label:
+                                                                                                slot ===
+                                                                                                    'pulang' &&
+                                                                                                sel.lintas_hari
+                                                                                                    ? `${jamVal} (+1)`
+                                                                                                    : jamVal,
+                                                                                        },
+                                                                                    );
+                                                                                }}
+                                                                                onDragEnd={() => {
+                                                                                    setKepingAktif(
+                                                                                        null,
+                                                                                    );
+                                                                                    setTargetHoverPuzzle(
+                                                                                        null,
+                                                                                    );
+                                                                                }}
+                                                                                onDragOver={(
+                                                                                    e,
+                                                                                ) => {
+                                                                                    if (
+                                                                                        !bolehJadiTarget
+                                                                                    ) {
+                                                                                        return;
+                                                                                    }
+                                                                                    e.preventDefault();
+                                                                                    e.dataTransfer.dropEffect =
+                                                                                        'move';
+                                                                                    if (
+                                                                                        targetHoverPuzzle !==
+                                                                                        kunciSlot
+                                                                                    ) {
+                                                                                        setTargetHoverPuzzle(
+                                                                                            kunciSlot,
+                                                                                        );
+                                                                                    }
+                                                                                }}
+                                                                                onDragLeave={() => {
+                                                                                    if (
+                                                                                        targetHoverPuzzle ===
+                                                                                        kunciSlot
+                                                                                    ) {
+                                                                                        setTargetHoverPuzzle(
+                                                                                            null,
+                                                                                        );
+                                                                                    }
+                                                                                }}
+                                                                                onDrop={(
+                                                                                    e,
+                                                                                ) => {
+                                                                                    e.preventDefault();
+                                                                                    if (
+                                                                                        !kepingAktif ||
+                                                                                        !bolehJadiTarget
+                                                                                    ) {
+                                                                                        return;
+                                                                                    }
+                                                                                    eksekusiPindahKeping(
+                                                                                        kepingAktif,
+                                                                                        baris.karyawan_id,
+                                                                                        col.tanggal,
+                                                                                        slot,
+                                                                                    );
+                                                                                }}
+                                                                                onClick={() =>
+                                                                                    klikSlotPuzzle(
+                                                                                        baris,
+                                                                                        col.tanggal,
+                                                                                        slot,
+                                                                                        sel,
+                                                                                    )
+                                                                                }
+                                                                                title={
+                                                                                    jamVal
+                                                                                        ? `${slot === 'masuk' ? 'Masuk' : 'Pulang'} ${jamVal}${slot === 'pulang' && sel?.lintas_hari ? ' (+1)' : ''} — seret atau klik untuk memindahkan ke slot/tanggal lain`
+                                                                                        : bolehJadiTarget
+                                                                                          ? `Lepas / klik di sini untuk menaruh ${kepingAktif?.jam_label} sebagai ${slot === 'masuk' ? 'Masuk' : 'Pulang'} (${formatDate(col.tanggal)})`
+                                                                                          : `Slot ${slot === 'masuk' ? 'Masuk' : 'Pulang'} kosong`
+                                                                                }
+                                                                                className={cn(
+                                                                                    'flex items-center justify-between gap-0.5 rounded border px-1 py-0.5 font-mono text-[9px] leading-none transition-all',
+                                                                                    jamVal
+                                                                                        ? slot ===
+                                                                                          'masuk'
+                                                                                            ? 'cursor-grab border-emerald-300/90 bg-white/95 text-emerald-950 shadow-[0_1px_1px_rgba(0,0,0,0.06)] active:cursor-grabbing dark:border-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-100'
+                                                                                            : 'cursor-grab border-sky-300/90 bg-white/95 text-sky-950 shadow-[0_1px_1px_rgba(0,0,0,0.06)] active:cursor-grabbing dark:border-sky-800 dark:bg-sky-950/80 dark:text-sky-100'
+                                                                                        : 'border-dashed border-muted-foreground/30 bg-background/50 text-muted-foreground/55',
+                                                                                    adalahKepingDipegang &&
+                                                                                        'scale-[1.03] border-indigo-600 bg-indigo-100 ring-2 ring-indigo-500 dark:bg-indigo-900',
+                                                                                    bolehJadiTarget &&
+                                                                                        'cursor-pointer hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/70',
+                                                                                    sedangHover &&
+                                                                                        'scale-[1.06] border-indigo-600 bg-indigo-100 ring-2 ring-indigo-500 dark:bg-indigo-900',
+                                                                                )}
+                                                                            >
+                                                                                <span className="inline-flex items-center gap-0.5 font-sans text-[8px] font-bold opacity-65">
+                                                                                    {jamVal && (
+                                                                                        <GripVertical className="size-2 shrink-0" />
+                                                                                    )}
+                                                                                    {slot ===
+                                                                                    'masuk'
+                                                                                        ? 'M'
+                                                                                        : 'P'}
+                                                                                </span>
+                                                                                <span className="truncate font-semibold">
+                                                                                    {jamVal ??
+                                                                                        '—'}
+                                                                                </span>
+                                                                            </div>
+                                                                        );
+                                                                    };
+
+                                                                    return (
+                                                                        <td
+                                                                            key={
+                                                                                col.tanggal
+                                                                            }
+                                                                            className={cn(
+                                                                                'min-w-[4.4rem] border-r p-1 align-middle',
+                                                                                (col.is_weekend ||
+                                                                                    col.is_libur) &&
+                                                                                    'bg-red-50/30 dark:bg-red-950/10',
+                                                                            )}
+                                                                        >
+                                                                            <div
+                                                                                className={cn(
+                                                                                    'space-y-1 rounded-md border p-1',
+                                                                                    sel
+                                                                                        ? WARNA_SEL_MATRIKS[
+                                                                                              sel
+                                                                                                  .status
+                                                                                          ]
+                                                                                        : 'border-dashed border-border/60 bg-muted/20',
+                                                                                )}
+                                                                            >
+                                                                                <div className="flex items-center justify-between gap-0.5 px-0.5 text-[9px] leading-none">
+                                                                                    <span className="inline-flex items-center gap-0.5 font-bold">
+                                                                                        {sel?.terkunci_manual && (
+                                                                                            <Lock className="size-2 text-amber-700 dark:text-amber-300" />
+                                                                                        )}
+                                                                                        {kodePuzzle ??
+                                                                                            '·'}
+                                                                                        {sel?.lintas_hari && (
+                                                                                            <span className="rounded bg-indigo-600/15 px-0.5 text-[7px] font-bold text-indigo-800 dark:text-indigo-200">
+                                                                                                +1
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </span>
+                                                                                    {sel && (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={(
+                                                                                                e,
+                                                                                            ) => {
+                                                                                                e.stopPropagation();
+                                                                                                bukaEditDariSel(
+                                                                                                    baris,
+                                                                                                    sel,
+                                                                                                );
+                                                                                            }}
+                                                                                            title="Buka edit lengkap"
+                                                                                            className="rounded p-0.5 opacity-60 hover:bg-background/80 hover:opacity-100"
+                                                                                        >
+                                                                                            <Pencil className="size-2.5" />
+                                                                                        </button>
+                                                                                    )}
+                                                                                </div>
+                                                                                {renderSlotPuzzle(
+                                                                                    'masuk',
+                                                                                )}
+                                                                                {renderSlotPuzzle(
+                                                                                    'pulang',
+                                                                                )}
+                                                                            </div>
+                                                                        </td>
+                                                                    );
+                                                                }
 
                                                                 if (!sel) {
                                                                     return (
@@ -2239,12 +2775,12 @@ export default function AbsensiIndex() {
                                                                             </span>
                                                                             {(sel.jam_masuk ||
                                                                                 sel.jam_pulang) && (
-                                                                                <div className="mt-0.5 space-y-0 text-[9px] leading-[1.15] opacity-85">
-                                                                                    <div>
+                                                                                <div className="mt-0.5 w-full divide-y divide-current/15 text-[9px] leading-[1.2] opacity-85">
+                                                                                    <div className="pb-0.5">
                                                                                         {sel.jam_masuk ??
                                                                                             '—'}
                                                                                     </div>
-                                                                                    <div>
+                                                                                    <div className="pt-0.5">
                                                                                         {sel.jam_pulang ??
                                                                                             '—'}
                                                                                     </div>
@@ -2332,7 +2868,8 @@ export default function AbsensiIndex() {
                                                             {baris.alpha}
                                                         </td>
                                                     </tr>
-                                                ),
+                                                    );
+                                                },
                                             )}
                                         </tbody>
                                     </table>

@@ -8,6 +8,7 @@ use App\Exports\AbsensiExport;
 use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Absensi\AksiPuzzleAbsensiRequest;
+use App\Http\Requests\Absensi\PindahKepingAbsensiRequest;
 use App\Http\Requests\Absensi\SinkronkanAbsensiRequest;
 use App\Http\Requests\Absensi\StoreAbsensiRequest;
 use App\Http\Requests\Absensi\UpdateAbsensiRequest;
@@ -160,6 +161,37 @@ class AbsensiController extends Controller
             $pesan = $rekonsiliasi->jalankanAksiPuzzle(
                 $absensi,
                 (string) $request->validated('aksi'),
+            );
+        } catch (RuntimeException $e) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+
+            return back();
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $pesan,
+        ]);
+
+        return back();
+    }
+
+    public function pindahKeping(
+        PindahKepingAbsensiRequest $request,
+        AbsensiRekonsiliasiService $rekonsiliasi,
+    ): RedirectResponse {
+        $data = $request->validated();
+        $sumber = Absensi::query()->findOrFail((int) $data['sumber_id']);
+
+        try {
+            $pesan = $rekonsiliasi->pindahkanKepingScan(
+                $sumber,
+                (string) $data['sumber_slot'],
+                Carbon::parse((string) $data['target_tanggal'])->toDateString(),
+                (string) $data['target_slot'],
             );
         } catch (RuntimeException $e) {
             Inertia::flash('toast', [

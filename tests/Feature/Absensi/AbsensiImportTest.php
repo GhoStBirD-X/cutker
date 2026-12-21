@@ -1114,6 +1114,183 @@ class AbsensiImportTest extends TestCase
         $this->assertSame($shiftPagi->id > 0, true);
     }
 
+    public function test_pindah_keping_puzzle_antar_kolom_tanggal_slot_kosong_dan_tukar_slot_terisi(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $manager = $this->karyawanUser('manager');
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00225', 'nama' => 'Rudi Keping', 'pin_absensi' => '225']);
+        $batch = ImportAbsensi::factory()->create(['diimpor_oleh_id' => $hrd->id]);
+
+        // 1. Pindah keping lintas kolom: 08 Des 07:35 (masuk) -> 07 Des (pulang) melengkapi Shift Malam (+1)
+        $rowMalam = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-07',
+            'jam_masuk' => '2026-12-07 22:50:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-07 22:50:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+        $rowPagiNyasar = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-08',
+            'jam_masuk' => '2026-12-08 07:35:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-08 07:35:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        // Manager tidak boleh memindahkan keping puzzle
+        $this->actingAs($manager)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowPagiNyasar->id,
+                'sumber_slot' => 'masuk',
+                'target_tanggal' => '2026-12-07',
+                'target_slot' => 'pulang',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowPagiNyasar->id,
+                'sumber_slot' => 'masuk',
+                'target_tanggal' => '2026-12-07',
+                'target_slot' => 'pulang',
+            ])
+            ->assertRedirect();
+
+        $rowMalam->refresh();
+        $this->assertSame('2026-12-07 22:50:00', $rowMalam->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-08 07:35:00', $rowMalam->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftMalam->id, $rowMalam->shift_id);
+        $this->assertSame(StatusAbsensi::Hadir, $rowMalam->status);
+        $this->assertTrue($rowMalam->terkunci_manual);
+        $this->assertDatabaseMissing('absensis', ['id' => $rowPagiNyasar->id]);
+
+        // 2. Pindah keping di tanggal yang sama (masuk -> pulang)
+        $rowSama = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-01',
+            'jam_masuk' => '2026-12-01 23:36:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-01 23:36:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowSama->id,
+                'sumber_slot' => 'masuk',
+                'target_tanggal' => '2026-12-01',
+                'target_slot' => 'pulang',
+            ])
+            ->assertRedirect();
+
+        $rowSama->refresh();
+        $this->assertNull($rowSama->jam_masuk);
+        $this->assertSame('2026-12-01 23:36:00', $rowSama->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftSiang->id, $rowSama->shift_id);
+        $this->assertTrue($rowSama->terkunci_manual);
+
+        // 3. Pindah keping ke kolom tanggal yang benar-benar KOSONG (01 Des pulang -> 05 Des pulang)
+        $this->actingAs($hrd)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowSama->id,
+                'sumber_slot' => 'pulang',
+                'target_tanggal' => '2026-12-05',
+                'target_slot' => 'pulang',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('absensis', ['id' => $rowSama->id]);
+        $rowBaruKosong = Absensi::query()
+            ->where('karyawan_id', $karyawan->id)
+            ->whereDate('tanggal', '2026-12-05')
+            ->firstOrFail();
+        $this->assertNull($rowBaruKosong->jam_masuk);
+        $this->assertSame('2026-12-05 23:36:00', $rowBaruKosong->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertTrue($rowBaruKosong->terkunci_manual);
+
+        // 4. Tukar keping ketika slot tujuan SUDAH TERISI (tanpa kehilangan data)
+        $rowA = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-10',
+            'jam_masuk' => '2026-12-10 06:55:00',
+            'jam_pulang' => '2026-12-10 15:35:00',
+            'log_scan' => ['2026-12-10 06:55:00', '2026-12-10 15:35:00'],
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        $rowB = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-11',
+            'jam_masuk' => '2026-12-11 14:55:00',
+            'jam_pulang' => '2026-12-11 23:35:00',
+            'log_scan' => ['2026-12-11 14:55:00', '2026-12-11 23:35:00'],
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowA->id,
+                'sumber_slot' => 'masuk',
+                'target_tanggal' => '2026-12-11',
+                'target_slot' => 'masuk',
+            ])
+            ->assertRedirect();
+
+        $rowA->refresh();
+        $rowB->refresh();
+        $this->assertSame('2026-12-10 14:55:00', $rowA->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-10 15:35:00', $rowA->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertTrue($rowA->terkunci_manual);
+
+        $this->assertSame('2026-12-11 06:55:00', $rowB->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-11 23:35:00', $rowB->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertTrue($rowB->terkunci_manual);
+
+        // 5. Pisah pasangan lintas hari (+1) dengan memindah slot pulang ke kolom besok (slot masuk)
+        $rowLintas = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-14',
+            'jam_masuk' => '2026-12-14 17:35:00',
+            'jam_pulang' => '2026-12-15 07:58:00',
+            'log_scan' => ['2026-12-14 17:35:00', '2026-12-15 07:58:00'],
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.pindah-keping'), [
+                'sumber_id' => $rowLintas->id,
+                'sumber_slot' => 'pulang',
+                'target_tanggal' => '2026-12-15',
+                'target_slot' => 'masuk',
+            ])
+            ->assertRedirect();
+
+        $rowLintas->refresh();
+        $this->assertSame('2026-12-14 17:35:00', $rowLintas->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertNull($rowLintas->jam_pulang);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowLintas->status);
+
+        $rowBesokBaru = Absensi::query()
+            ->where('karyawan_id', $karyawan->id)
+            ->whereDate('tanggal', '2026-12-15')
+            ->firstOrFail();
+        $this->assertSame('2026-12-15 07:58:00', $rowBesokBaru->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertNull($rowBesokBaru->jam_pulang);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowBesokBaru->status);
+        $this->assertSame($shiftPagi->id > 0, true);
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

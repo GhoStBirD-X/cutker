@@ -656,6 +656,198 @@ class AbsensiRekonsiliasiService
     }
 
     /**
+     * Memindahkan (atau menukar jika slot tujuan sudah terisi) satu kepingan jam
+     * (`masuk` atau `pulang`) dari satu baris absensi ke slot `masuk`/`pulang` pada
+     * tanggal mana saja milik karyawan yang sama secara atomik, menghitung ulang
+     * status & shift pada kedua tanggal, serta mengunci hasilnya (`terkunci_manual = true`).
+     *
+     * @throws RuntimeException
+     */
+    public function pindahkanKepingScan(
+        Absensi $sumber,
+        string $sumberSlot,
+        string $targetTanggal,
+        string $targetSlot,
+    ): string {
+        return DB::transaction(function () use ($sumber, $sumberSlot, $targetTanggal, $targetSlot): string {
+            $sumber->loadMissing('importAbsensi:id,toleransi_terlambat_menit');
+            $karyawanId = $sumber->karyawan_id;
+            $sumberTanggal = $sumber->tanggal->toDateString();
+
+            if ($sumberTanggal === $targetTanggal && $sumberSlot === $targetSlot) {
+                return 'Posisi kepingan jam tidak berubah.';
+            }
+
+            $scanDipindah = $sumberSlot === 'masuk' ? $sumber->jam_masuk : $sumber->jam_pulang;
+            if ($scanDipindah === null) {
+                throw new RuntimeException('Slot asal tidak memiliki jam scan untuk dipindahkan.');
+            }
+
+            /** @var Collection<int, Shift> $katalogShift */
+            $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
+
+            // KASUS 1: Pindah/tukar slot di dalam tanggal yang sama (Masuk <-> Pulang)
+            if ($sumberTanggal === $targetTanggal) {
+                $scanLain = $sumberSlot === 'masuk' ? $sumber->jam_pulang : $sumber->jam_masuk;
+                $baruMasuk = $targetSlot === 'masuk'
+                    ? $this->sesuaikanTanggalKeping($scanDipindah, $targetTanggal, 'masuk', $scanLain)
+                    : ($scanLain !== null ? $this->sesuaikanTanggalKeping($scanLain, $targetTanggal, 'masuk', null) : null);
+                $baruPulang = $targetSlot === 'pulang'
+                    ? $this->sesuaikanTanggalKeping($scanDipindah, $targetTanggal, 'pulang', $baruMasuk)
+                    : ($scanLain !== null ? $this->sesuaikanTanggalKeping($scanLain, $targetTanggal, 'pulang', $baruMasuk) : null);
+
+                $logs = array_values(array_filter(array_merge(
+                    is_array($sumber->log_scan) ? $sumber->log_scan : [],
+                    array_filter([$baruMasuk?->format('Y-m-d H:i:s'), $baruPulang?->format('Y-m-d H:i:s')]),
+                )));
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $sumberTanggal,
+                    $baruMasuk,
+                    $baruPulang,
+                    $logs,
+                    $sumber,
+                    $sumber,
+                    false,
+                    $katalogShift,
+                );
+
+                $labelSlot = $targetSlot === 'masuk' ? 'Masuk (atas)' : 'Pulang (bawah)';
+
+                return "Jam {$scanDipindah->format('H:i')} dipindahkan ke slot {$labelSlot} tanggal {$targetTanggal} & dikunci.";
+            }
+
+            // KASUS 2: Pindah (atau tukar) ke kolom tanggal berbeda milik karyawan yang sama
+            $target = Absensi::query()
+                ->with('importAbsensi:id,toleransi_terlambat_menit')
+                ->where('karyawan_id', $karyawanId)
+                ->whereDate('tanggal', $targetTanggal)
+                ->first();
+
+            $scanTerganti = $target !== null
+                ? ($targetSlot === 'masuk' ? $target->jam_masuk : $target->jam_pulang)
+                : null;
+
+            $sumberStrAsli = $scanDipindah->format('Y-m-d H:i:s');
+            $tergantiStrAsli = $scanTerganti?->format('Y-m-d H:i:s');
+
+            // Susun slot baru pada baris TARGET
+            $targetMasukLain = $targetSlot === 'pulang' ? $target?->jam_masuk : null;
+            $targetPulangLain = $targetSlot === 'masuk' ? $target?->jam_pulang : null;
+
+            if ($targetSlot === 'masuk') {
+                $targetMasukBaru = $this->sesuaikanTanggalKeping($scanDipindah, $targetTanggal, 'masuk', $targetPulangLain);
+                $targetPulangBaru = $targetPulangLain !== null
+                    ? $this->sesuaikanTanggalKeping($targetPulangLain, $targetTanggal, 'pulang', $targetMasukBaru)
+                    : null;
+            } else {
+                $targetMasukBaru = $targetMasukLain?->copy();
+                $targetPulangBaru = $this->sesuaikanTanggalKeping($scanDipindah, $targetTanggal, 'pulang', $targetMasukBaru);
+            }
+
+            $logsTarget = array_values(array_filter(
+                is_array($target?->log_scan) ? $target->log_scan : [],
+                fn (string $ts): bool => $ts !== $tergantiStrAsli,
+            ));
+            $logsTarget[] = ($targetSlot === 'masuk' ? $targetMasukBaru : $targetPulangBaru)?->format('Y-m-d H:i:s') ?? $sumberStrAsli;
+
+            // Susun slot baru pada baris SUMBER (jika target tadinya terisi, tukar ke slot sumber agar data tidak hilang)
+            $sumberLain = $sumberSlot === 'masuk' ? $sumber->jam_pulang : $sumber->jam_masuk;
+            if ($sumberSlot === 'masuk') {
+                $sumberMasukBaru = $scanTerganti !== null
+                    ? $this->sesuaikanTanggalKeping($scanTerganti, $sumberTanggal, 'masuk', $sumberLain)
+                    : null;
+                $sumberPulangBaru = $sumberLain !== null
+                    ? $this->sesuaikanTanggalKeping($sumberLain, $sumberTanggal, 'pulang', $sumberMasukBaru)
+                    : null;
+            } else {
+                $sumberMasukBaru = $sumberLain?->copy();
+                $sumberPulangBaru = $scanTerganti !== null
+                    ? $this->sesuaikanTanggalKeping($scanTerganti, $sumberTanggal, 'pulang', $sumberMasukBaru)
+                    : null;
+            }
+
+            $logsSumber = array_values(array_filter(
+                is_array($sumber->log_scan) ? $sumber->log_scan : [],
+                fn (string $ts): bool => $ts !== $sumberStrAsli,
+            ));
+            if ($scanTerganti !== null) {
+                $tsMasukSumber = ($sumberSlot === 'masuk' ? $sumberMasukBaru : $sumberPulangBaru)?->format('Y-m-d H:i:s');
+                if ($tsMasukSumber !== null) {
+                    $logsSumber[] = $tsMasukSumber;
+                }
+            }
+
+            $this->simpanAtauHapusHasilPuzzle(
+                $karyawanId,
+                $targetTanggal,
+                $targetMasukBaru,
+                $targetPulangBaru,
+                $logsTarget,
+                $target,
+                $sumber,
+                false,
+                $katalogShift,
+            );
+
+            $this->simpanAtauHapusHasilPuzzle(
+                $karyawanId,
+                $sumberTanggal,
+                $sumberMasukBaru,
+                $sumberPulangBaru,
+                $logsSumber,
+                $sumber,
+                $sumber,
+                $scanTerganti === null,
+                $katalogShift,
+            );
+
+            $labelTarget = $targetSlot === 'masuk' ? 'Masuk' : 'Pulang';
+
+            return $scanTerganti !== null
+                ? "Jam {$scanDipindah->format('H:i')} ({$sumberTanggal}) ditukar dengan {$scanTerganti->format('H:i')} ({$targetTanggal} · {$labelTarget}) & dikunci."
+                : "Jam {$scanDipindah->format('H:i')} dipindahkan ke {$labelTarget} tanggal {$targetTanggal} & dikunci.";
+        });
+    }
+
+    /**
+     * Menyesuaikan tanggal kalender sebuah kepingan jam ketika dipasang ke slot
+     * `masuk` atau `pulang` pada `$targetTanggal` (menjaga +1 lintas hari bila
+     * jam pulang lebih awal dari jam masuk, atau memang berasal dari pagi H+1).
+     */
+    private function sesuaikanTanggalKeping(
+        CarbonInterface $kepingAsli,
+        string $targetTanggal,
+        string $targetSlot,
+        ?CarbonInterface $pasanganLawan,
+    ): Carbon {
+        $jamStr = $kepingAsli->format('H:i:s');
+        $kandidat = Carbon::parse($targetTanggal.' '.$jamStr);
+        $tglBesokTarget = Carbon::parse($targetTanggal)->addDay()->toDateString();
+
+        if ($targetSlot === 'pulang') {
+            if ($pasanganLawan !== null && $kandidat->lessThanOrEqualTo($pasanganLawan)) {
+                return $kandidat->addDay();
+            }
+
+            // Jika memang berasal dari pagi H+1 (mis. 07:35 atau 01:30 pada besoknya)
+            if ($kepingAsli->toDateString() === $tglBesokTarget && $kepingAsli->hour < 13) {
+                return $kandidat->addDay();
+            }
+
+            return $kandidat;
+        }
+
+        // Slot 'masuk': pertahankan H+1 bila memang telat lewat tengah malam (00:00–04:59) milik shift malam
+        if ($kepingAsli->toDateString() === $tglBesokTarget && $kepingAsli->hour < 5) {
+            return $kandidat->addDay();
+        }
+
+        return $kandidat;
+    }
+
+    /**
      * @param  list<string>  $logScan
      * @param  Collection<int, Shift>  $katalogShift
      */
