@@ -689,12 +689,16 @@ class PenalarSesiAbsensi
         }
 
         $selisihHari = (int) round((strtotime($curTgl) - strtotime($prevTgl)) / 86400);
-        if ($selisihHari > 4) {
+        if ($selisihHari > 7) {
             return 0.0;
         }
 
         if ($curSesi['shift_key'] === $prevSesi['shift_key']) {
-            return self::SAME_SHIFT_CONTINUITY_BONUS;
+            return $selisihHari <= 4 ? self::SAME_SHIFT_CONTINUITY_BONUS : -35.0;
+        }
+
+        if ($selisihHari > 4) {
+            return 0.0;
         }
 
         $biaya = $selisihHari === 1 ? 40.0 : 15.0;

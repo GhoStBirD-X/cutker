@@ -468,6 +468,27 @@ class AbsensiRekonsiliasiService
 
         [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($karyawanIds, $mulai, $selesai);
 
+        // Muat sesi lengkap di hari-hari sekitar (±4 hari) untuk penalaran orientasi
+        // scan tunggal (mis. 23:36 dikelilingi Shift 2 14:xx–23:35 -> jam_pulang, bukan jam_masuk)
+        $mulaiKonteks = Carbon::parse($mulai)->subDays(4)->toDateString();
+        $selesaiKonteks = Carbon::parse($selesai)->addDays(4)->toDateString();
+        $shiftSekitarMap = [];
+        Absensi::query()
+            ->with('shift')
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$mulaiKonteks, $selesaiKonteks])
+            ->whereNotNull('jam_masuk')
+            ->whereNotNull('jam_pulang')
+            ->get(['id', 'karyawan_id', 'tanggal', 'jam_masuk', 'jam_pulang', 'shift_id'])
+            ->each(function (Absensi $a) use (&$shiftSekitarMap, $katalogShift): void {
+                $tglRow = $a->tanggal->toDateString();
+                $shiftCocok = $this->cariShiftPalingCocok($tglRow, $a->jam_masuk, $a->jam_pulang, $katalogShift)
+                    ?? $a->shift;
+                if ($shiftCocok !== null) {
+                    $shiftSekitarMap[$a->karyawan_id][$tglRow] = $shiftCocok;
+                }
+            });
+
         $diperbarui = 0;
 
         foreach ($absensis as $absensi) {
@@ -492,20 +513,43 @@ class AbsensiRekonsiliasiService
                 continue;
             }
 
+            $jamMasuk = $absensi->jam_masuk;
+            $jamPulang = $absensi->jam_pulang;
+            $shiftDariKonteksSekitar = null;
+
+            // Re-orientasi scan tunggal (hanya Masuk ATAU hanya Pulang) berdasarkan pola
+            // hari sebelum & sesudahnya + jadwal shift (mis. 23:36 di tengah minggu Shift 2
+            // otomatis dipindahkan ke jam_pulang / posisi bawah).
+            if (($jamMasuk !== null) xor ($jamPulang !== null)) {
+                $reorientasi = $this->reorientasiScanTunggalDariKonteks(
+                    $tgl,
+                    $jamMasuk,
+                    $jamPulang,
+                    is_array($absensi->log_scan) ? $absensi->log_scan : [],
+                    $jadwal,
+                    $lemburShift,
+                    $shiftSekitarMap[$absensi->karyawan_id] ?? [],
+                    $katalogShift,
+                );
+                $jamMasuk = $reorientasi['jam_masuk'];
+                $jamPulang = $reorientasi['jam_pulang'];
+                $shiftDariKonteksSekitar = $reorientasi['shift'];
+            }
+
             $shiftResolusi = $this->tentukanShiftEfektif(
                 $tgl,
-                $absensi->jam_masuk,
-                $absensi->jam_pulang,
+                $jamMasuk,
+                $jamPulang,
                 $jadwal,
                 $lemburShift,
-                null,
+                $shiftDariKonteksSekitar,
                 $katalogShift,
             );
 
             $evaluasi = $this->evaluasiStatusHarian(
                 $tgl,
-                $absensi->jam_masuk,
-                $absensi->jam_pulang,
+                $jamMasuk,
+                $jamPulang,
                 $jadwal,
                 $shiftResolusi['shift'],
                 $shiftResolusi['terapkan_penalti'],
@@ -517,6 +561,8 @@ class AbsensiRekonsiliasiService
             );
 
             $absensi->fill([
+                'jam_masuk' => $jamMasuk,
+                'jam_pulang' => $jamPulang,
                 'durasi_kerja_menit' => $evaluasi['durasi_kerja_menit'],
                 'jadwal_shift_id' => $jadwal?->id,
                 'shift_id' => $shiftResolusi['shift']?->id,
@@ -535,6 +581,139 @@ class AbsensiRekonsiliasiService
         }
 
         return $diperbarui;
+    }
+
+    /**
+     * Menentukan apakah scan tunggal pada 1 baris `absensis` seharusnya berada di
+     * `jam_masuk` atau `jam_pulang` dengan menalar pola shift hari sebelum & sesudahnya
+     * serta jadwal/lembur pada tanggal tersebut.
+     *
+     * @param  list<string>  $logScan
+     * @param  array<string, Shift>  $shiftSekitarPerTanggal
+     * @param  Collection<int, Shift>  $katalogShift
+     * @return array{jam_masuk: CarbonInterface|null, jam_pulang: CarbonInterface|null, shift: Shift|null}
+     */
+    private function reorientasiScanTunggalDariKonteks(
+        string $tanggal,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
+        array $logScan,
+        ?JadwalShift $jadwal,
+        ?Shift $lemburShift,
+        array $shiftSekitarPerTanggal,
+        Collection $katalogShift,
+    ): array {
+        $waktuTunggal = $jamMasuk ?? $jamPulang;
+        if ($waktuTunggal === null || $katalogShift->isEmpty()) {
+            return [
+                'jam_masuk' => $jamMasuk,
+                'jam_pulang' => $jamPulang,
+                'shift' => null,
+            ];
+        }
+
+        // Hitung shift dominan pada hari-hari sekitar (±4 hari), berbobot kedekatan hari
+        $skorSekitar = [];
+        $tglTs = (int) strtotime($tanggal);
+        foreach ($shiftSekitarPerTanggal as $tglLain => $shiftLain) {
+            if ($tglLain === $tanggal) {
+                continue;
+            }
+            $jarakHari = abs((int) round(((int) strtotime($tglLain) - $tglTs) / 86400));
+            if ($jarakHari >= 1 && $jarakHari <= 4) {
+                $bobot = 5 - $jarakHari;
+                $skorSekitar[$shiftLain->id] = ($skorSekitar[$shiftLain->id] ?? 0) + $bobot;
+            }
+        }
+
+        $shiftDominanId = null;
+        if ($skorSekitar !== []) {
+            arsort($skorSekitar);
+            $shiftDominanId = (int) array_key_first($skorSekitar);
+        }
+
+        $terbaikShift = null;
+        $terbaikPeran = null;
+        $biayaTerbaik = INF;
+
+        foreach ($katalogShift as $shift) {
+            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tanggal, $shift);
+            $mulaiTs = $mulaiShift->getTimestamp();
+            $selesaiTs = $selesaiShift->getTimestamp();
+            $waktuTs = $waktuTunggal->getTimestamp();
+
+            $bonusKonteks = 0.0;
+            if ($jadwal !== null && $jadwal->shift_id === $shift->id) {
+                $bonusKonteks -= 85.0;
+            } elseif ($lemburShift !== null && $lemburShift->id === $shift->id) {
+                $bonusKonteks -= 65.0;
+            }
+            if ($shiftDominanId !== null && $shiftDominanId === $shift->id) {
+                $bonusKonteks -= 115.0;
+            }
+
+            foreach (['in', 'out'] as $peran) {
+                $targetTs = $peran === 'in' ? $mulaiTs : $selesaiTs;
+                $selisih = intdiv($waktuTs - $targetTs, 60);
+
+                if ($peran === 'in') {
+                    if ($selisih < -360 || $selisih > 300) {
+                        continue;
+                    }
+                    $biayaDekat = $selisih <= 0
+                        ? (0.20 * min(-$selisih, 45) + 0.45 * min(max(0, -$selisih - 45), 105) + 0.65 * max(0, -$selisih - 150))
+                        : (float) $selisih;
+                } else {
+                    if ($selisih < -300 || $selisih > 420) {
+                        continue;
+                    }
+                    $biayaDekat = $selisih >= 0
+                        ? (0.22 * min($selisih, 300) + 1.20 * max(0, $selisih - 300))
+                        : (float) (-$selisih);
+                }
+
+                $total = $biayaDekat + $bonusKonteks;
+                if ($total < $biayaTerbaik) {
+                    $biayaTerbaik = $total;
+                    $terbaikShift = $shift;
+                    $terbaikPeran = $peran;
+                }
+            }
+        }
+
+        if ($terbaikPeran === null) {
+            return [
+                'jam_masuk' => $jamMasuk,
+                'jam_pulang' => $jamPulang,
+                'shift' => null,
+            ];
+        }
+
+        // Ambil timestamp paling awal (untuk Masuk) / paling akhir (untuk Pulang) dari log_scan
+        // hanya bila semua log berdekatan dengan scan aktif (<= 150 mnt, kasus double-scan zona sama)
+        $timestampsValid = array_values(array_filter(
+            $logScan,
+            fn (string $ts): bool => trim($ts) !== '' && abs(Carbon::parse($ts)->diffInMinutes($waktuTunggal)) <= PenalarSesiAbsensi::MAX_RENTANG_ZONA_SAMA_MENIT,
+        ));
+        sort($timestampsValid);
+
+        if ($terbaikPeran === 'out') {
+            $waktuPulang = $jamPulang ?? ($timestampsValid !== [] ? Carbon::parse($timestampsValid[array_key_last($timestampsValid)]) : $waktuTunggal);
+
+            return [
+                'jam_masuk' => null,
+                'jam_pulang' => $waktuPulang,
+                'shift' => $terbaikShift,
+            ];
+        }
+
+        $waktuMasuk = $jamMasuk ?? ($timestampsValid !== [] ? Carbon::parse($timestampsValid[0]) : $waktuTunggal);
+
+        return [
+            'jam_masuk' => $waktuMasuk,
+            'jam_pulang' => null,
+            'shift' => $terbaikShift,
+        ];
     }
 
     /**

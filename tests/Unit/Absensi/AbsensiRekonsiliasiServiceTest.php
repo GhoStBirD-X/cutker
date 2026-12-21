@@ -5,6 +5,7 @@ namespace Tests\Unit\Absensi;
 use App\Enums\MerekMesinAbsensi;
 use App\Enums\StatusAbsensi;
 use App\Enums\StatusPengajuan;
+use App\Models\Absensi;
 use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
@@ -14,6 +15,7 @@ use App\Models\PengajuanCuti;
 use App\Models\Shift;
 use App\Services\Absensi\AbsensiRekonsiliasiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class AbsensiRekonsiliasiServiceTest extends TestCase
@@ -820,6 +822,78 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame('2026-12-07 23:35:00', $dbl['jam_pulang']);
         $this->assertSame(1000, $dbl['durasi_kerja_menit']);
         $this->assertSame(StatusAbsensi::Hadir->value, $dbl['status']);
+    }
+
+    public function test_scan_tunggal_2336_di_tengah_minggu_shift_2_ditempatkan_sebagai_jam_pulang_saat_import_dan_sinkron(): void
+    {
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-0098', 'nama' => 'Operator Shift 2 Lupa Masuk']);
+
+        // 1. Saat import baru (tanpa JadwalShift sekalipun): 23:36 dikelilingi 14:xx–23:35 -> jam_pulang (bawah), jam_masuk null (atas)!
+        $matched = [
+            $this->scan($karyawan, '2026-12-07 14:51:00'),
+            $this->scan($karyawan, '2026-12-07 23:35:00'),
+            $this->scan($karyawan, '2026-12-08 23:36:00'),
+            $this->scan($karyawan, '2026-12-09 14:37:00'),
+            $this->scan($karyawan, '2026-12-09 23:35:00'),
+            $this->scan($karyawan, '2026-12-10 14:36:00'),
+            $this->scan($karyawan, '2026-12-10 23:34:00'),
+            $this->scan($karyawan, '2026-12-11 14:35:00'),
+            $this->scan($karyawan, '2026-12-11 23:35:00'),
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byTgl = collect($hasil['rows'])->keyBy('tanggal');
+
+        $this->assertNull($byTgl['2026-12-08']['jam_masuk']);
+        $this->assertSame('2026-12-08 23:36:00', $byTgl['2026-12-08']['jam_pulang']);
+        $this->assertSame($shiftSiang->id, $byTgl['2026-12-08']['shift_id']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $byTgl['2026-12-08']['status']);
+        $this->assertSame('Tidak ada scan masuk', $byTgl['2026-12-08']['keterangan']);
+
+        // 2. Saat "Sinkronkan Ulang" pada data lama di DB yang terlanjur menaruh 23:36 di jam_masuk (posisi atas)
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-07',
+            'jam_masuk' => '2026-12-07 14:51:00',
+            'jam_pulang' => '2026-12-07 23:35:00',
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        $rowSalah = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-08',
+            'jam_masuk' => '2026-12-08 23:36:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-08 23:36:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::ScanTidakLengkap,
+            'keterangan' => 'Tidak ada scan pulang',
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-09',
+            'jam_masuk' => '2026-12-09 14:37:00',
+            'jam_pulang' => '2026-12-09 23:35:00',
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        $diperbarui = $this->service->sinkronkanRentang(
+            Carbon::parse('2026-12-07'),
+            Carbon::parse('2026-12-09'),
+        );
+
+        $this->assertGreaterThanOrEqual(1, $diperbarui);
+        $rowSalah->refresh();
+        $this->assertNull($rowSalah->jam_masuk);
+        $this->assertSame('2026-12-08 23:36:00', $rowSalah->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftSiang->id, $rowSalah->shift_id);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowSalah->status);
+        $this->assertSame('Tidak ada scan masuk', $rowSalah->keterangan);
     }
 
     /**

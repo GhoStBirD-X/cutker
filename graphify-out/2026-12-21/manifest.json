@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "app/Exports/KaryawanImportDataSheet.php": {
-    "mtime": 1791275588.703849,
-    "seen": 1791275666.5641413,
-    "ast_hash": "78610f7dea0196cb8a088eb552d5a57b",
+    "mtime": 1796868088.78838,
+    "seen": 1797859694.3937423,
+    "ast_hash": "80d471f267cf49793551036caa3c7b64",
     "semantic_hash": ""
   },
   "app/Exports/KaryawanImportPanduanRoleSheet.php": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Laporan/LaporanCutiController.php": {
-    "mtime": 1796796818.9358697,
-    "seen": 1796797418.5659359,
-    "ast_hash": "5fd68e0a5d84b82126be76135028fede",
+    "mtime": 1796872218.9005427,
+    "seen": 1797859694.393767,
+    "ast_hash": "1aadaf04a2468af95dba102e7323756f",
     "semantic_hash": ""
   },
   "app/Http/Controllers/Laporan/SaldoCutiController.php": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/Master/KaryawanRequest.php": {
-    "mtime": 1796289761.9164817,
-    "seen": 1796290328.3612037,
-    "ast_hash": "81be0ab84a6717c55b0d53ba6f8eac15",
+    "mtime": 1796868088.7133806,
+    "seen": 1797859694.3938174,
+    "ast_hash": "72d833ab51a6368baf316df5d8414b7e",
     "semantic_hash": ""
   },
   "app/Http/Requests/Master/ResetDataKaryawanRequest.php": {
@@ -432,9 +432,9 @@
     "semantic_hash": ""
   },
   "app/Imports/KaryawanImport.php": {
-    "mtime": 1791275588.7041583,
-    "seen": 1791275666.5641832,
-    "ast_hash": "60aa5c79931d5a1c022ab925450937a9",
+    "mtime": 1796868088.7463803,
+    "seen": 1797859694.393835,
+    "ast_hash": "3af758f6be6486354e30111850f5b0c0",
     "semantic_hash": ""
   },
   "app/Models/AlasanCuti.php": {
@@ -486,9 +486,9 @@
     "semantic_hash": ""
   },
   "app/Models/Karyawan.php": {
-    "mtime": 1796289696.2215009,
-    "seen": 1796290328.3612401,
-    "ast_hash": "7da7e4ec0f372ceb559932136c695afd",
+    "mtime": 1796867717.0908358,
+    "seen": 1797859694.39385,
+    "ast_hash": "f7f4ae7d6183655819a4837a9c525b9f",
     "semantic_hash": ""
   },
   "app/Models/KompensasiCuti.php": {
@@ -504,9 +504,9 @@
     "semantic_hash": ""
   },
   "app/Models/PengajuanCuti.php": {
-    "mtime": 1796788458.3111115,
-    "seen": 1796788791.3991587,
-    "ast_hash": "a7e773fe847913f6cad33000b4d2b33d",
+    "mtime": 1796867983.7502742,
+    "seen": 1797859694.393855,
+    "ast_hash": "a1ab65147130ec38c34a2f5aa5c657a9",
     "semantic_hash": ""
   },
   "app/Models/RiwayatSaldoCuti.php": {
@@ -1254,9 +1254,9 @@
     "semantic_hash": ""
   },
   "resources/js/components/app-sidebar.tsx": {
-    "mtime": 1796791174.6523075,
-    "seen": 1796791257.3926458,
-    "ast_hash": "9a8620634e26c02f838e7ba005639425",
+    "mtime": 1796868137.1069014,
+    "seen": 1797859694.3940349,
+    "ast_hash": "7065dede592588a8401660bd3bb6dd9d",
     "semantic_hash": ""
   },
   "resources/js/components/appearance-tabs.tsx": {
@@ -1806,15 +1806,15 @@
     "semantic_hash": ""
   },
   "resources/js/pages/jadwal-shift/calendar.tsx": {
-    "mtime": 1796805779.65728,
-    "seen": 1796805857.3765802,
-    "ast_hash": "452293d08ee2ca2b0ae26465fd76363f",
+    "mtime": 1796870737.8011544,
+    "seen": 1797859694.394151,
+    "ast_hash": "079e8af4c97fb303983dcf2765461be5",
     "semantic_hash": ""
   },
   "resources/js/pages/laporan/index.tsx": {
-    "mtime": 1796788618.8670437,
-    "seen": 1796788791.3994117,
-    "ast_hash": "383693e0290e917693693d849854f92c",
+    "mtime": 1796872218.940542,
+    "seen": 1797859694.394153,
+    "ast_hash": "2f0a12e012c9b5717d1be17d9728c2ac",
     "semantic_hash": ""
   },
   "resources/js/pages/laporan/saldo-cuti-riwayat.tsx": {
@@ -1860,9 +1860,9 @@
     "semantic_hash": ""
   },
   "resources/js/pages/master/karyawan.tsx": {
-    "mtime": 1796290194.3177543,
-    "seen": 1796290328.3616066,
-    "ast_hash": "74838e693c62ff7e5320cc6368ad6374",
+    "mtime": 1796868088.955378,
+    "seen": 1797859694.3941607,
+    "ast_hash": "23434b8a619602fb91e0f97044168925",
     "semantic_hash": ""
   },
   "resources/js/pages/master/saldo-cuti.tsx": {
@@ -1908,15 +1908,15 @@
     "semantic_hash": ""
   },
   "resources/js/types/auth.ts": {
-    "mtime": 1796289885.0935707,
-    "seen": 1796290328.3616178,
-    "ast_hash": "52a6f61d5c2d86027275af3839f87653",
+    "mtime": 1796868088.9023788,
+    "seen": 1797859694.394169,
+    "ast_hash": "b6920ab18b80817088605c04b6188330",
     "semantic_hash": ""
   },
   "resources/js/types/domain.ts": {
-    "mtime": 1796796967.06216,
-    "seen": 1796797418.566431,
-    "ast_hash": "4122945bf5820a974ad69e0521ab440e",
+    "mtime": 1796888180.5531433,
+    "seen": 1797859694.3941698,
+    "ast_hash": "67c2dfc97c4570626ca27f065911c5a1",
     "semantic_hash": ""
   },
   "resources/js/types/global.d.ts": {
@@ -1992,9 +1992,9 @@
     "semantic_hash": ""
   },
   "routes/jadwal-shift.php": {
-    "mtime": 1796796818.85987,
-    "seen": 1796797418.5664487,
-    "ast_hash": "5c34be6af291038c8b1a1200910a6edc",
+    "mtime": 1796870341.6224554,
+    "seen": 1797859694.3941834,
+    "ast_hash": "c2af9fbd7838267eda5c7e5311f13783",
     "semantic_hash": ""
   },
   "routes/laporan.php": {
@@ -2034,9 +2034,9 @@
     "semantic_hash": ""
   },
   "routes/web.php": {
-    "mtime": 1796791110.497567,
-    "seen": 1796791257.3928466,
-    "ast_hash": "a37fb657785ba3e6d627001945ee9212",
+    "mtime": 1796868038.3338795,
+    "seen": 1797859694.3941898,
+    "ast_hash": "6d3ae57667c6a74e90df0e4be08a2787",
     "semantic_hash": ""
   },
   "tests/Concerns/InteractsWithKaryawan.php": {
@@ -2160,9 +2160,9 @@
     "semantic_hash": ""
   },
   "tests/Feature/Laporan/LaporanCutiTest.php": {
-    "mtime": 1796788736.8164098,
-    "seen": 1796788791.3994765,
-    "ast_hash": "6693e7fe61d16692364e8586134900ee",
+    "mtime": 1796870659.7861981,
+    "seen": 1797859694.3942282,
+    "ast_hash": "3761b235991d85af6958f769a5dd6a84",
     "semantic_hash": ""
   },
   "tests/Feature/Laporan/SaldoCutiTest.php": {
@@ -2610,9 +2610,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Cuti/InputCutiKaryawanController.php": {
-    "mtime": 1791792612.0141945,
-    "seen": 1791796944.914493,
-    "ast_hash": "2f1756fd5b861f3dfb80ee954511adf8",
+    "mtime": 1796868088.8253794,
+    "seen": 1797859694.393756,
+    "ast_hash": "5bb57a74648f5b3924360412e7a251fb",
     "semantic_hash": ""
   },
   "app/Http/Requests/Cuti/StoreInputCutiKaryawanRequest.php": {
@@ -2622,9 +2622,9 @@
     "semantic_hash": ""
   },
   "resources/js/pages/cuti/input-karyawan.tsx": {
-    "mtime": 1791792612.08833,
-    "seen": 1791796944.9151528,
-    "ast_hash": "a9f398db4fa3bedefe5a94e3f4b6f0df",
+    "mtime": 1796868088.8643792,
+    "seen": 1797859694.3941426,
+    "ast_hash": "bd3eb0de76df6fca87d098d40f4c1823",
     "semantic_hash": ""
   },
   "tests/Feature/Cuti/InputCutiKaryawanTest.php": {
@@ -3066,9 +3066,9 @@
     "semantic_hash": ""
   },
   "app/Services/LemburService.php": {
-    "mtime": 1796311587.3362653,
-    "seen": 1796311862.9824393,
-    "ast_hash": "49b5e4aea83653cbb6ee0d86b6dccf20",
+    "mtime": 1796872218.8465436,
+    "seen": 1797859694.3938987,
+    "ast_hash": "52c4651b26c3ef1f3d5aeb15ccba7d7c",
     "semantic_hash": ""
   },
   "database/migrations/2026_12_03_121745_add_jam_selesai_jumat_to_shifts_table.php": {
@@ -3096,9 +3096,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/JadwalShift/LemburController.php": {
-    "mtime": 1796307690.373174,
-    "seen": 1796308372.4665692,
-    "ast_hash": "4c306ffdacd9059d616ec01f33fd2415",
+    "mtime": 1796870341.5354564,
+    "seen": 1797859694.3937633,
+    "ast_hash": "b9027802890a44f871b03191e77bb19b",
     "semantic_hash": ""
   },
   "app/Http/Requests/JadwalShift/StoreLemburRequest.php": {
@@ -3144,9 +3144,9 @@
     "semantic_hash": ""
   },
   "tests/Feature/JadwalShift/LemburTerpisahTest.php": {
-    "mtime": 1796786655.0327408,
-    "seen": 1796786759.4941328,
-    "ast_hash": "9b5c466c6741a8996c3c1d399e244ea6",
+    "mtime": 1796870659.6931994,
+    "seen": 1797859694.3942254,
+    "ast_hash": "4c0c2e45f19a3df8f84d4921ddd3e201",
     "semantic_hash": ""
   },
   "database/migrations/2026_12_03_152524_alter_jam_lembur_precision_to_four_decimals.php": {
@@ -3309,6 +3309,264 @@
     "mtime": 1796804017.1188428,
     "seen": 1796804076.7599168,
     "ast_hash": "89043b4e9c0e14cfe5885abbed5cd9b2",
+    "semantic_hash": ""
+  },
+  "app/Enums/FormatLaporanAbsensi.php": {
+    "mtime": 1796867674.1860871,
+    "seen": 1797859694.393715,
+    "ast_hash": "87efe350e96c75e1376b8d1cd28431a0",
+    "semantic_hash": ""
+  },
+  "app/Enums/MerekMesinAbsensi.php": {
+    "mtime": 1796867674.1650872,
+    "seen": 1797859694.3937175,
+    "ast_hash": "e3036245780331596f73d9f3545a22d7",
+    "semantic_hash": ""
+  },
+  "app/Enums/StatusAbsensi.php": {
+    "mtime": 1796887119.0684886,
+    "seen": 1797859694.3937201,
+    "ast_hash": "e6369dcb8f34ace0df073edce9ed41e4",
+    "semantic_hash": ""
+  },
+  "app/Exports/AbsensiDetailHarianSheet.php": {
+    "mtime": 1796887232.8617024,
+    "seen": 1797859694.393738,
+    "ast_hash": "d844cc1761666882198e81758375ee43",
+    "semantic_hash": ""
+  },
+  "app/Exports/AbsensiExport.php": {
+    "mtime": 1796887996.2241993,
+    "seen": 1797859694.3937392,
+    "ast_hash": "336baea264bea7851b70c5aa670e431e",
+    "semantic_hash": ""
+  },
+  "app/Exports/AbsensiRekapInsentifSheet.php": {
+    "mtime": 1796888154.4595697,
+    "seen": 1797859694.3937402,
+    "ast_hash": "3db0726c2695e7bd5cd56c37b4c56453",
+    "semantic_hash": ""
+  },
+  "app/Exports/ContohFormatAbsensiExport.php": {
+    "mtime": 1796868038.1908808,
+    "seen": 1797859694.3937414,
+    "ast_hash": "ff29dfade4c86d9cfc98a927363821df",
+    "semantic_hash": ""
+  },
+  "app/Http/Controllers/Absensi/AbsensiController.php": {
+    "mtime": 1797859515.5962439,
+    "seen": 1797859694.3937483,
+    "ast_hash": "2b10d70097bc70326456ff9bdf568e3f",
+    "semantic_hash": ""
+  },
+  "app/Http/Controllers/Absensi/ImportAbsensiController.php": {
+    "mtime": 1796868038.26588,
+    "seen": 1797859694.3937492,
+    "ast_hash": "694cd7f790d6a669696b55808ae0c35a",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/PratinjauAbsensiRequest.php": {
+    "mtime": 1796867983.783274,
+    "seen": 1797859694.393788,
+    "ast_hash": "5d9602904cba148c6c81e89a368170a6",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/SimpanImportAbsensiRequest.php": {
+    "mtime": 1796867983.8582735,
+    "seen": 1797859694.3937893,
+    "ast_hash": "f94e35678034bb585871292c31df36d3",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/SinkronkanAbsensiRequest.php": {
+    "mtime": 1796867983.8912733,
+    "seen": 1797859694.3937902,
+    "ast_hash": "01619a2a4b94622153d16af979a4f342",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/StoreAbsensiRequest.php": {
+    "mtime": 1796887232.7357042,
+    "seen": 1797859694.3937912,
+    "ast_hash": "6438b180e1d63a872ea490eed0df7a10",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/UlangPratinjauAbsensiRequest.php": {
+    "mtime": 1796867983.8182738,
+    "seen": 1797859694.3937926,
+    "ast_hash": "f68ed1398661e6a131b3d3e843a8daec",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/UpdateAbsensiRequest.php": {
+    "mtime": 1796870260.0005474,
+    "seen": 1797859694.3937936,
+    "ast_hash": "0294d79956f220ba5d7c801d55db4e9f",
+    "semantic_hash": ""
+  },
+  "app/Models/Absensi.php": {
+    "mtime": 1796888154.3705711,
+    "seen": 1797859694.3938382,
+    "ast_hash": "486b7b01460ee401273f948af78d03d0",
+    "semantic_hash": ""
+  },
+  "app/Models/ImportAbsensi.php": {
+    "mtime": 1796867716.9358368,
+    "seen": 1797859694.3938448,
+    "ast_hash": "b56306fedebcaece2010bebb37f8ab69",
+    "semantic_hash": ""
+  },
+  "app/Models/PemetaanAbsensiKaryawan.php": {
+    "mtime": 1796867716.9868364,
+    "seen": 1797859694.393854,
+    "ast_hash": "6064079ce4b04cef7d2be49b20a2f2b0",
+    "semantic_hash": ""
+  },
+  "app/Observers/PengajuanCutiObserver.php": {
+    "mtime": 1796867983.7182744,
+    "seen": 1797859694.393877,
+    "ast_hash": "de2095e6aa79323a68579f5a307751d3",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/AbsensiExcelReader.php": {
+    "mtime": 1796869310.9141374,
+    "seen": 1797859694.3938882,
+    "ast_hash": "aafc21a280d62a3ea72db63f8d90c6e7",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/AbsensiImportService.php": {
+    "mtime": 1797859537.0570068,
+    "seen": 1797859694.3938892,
+    "ast_hash": "b4b7351a6e04c49fe847afb4d13c7bef",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/AbsensiRekonsiliasiService.php": {
+    "mtime": 1797859494.872473,
+    "seen": 1797859694.3938901,
+    "ast_hash": "ac19040b40b14edf6b0c8f74b469bd47",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/DetektorFormatMesin.php": {
+    "mtime": 1796869310.9821365,
+    "seen": 1797859694.393891,
+    "ast_hash": "32376d5d32abc72e81ef62fc9fff9591",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/PenalarSesiAbsensi.php": {
+    "mtime": 1797859415.585473,
+    "seen": 1797859694.393892,
+    "ast_hash": "649bb3616dfe89960884b86cb8c646ad",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/PencocokKaryawanService.php": {
+    "mtime": 1796868535.8156812,
+    "seen": 1797859694.3938928,
+    "ast_hash": "1bc03dda5d5b8492e6a11e17ba283f09",
+    "semantic_hash": ""
+  },
+  "app/Services/Absensi/TolerantXlsReader.php": {
+    "mtime": 1796869310.8341384,
+    "seen": 1797859694.3938937,
+    "ast_hash": "f16aa05396eb81724639a77d21eab05a",
+    "semantic_hash": ""
+  },
+  "database/factories/AbsensiFactory.php": {
+    "mtime": 1796867717.049836,
+    "seen": 1797859694.3939252,
+    "ast_hash": "9f0cf734c04f180c03ea5df34bcc9a1f",
+    "semantic_hash": ""
+  },
+  "database/factories/ImportAbsensiFactory.php": {
+    "mtime": 1796867717.0188363,
+    "seen": 1797859694.3939319,
+    "ast_hash": "d9fe7ec3d9f93f5521ce300173be92ac",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_12_10_090001_add_pin_absensi_to_karyawans_table.php": {
+    "mtime": 1796867687.6700082,
+    "seen": 1797859694.3940012,
+    "ast_hash": "eb1062669ba02507555a0abe4cb73ccc",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_12_10_090002_create_import_absensis_table.php": {
+    "mtime": 1796867687.693008,
+    "seen": 1797859694.3940022,
+    "ast_hash": "85587d0bee7f70727aa7f237132ab6ca",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_12_10_090003_create_absensis_table.php": {
+    "mtime": 1796867687.7210078,
+    "seen": 1797859694.394003,
+    "ast_hash": "1c044d5fc57691fbae33ce54f4abc8ab",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_12_10_090004_create_pemetaan_absensi_karyawans_table.php": {
+    "mtime": 1796867687.7430077,
+    "seen": 1797859694.3940036,
+    "ast_hash": "13a8c73ba61760cfef5c73a0bb0ed951",
+    "semantic_hash": ""
+  },
+  "resources/js/components/absensi-edit-dialog.tsx": {
+    "mtime": 1796887305.1015515,
+    "seen": 1797859694.3940248,
+    "ast_hash": "697bc65abff77b81a31ca74a85c59b13",
+    "semantic_hash": ""
+  },
+  "resources/js/components/absensi-import-dialog.tsx": {
+    "mtime": 1796868552.5815523,
+    "seen": 1797859694.3940258,
+    "ast_hash": "efe6b5ad02612a87e01bf357b1b84779",
+    "semantic_hash": ""
+  },
+  "resources/js/components/absensi-panduan-tanda.tsx": {
+    "mtime": 1797859563.6887126,
+    "seen": 1797859694.3940268,
+    "ast_hash": "0451424c5107cd41b21ab1330fdd67e6",
+    "semantic_hash": ""
+  },
+  "resources/js/components/periode-selector.tsx": {
+    "mtime": 1796870401.0156605,
+    "seen": 1797859694.3940628,
+    "ast_hash": "e2c23207d033b0025e1189a8a9e765dd",
+    "semantic_hash": ""
+  },
+  "resources/js/components/status-absensi-badge.tsx": {
+    "mtime": 1796887305.0655522,
+    "seen": 1797859694.3940704,
+    "ast_hash": "fc81f5b9b7414989891c8b212909bd41",
+    "semantic_hash": ""
+  },
+  "resources/js/pages/absensi/index.tsx": {
+    "mtime": 1797859563.7147124,
+    "seen": 1797859694.394131,
+    "ast_hash": "3e5756060dd63cb046c8dfc631c0bcb1",
+    "semantic_hash": ""
+  },
+  "routes/absensi.php": {
+    "mtime": 1796887232.762704,
+    "seen": 1797859694.3941798,
+    "ast_hash": "d0bafbd3ace3b61d1ba0eceb18e7154d",
+    "semantic_hash": ""
+  },
+  "tests/Feature/Absensi/AbsensiImportTest.php": {
+    "mtime": 1797859648.008781,
+    "seen": 1797859694.394194,
+    "ast_hash": "c80c0ccb9d6388ed6e10fe09aee5b4ae",
+    "semantic_hash": ""
+  },
+  "tests/Unit/Absensi/AbsensiExcelReaderTest.php": {
+    "mtime": 1796869374.3073323,
+    "seen": 1797859694.3942485,
+    "ast_hash": "48a63aa80e7a82126f1bef3c07194d68",
+    "semantic_hash": ""
+  },
+  "tests/Unit/Absensi/AbsensiRekonsiliasiServiceTest.php": {
+    "mtime": 1797859647.9837813,
+    "seen": 1797859694.3942492,
+    "ast_hash": "e9b23af19662aee88ee0ac7b2e9c0853",
+    "semantic_hash": ""
+  },
+  "tests/Unit/Absensi/PencocokKaryawanServiceTest.php": {
+    "mtime": 1796868356.9120803,
+    "seen": 1797859694.39425,
+    "ast_hash": "a4a831526cdf2bb140363714109cdafe",
     "semantic_hash": ""
   },
   "package-lock.json": {
