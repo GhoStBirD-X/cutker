@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $shift_id
  * @property int|null $pengajuan_cuti_id
  * @property bool $konflik_cuti
+ * @property bool $terkunci_manual
  * @property StatusAbsensi $status
  * @property int $menit_terlambat
  * @property int $menit_pulang_cepat
@@ -47,6 +48,7 @@ use Illuminate\Support\Carbon;
     'shift_id',
     'pengajuan_cuti_id',
     'konflik_cuti',
+    'terkunci_manual',
     'status',
     'menit_terlambat',
     'menit_pulang_cepat',
@@ -189,6 +191,7 @@ class Absensi extends Model
             'merek_mesin' => MerekMesinAbsensi::class,
             'status' => StatusAbsensi::class,
             'konflik_cuti' => 'boolean',
+            'terkunci_manual' => 'boolean',
             'menit_terlambat' => 'integer',
             'menit_pulang_cepat' => 'integer',
         ];

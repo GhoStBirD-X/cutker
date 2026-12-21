@@ -26,6 +26,7 @@ class UpdateAbsensiRequest extends FormRequest
             'menit_terlambat' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'menit_pulang_cepat' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'konflik_cuti' => ['nullable', 'boolean'],
+            'terkunci_manual' => ['nullable', 'boolean'],
             'hitung_otomatis' => ['nullable', 'boolean'],
             'keterangan' => ['nullable', 'string', 'max:500'],
         ];

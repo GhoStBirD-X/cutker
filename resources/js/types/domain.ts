@@ -348,6 +348,7 @@ export type Absensi = {
     shift_id: number | null;
     pengajuan_cuti_id: number | null;
     konflik_cuti: boolean;
+    terkunci_manual?: boolean;
     status: StatusAbsensi;
     menit_terlambat: number;
     menit_pulang_cepat: number;
@@ -462,6 +463,7 @@ export type SelAbsensiMatriks = {
     menit_terlambat: number;
     menit_pulang_cepat: number;
     konflik_cuti: boolean;
+    terkunci_manual?: boolean;
     keterangan: string | null;
     pengajuan_cuti_id: number | null;
     jenis_cuti_nama: string | null;

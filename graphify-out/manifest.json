@@ -1914,9 +1914,9 @@
     "semantic_hash": ""
   },
   "resources/js/types/domain.ts": {
-    "mtime": 1796888180.5531433,
-    "seen": 1797859694.3941698,
-    "ast_hash": "67c2dfc97c4570626ca27f065911c5a1",
+    "mtime": 1797864903.3727572,
+    "seen": 1797865063.4853673,
+    "ast_hash": "984466f2f84a68e6ba3a7ba4160a4c52",
     "semantic_hash": ""
   },
   "resources/js/types/global.d.ts": {
@@ -3354,9 +3354,9 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Absensi/AbsensiController.php": {
-    "mtime": 1797861026.1452713,
-    "seen": 1797861136.2323864,
-    "ast_hash": "197f6915677740da1ec2e12d85638253",
+    "mtime": 1797864831.562552,
+    "seen": 1797865063.4847143,
+    "ast_hash": "9ddc62566de94cfdd24b4a307d47eea9",
     "semantic_hash": ""
   },
   "app/Http/Controllers/Absensi/ImportAbsensiController.php": {
@@ -3384,9 +3384,9 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/Absensi/StoreAbsensiRequest.php": {
-    "mtime": 1796887232.7357042,
-    "seen": 1797859694.3937912,
-    "ast_hash": "6438b180e1d63a872ea490eed0df7a10",
+    "mtime": 1797864795.9999456,
+    "seen": 1797865063.4847882,
+    "ast_hash": "dbf0a18b2ee07fb6734283e3820fe8be",
     "semantic_hash": ""
   },
   "app/Http/Requests/Absensi/UlangPratinjauAbsensiRequest.php": {
@@ -3396,15 +3396,15 @@
     "semantic_hash": ""
   },
   "app/Http/Requests/Absensi/UpdateAbsensiRequest.php": {
-    "mtime": 1796870260.0005474,
-    "seen": 1797859694.3937936,
-    "ast_hash": "0294d79956f220ba5d7c801d55db4e9f",
+    "mtime": 1797864796.0349452,
+    "seen": 1797865063.4847918,
+    "ast_hash": "5129ec8fb5ef7a6a73a7c928a37c0010",
     "semantic_hash": ""
   },
   "app/Models/Absensi.php": {
-    "mtime": 1796888154.3705711,
-    "seen": 1797859694.3938382,
-    "ast_hash": "486b7b01460ee401273f948af78d03d0",
+    "mtime": 1797864795.9789457,
+    "seen": 1797865063.4848566,
+    "ast_hash": "1a73a837f942709bad71ff95a7cf2e31",
     "semantic_hash": ""
   },
   "app/Models/ImportAbsensi.php": {
@@ -3432,15 +3432,15 @@
     "semantic_hash": ""
   },
   "app/Services/Absensi/AbsensiImportService.php": {
-    "mtime": 1797859537.0570068,
-    "seen": 1797859694.3938892,
-    "ast_hash": "b4b7351a6e04c49fe847afb4d13c7bef",
+    "mtime": 1797864796.058945,
+    "seen": 1797865063.48493,
+    "ast_hash": "09f4dff071746d3e2e1ef56e506a5aca",
     "semantic_hash": ""
   },
   "app/Services/Absensi/AbsensiRekonsiliasiService.php": {
-    "mtime": 1797861724.4537714,
-    "seen": 1797861756.8628943,
-    "ast_hash": "c6926466169ea25eb1dea87ceef98208",
+    "mtime": 1797865051.3281195,
+    "seen": 1797865063.4849315,
+    "ast_hash": "28dfb7745e41ac7ff2c397bb22d93c6f",
     "semantic_hash": ""
   },
   "app/Services/Absensi/DetektorFormatMesin.php": {
@@ -3504,9 +3504,9 @@
     "semantic_hash": ""
   },
   "resources/js/components/absensi-edit-dialog.tsx": {
-    "mtime": 1796887305.1015515,
-    "seen": 1797859694.3940248,
-    "ast_hash": "697bc65abff77b81a31ca74a85c59b13",
+    "mtime": 1797864903.4097567,
+    "seen": 1797865063.485135,
+    "ast_hash": "b0a6fe12e044a173569c956ae3dd8aa6",
     "semantic_hash": ""
   },
   "resources/js/components/absensi-import-dialog.tsx": {
@@ -3534,21 +3534,21 @@
     "semantic_hash": ""
   },
   "resources/js/pages/absensi/index.tsx": {
-    "mtime": 1797859563.7147124,
-    "seen": 1797859694.394131,
-    "ast_hash": "3e5756060dd63cb046c8dfc631c0bcb1",
+    "mtime": 1797864997.9055407,
+    "seen": 1797865063.4853125,
+    "ast_hash": "b51fac0c130e3dda07924913c323835c",
     "semantic_hash": ""
   },
   "routes/absensi.php": {
-    "mtime": 1796887232.762704,
-    "seen": 1797859694.3941798,
-    "ast_hash": "d0bafbd3ace3b61d1ba0eceb18e7154d",
+    "mtime": 1797864831.4915528,
+    "seen": 1797865063.4853823,
+    "ast_hash": "764072129bba3ffc4f8e5504e92acdad",
     "semantic_hash": ""
   },
   "tests/Feature/Absensi/AbsensiImportTest.php": {
-    "mtime": 1797861119.1342735,
-    "seen": 1797861136.2330084,
-    "ast_hash": "9f2b2dcd98fc272f3f913b7f8e3fe2d1",
+    "mtime": 1797865022.3914397,
+    "seen": 1797865063.4854033,
+    "ast_hash": "03191b4959011bd0e18631492dce459a",
     "semantic_hash": ""
   },
   "tests/Unit/Absensi/AbsensiExcelReaderTest.php": {
@@ -3567,6 +3567,18 @@
     "mtime": 1796868356.9120803,
     "seen": 1797859694.39425,
     "ast_hash": "a4a831526cdf2bb140363714109cdafe",
+    "semantic_hash": ""
+  },
+  "app/Http/Requests/Absensi/AksiPuzzleAbsensiRequest.php": {
+    "mtime": 1797864795.951946,
+    "seen": 1797865063.4847815,
+    "ast_hash": "cf68247b09273d976da33cfd75b7b29b",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_12_21_145300_add_terkunci_manual_to_absensis_table.php": {
+    "mtime": 1797864795.9319463,
+    "seen": 1797865063.4851046,
+    "ast_hash": "e9c4cca242b5bb177461b6df1863bb0b",
     "semantic_hash": ""
   },
   "package-lock.json": {

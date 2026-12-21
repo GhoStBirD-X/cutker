@@ -7,6 +7,7 @@ use App\Enums\StatusAbsensi;
 use App\Exports\AbsensiExport;
 use App\Http\Controllers\Concerns\HasPerPage;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Absensi\AksiPuzzleAbsensiRequest;
 use App\Http\Requests\Absensi\SinkronkanAbsensiRequest;
 use App\Http\Requests\Absensi\StoreAbsensiRequest;
 use App\Http\Requests\Absensi\UpdateAbsensiRequest;
@@ -27,6 +28,7 @@ use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class AbsensiController extends Controller
@@ -149,6 +151,33 @@ class AbsensiController extends Controller
         return back();
     }
 
+    public function aksiPuzzle(
+        AksiPuzzleAbsensiRequest $request,
+        Absensi $absensi,
+        AbsensiRekonsiliasiService $rekonsiliasi,
+    ): RedirectResponse {
+        try {
+            $pesan = $rekonsiliasi->jalankanAksiPuzzle(
+                $absensi,
+                (string) $request->validated('aksi'),
+            );
+        } catch (RuntimeException $e) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+
+            return back();
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $pesan,
+        ]);
+
+        return back();
+    }
+
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -204,6 +233,7 @@ class AbsensiController extends Controller
             'menit_terlambat' => $menitTerlambat,
             'menit_pulang_cepat' => $menitPulangCepat,
             'konflik_cuti' => (bool) ($data['konflik_cuti'] ?? false),
+            'terkunci_manual' => array_key_exists('terkunci_manual', $data) ? (bool) $data['terkunci_manual'] : true,
             'keterangan' => $keterangan,
         ];
     }
@@ -665,6 +695,7 @@ class AbsensiController extends Controller
                         'menit_terlambat' => $a->menit_terlambat,
                         'menit_pulang_cepat' => $a->menit_pulang_cepat,
                         'konflik_cuti' => $a->konflik_cuti,
+                        'terkunci_manual' => (bool) $a->terkunci_manual,
                         'keterangan' => $a->keterangan,
                         'pengajuan_cuti_id' => $a->pengajuan_cuti_id,
                         'jenis_cuti_nama' => $a->pengajuanCuti?->jenisCuti?->nama_jenis,

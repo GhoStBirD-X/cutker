@@ -2,10 +2,14 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Award,
+    Check,
+    Copy,
     Download,
     Fingerprint,
     History,
     Link2,
+    Lock,
+    MousePointerClick,
     Pencil,
     PlusCircle,
     RefreshCw,
@@ -15,8 +19,10 @@ import {
     TableProperties,
     Trash2,
     UserPen,
+    X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import AbsensiController from '@/actions/App/Http/Controllers/Absensi/AbsensiController';
 import ImportAbsensiController from '@/actions/App/Http/Controllers/Absensi/ImportAbsensiController';
 import PengajuanCutiController from '@/actions/App/Http/Controllers/Cuti/PengajuanCutiController';
@@ -31,6 +37,7 @@ import type { PeriodeValue } from '@/components/periode-selector';
 import { StatusAbsensiBadge } from '@/components/status-absensi-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
@@ -293,11 +300,178 @@ function buatTooltipSel(
         bagian.push('⚠ Konflik: tercatat scan pada tanggal cuti disetujui');
     }
 
+    if (sel.terkunci_manual) {
+        bagian.push('🔒 Terkunci manual (tidak berubah saat sinkronisasi ulang)');
+    }
+
     if (sel.keterangan) {
         bagian.push(`Catatan: ${sel.keterangan}`);
     }
 
     return bagian.join('\n');
+}
+
+type FormatSalinMatriks = 'jam' | 'jam_2_baris' | 'status' | 'lengkap';
+
+function quoteTsvCell(nilai: string): string {
+    if (
+        nilai.includes('\n') ||
+        nilai.includes('\t') ||
+        nilai.includes('"')
+    ) {
+        return `"${nilai.replaceAll('"', '""')}"`;
+    }
+
+    return nilai;
+}
+
+function formatNilaiSelSalin(
+    sel: SelAbsensiMatriks | undefined,
+    format: FormatSalinMatriks,
+): string {
+    if (!sel) {
+        return '';
+    }
+
+    const kode = KODE_STATUS[sel.status] ?? sel.status;
+    const masuk = sel.jam_masuk ?? '—';
+    const pulang = sel.jam_pulang
+        ? `${sel.jam_pulang}${sel.lintas_hari ? ' (+1)' : ''}`
+        : '—';
+    const adaJam = Boolean(sel.jam_masuk || sel.jam_pulang);
+
+    if (format === 'status') {
+        return kode;
+    }
+
+    if (format === 'jam_2_baris') {
+        if (!adaJam) {
+            return kode;
+        }
+
+        return `${masuk}\n${pulang}`;
+    }
+
+    if (format === 'lengkap') {
+        if (!adaJam) {
+            return kode;
+        }
+
+        return `${kode} (${masuk} - ${pulang})`;
+    }
+
+    // Default: 'jam'
+    if (!adaJam) {
+        return kode;
+    }
+
+    return `${masuk} - ${pulang}`;
+}
+
+function buatTsvDariPilihan(
+    matriksAbsensi: BarisMatriksAbsensi[],
+    daftarTanggal: KolomTanggalPeriode[],
+    selTerpilih: Set<string>,
+    format: FormatSalinMatriks,
+    sertakanHeader: boolean,
+): string {
+    if (selTerpilih.size === 0) {
+        return '';
+    }
+
+    const barisSet = new Set<number>();
+    const kolomSet = new Set<number>();
+
+    for (const kunci of selTerpilih) {
+        const [rStr, cStr] = kunci.split(':');
+        const r = Number(rStr);
+        const c = Number(cStr);
+        if (
+            !Number.isNaN(r) &&
+            !Number.isNaN(c) &&
+            r >= 0 &&
+            r < matriksAbsensi.length &&
+            c >= 0 &&
+            c < daftarTanggal.length
+        ) {
+            barisSet.add(r);
+            kolomSet.add(c);
+        }
+    }
+
+    const barisUrut = Array.from(barisSet).sort((a, b) => a - b);
+    const kolomUrut = Array.from(kolomSet).sort((a, b) => a - b);
+
+    if (barisUrut.length === 0 || kolomUrut.length === 0) {
+        return '';
+    }
+
+    const hasilBaris: string[] = [];
+
+    if (sertakanHeader) {
+        const headerCols = [
+            'NPK',
+            'Nama Karyawan',
+            ...kolomUrut.map((c) => {
+                const col = daftarTanggal[c];
+
+                return `${col.angka} ${col.bulan_singkat} (${col.hari})`;
+            }),
+        ];
+        hasilBaris.push(headerCols.map(quoteTsvCell).join('\t'));
+    }
+
+    for (const r of barisUrut) {
+        const baris = matriksAbsensi[r];
+        const nilaiSel = kolomUrut.map((c) => {
+            if (!selTerpilih.has(`${r}:${c}`)) {
+                return '';
+            }
+            const col = daftarTanggal[c];
+
+            return formatNilaiSelSalin(baris.sel[col.tanggal], format);
+        });
+
+        const rowCols = sertakanHeader
+            ? [baris.nip, baris.nama, ...nilaiSel]
+            : nilaiSel;
+        hasilBaris.push(rowCols.map(quoteTsvCell).join('\t'));
+    }
+
+    return hasilBaris.join('\n');
+}
+
+async function salinKeClipboard(teks: string): Promise<boolean> {
+    if (teks === '') {
+        return false;
+    }
+
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(teks);
+
+            return true;
+        } catch {
+            // Lanjut ke fallback textarea
+        }
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = teks;
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    try {
+        return document.execCommand('copy');
+    } catch {
+        return false;
+    } finally {
+        document.body.removeChild(textarea);
+    }
 }
 
 export default function AbsensiIndex() {
@@ -324,6 +498,291 @@ export default function AbsensiIndex() {
     const [editingItem, setEditingItem] = useState<EditableAbsensi | null>(
         null,
     );
+
+    // State Mode Pilih & Copy-Paste ke Excel pada Matriks
+    const [modePilih, setModePilih] = useState(false);
+    const [selTerpilih, setSelTerpilih] = useState<Set<string>>(
+        () => new Set(),
+    );
+    const [jangkarPilih, setJangkarPilih] = useState<{
+        r: number;
+        c: number;
+    } | null>(null);
+    const [seretState, setSeretState] = useState<{
+        r: number;
+        c: number;
+        basis: Set<string>;
+    } | null>(null);
+    const [formatSalin, setFormatSalin] = useState<FormatSalinMatriks>('jam');
+    const [sertakanHeaderSalin, setSertakanHeaderSalin] = useState(true);
+    const [baruDisalin, setBaruDisalin] = useState(false);
+
+    const ringkasanPilihan = useMemo(() => {
+        const barisSet = new Set<number>();
+        const kolomSet = new Set<number>();
+
+        for (const kunci of selTerpilih) {
+            const [rStr, cStr] = kunci.split(':');
+            barisSet.add(Number(rStr));
+            kolomSet.add(Number(cStr));
+        }
+
+        return {
+            jumlahSel: selTerpilih.size,
+            jumlahKaryawan: barisSet.size,
+            jumlahHari: kolomSet.size,
+        };
+    }, [selTerpilih]);
+
+    const bersihkanPilihan = useCallback(() => {
+        setSelTerpilih(new Set());
+        setJangkarPilih(null);
+        setSeretState(null);
+    }, []);
+
+    const keluarModePilih = useCallback(() => {
+        setModePilih(false);
+        bersihkanPilihan();
+    }, [bersihkanPilihan]);
+
+    const salinPilihanSekarang = useCallback(async () => {
+        if (selTerpilih.size === 0) {
+            return;
+        }
+
+        const tsv = buatTsvDariPilihan(
+            matriksAbsensi,
+            daftarTanggal,
+            selTerpilih,
+            formatSalin,
+            sertakanHeaderSalin,
+        );
+
+        const ok = await salinKeClipboard(tsv);
+        if (ok) {
+            setBaruDisalin(true);
+            toast.success(
+                `${selTerpilih.size} sel absensi tersalin — siap paste (Ctrl+V) ke Excel / Spreadsheet.`,
+            );
+            window.setTimeout(() => setBaruDisalin(false), 2000);
+        } else {
+            toast.error('Gagal menyalin ke clipboard browser.');
+        }
+    }, [
+        selTerpilih,
+        matriksAbsensi,
+        daftarTanggal,
+        formatSalin,
+        sertakanHeaderSalin,
+    ]);
+
+    useEffect(() => {
+        if (!seretState) {
+            return;
+        }
+
+        const stopSeret = () => setSeretState(null);
+        window.addEventListener('mouseup', stopSeret);
+
+        return () => window.removeEventListener('mouseup', stopSeret);
+    }, [seretState]);
+
+    useEffect(() => {
+        if (!modePilih && selTerpilih.size === 0) {
+            return;
+        }
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            const sedangKetik =
+                target !== null &&
+                (target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable);
+
+            if (sedangKetik) {
+                return;
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+                if (selTerpilih.size > 0 && !window.getSelection()?.toString()) {
+                    e.preventDefault();
+                    void salinPilihanSekarang();
+                }
+            } else if (e.key === 'Escape') {
+                keluarModePilih();
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [modePilih, selTerpilih.size, salinPilihanSekarang, keluarModePilih]);
+
+    const buatBlokRentang = (
+        r1: number,
+        c1: number,
+        r2: number,
+        c2: number,
+        basis?: Set<string>,
+    ): Set<string> => {
+        const next = new Set(basis ?? []);
+        const rMin = Math.min(r1, r2);
+        const rMax = Math.max(r1, r2);
+        const cMin = Math.min(c1, c2);
+        const cMax = Math.max(c1, c2);
+
+        for (let r = rMin; r <= rMax; r++) {
+            for (let c = cMin; c <= cMax; c++) {
+                next.add(`${r}:${c}`);
+            }
+        }
+
+        return next;
+    };
+
+    const mulaiSeretSel = (
+        e: React.MouseEvent,
+        r: number,
+        c: number,
+    ) => {
+        if (e.button !== 0) {
+            return;
+        }
+
+        if (!modePilih && !e.shiftKey) {
+            return;
+        }
+
+        e.preventDefault();
+
+        if (!modePilih) {
+            setModePilih(true);
+        }
+
+        if (e.shiftKey && jangkarPilih) {
+            setSelTerpilih(
+                buatBlokRentang(
+                    jangkarPilih.r,
+                    jangkarPilih.c,
+                    r,
+                    c,
+                    e.ctrlKey || e.metaKey ? selTerpilih : undefined,
+                ),
+            );
+
+            return;
+        }
+
+        const kunci = `${r}:${c}`;
+        const basis = e.ctrlKey || e.metaKey ? new Set(selTerpilih) : new Set<string>();
+
+        if (e.ctrlKey || e.metaKey) {
+            if (basis.has(kunci)) {
+                basis.delete(kunci);
+            } else {
+                basis.add(kunci);
+            }
+            setSelTerpilih(basis);
+            setJangkarPilih({ r, c });
+            setSeretState({ r, c, basis });
+
+            return;
+        }
+
+        // Di Mode Pilih tanpa Ctrl: klik 1x toggle jika sel itu satu-satunya terpilih, atau mulai blok baru
+        if (selTerpilih.size === 1 && selTerpilih.has(kunci)) {
+            setSelTerpilih(new Set());
+            setJangkarPilih(null);
+            setSeretState(null);
+
+            return;
+        }
+
+        const awal = new Set(selTerpilih);
+        if (awal.has(kunci)) {
+            awal.delete(kunci);
+            setSelTerpilih(awal);
+            setJangkarPilih({ r, c });
+            setSeretState(null);
+        } else {
+            awal.add(kunci);
+            setSelTerpilih(awal);
+            setJangkarPilih({ r, c });
+            setSeretState({ r, c, basis: new Set(selTerpilih) });
+        }
+    };
+
+    const masukSelSaatSeret = (r: number, c: number) => {
+        if (!seretState) {
+            return;
+        }
+
+        setSelTerpilih(
+            buatBlokRentang(seretState.r, seretState.c, r, c, seretState.basis),
+        );
+    };
+
+    const togglePilihBarisKaryawan = (r: number) => {
+        if (!modePilih) {
+            return;
+        }
+
+        let semuaTerpilih = daftarTanggal.length > 0;
+        for (let c = 0; c < daftarTanggal.length; c++) {
+            if (!selTerpilih.has(`${r}:${c}`)) {
+                semuaTerpilih = false;
+                break;
+            }
+        }
+
+        const next = new Set(selTerpilih);
+        for (let c = 0; c < daftarTanggal.length; c++) {
+            if (semuaTerpilih) {
+                next.delete(`${r}:${c}`);
+            } else {
+                next.add(`${r}:${c}`);
+            }
+        }
+        setSelTerpilih(next);
+    };
+
+    const togglePilihKolomTanggal = (c: number) => {
+        if (!modePilih) {
+            return;
+        }
+
+        let semuaTerpilih = matriksAbsensi.length > 0;
+        for (let r = 0; r < matriksAbsensi.length; r++) {
+            if (!selTerpilih.has(`${r}:${c}`)) {
+                semuaTerpilih = false;
+                break;
+            }
+        }
+
+        const next = new Set(selTerpilih);
+        for (let r = 0; r < matriksAbsensi.length; r++) {
+            if (semuaTerpilih) {
+                next.delete(`${r}:${c}`);
+            } else {
+                next.add(`${r}:${c}`);
+            }
+        }
+        setSelTerpilih(next);
+    };
+
+    const pilihSemuaMatriks = () => {
+        setModePilih(true);
+        setSelTerpilih(
+            buatBlokRentang(
+                0,
+                0,
+                Math.max(0, matriksAbsensi.length - 1),
+                Math.max(0, daftarTanggal.length - 1),
+            ),
+        );
+    };
 
     const [form, setForm] = useState<FilterForm>({
         search: filters.search ?? '',
@@ -520,6 +979,10 @@ export default function AbsensiIndex() {
     };
 
     const bukaEditDariHarian = (row: Absensi) => {
+        const lintasHari =
+            Boolean(row.jam_pulang) &&
+            String(row.jam_pulang).slice(0, 10) > row.tanggal;
+
         setEditingItem({
             id: row.id,
             karyawan_nama: row.karyawan?.nama ?? '-',
@@ -527,11 +990,13 @@ export default function AbsensiIndex() {
             tanggal: row.tanggal,
             jam_masuk: row.jam_masuk,
             jam_pulang: row.jam_pulang,
+            lintas_hari: lintasHari,
             shift_id: row.shift_id,
             status: row.status,
             menit_terlambat: row.menit_terlambat,
             menit_pulang_cepat: row.menit_pulang_cepat,
             konflik_cuti: row.konflik_cuti,
+            terkunci_manual: row.terkunci_manual ?? false,
             keterangan: row.keterangan,
             log_scan: row.log_scan,
         });
@@ -553,11 +1018,13 @@ export default function AbsensiIndex() {
             tanggal: sel.tanggal,
             jam_masuk: sel.jam_masuk,
             jam_pulang: sel.jam_pulang,
+            lintas_hari: sel.lintas_hari,
             shift_id: sel.shift_id,
             status: sel.status,
             menit_terlambat: sel.menit_terlambat,
             menit_pulang_cepat: sel.menit_pulang_cepat,
             konflik_cuti: sel.konflik_cuti,
+            terkunci_manual: sel.terkunci_manual ?? false,
             keterangan: sel.keterangan,
             log_scan: sel.log_scan,
         });
@@ -1270,47 +1737,228 @@ export default function AbsensiIndex() {
                                         </strong>{' '}
                                         (urut NPK terkecil &rarr; terbesar)
                                     </span>
-                                    {bisaKelola && (
-                                        <span>
-                                            Klik sel tanggal mana saja untuk
-                                            audit riwayat scan &amp; edit data
-                                        </span>
-                                    )}
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {bisaKelola && !modePilih && (
+                                            <span className="hidden sm:inline">
+                                                Klik sel untuk edit / aksi
+                                                puzzle · Shift+Klik untuk pilih
+                                                &amp; salin
+                                            </span>
+                                        )}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={
+                                                modePilih
+                                                    ? 'default'
+                                                    : 'outline'
+                                            }
+                                            className="h-7 gap-1.5 text-xs"
+                                            onClick={() => {
+                                                if (modePilih) {
+                                                    keluarModePilih();
+                                                } else {
+                                                    setModePilih(true);
+                                                }
+                                            }}
+                                        >
+                                            <MousePointerClick className="size-3.5" />
+                                            {modePilih
+                                                ? 'Mode Pilih Aktif'
+                                                : 'Mode Pilih & Salin'}
+                                        </Button>
+                                    </div>
                                 </div>
-                                <div className="max-h-[68vh] overflow-auto">
+
+                                {(modePilih || selTerpilih.size > 0) && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-blue-50/80 px-3.5 py-2 text-xs dark:bg-blue-950/35">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Badge
+                                                variant="secondary"
+                                                className="bg-blue-600 text-white hover:bg-blue-600"
+                                            >
+                                                {ringkasanPilihan.jumlahSel} sel
+                                            </Badge>
+                                            {ringkasanPilihan.jumlahSel > 0 ? (
+                                                <span className="text-blue-950 dark:text-blue-100">
+                                                    <strong>
+                                                        {
+                                                            ringkasanPilihan.jumlahKaryawan
+                                                        }{' '}
+                                                        karyawan
+                                                    </strong>{' '}
+                                                    &times;{' '}
+                                                    <strong>
+                                                        {
+                                                            ringkasanPilihan.jumlahHari
+                                                        }{' '}
+                                                        hari
+                                                    </strong>{' '}
+                                                    terpilih
+                                                </span>
+                                            ) : (
+                                                <span className="text-blue-900/80 dark:text-blue-200/80">
+                                                    Klik atau seret sel (atau
+                                                    klik Nama / Tanggal) untuk
+                                                    memilih area, lalu tekan{' '}
+                                                    <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
+                                                        Ctrl+C
+                                                    </kbd>
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <NativeSelect
+                                                aria-label="Format salin ke Excel"
+                                                value={formatSalin}
+                                                onChange={(e) =>
+                                                    setFormatSalin(
+                                                        e.target
+                                                            .value as FormatSalinMatriks,
+                                                    )
+                                                }
+                                                className="h-7 w-auto bg-background text-xs"
+                                            >
+                                                <option value="jam">
+                                                    Jam (07:00 - 15:30)
+                                                </option>
+                                                <option value="jam_2_baris">
+                                                    Jam 2 Baris (Atas/Bawah)
+                                                </option>
+                                                <option value="status">
+                                                    Kode Status (H / T / SK)
+                                                </option>
+                                                <option value="lengkap">
+                                                    Lengkap (H 07:00-15:30)
+                                                </option>
+                                            </NativeSelect>
+
+                                            <label className="flex cursor-pointer items-center gap-1.5 text-blue-950 dark:text-blue-100">
+                                                <Checkbox
+                                                    checked={
+                                                        sertakanHeaderSalin
+                                                    }
+                                                    onCheckedChange={(v) =>
+                                                        setSertakanHeaderSalin(
+                                                            Boolean(v),
+                                                        )
+                                                    }
+                                                />
+                                                <span>
+                                                    Header Nama &amp; Tanggal
+                                                </span>
+                                            </label>
+
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 bg-background text-xs"
+                                                onClick={pilihSemuaMatriks}
+                                            >
+                                                Pilih Semua
+                                            </Button>
+
+                                            {selTerpilih.size > 0 && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="h-7 text-xs"
+                                                    onClick={bersihkanPilihan}
+                                                >
+                                                    Bersihkan
+                                                </Button>
+                                            )}
+
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="h-7 gap-1.5 text-xs"
+                                                disabled={
+                                                    selTerpilih.size === 0
+                                                }
+                                                onClick={() =>
+                                                    void salinPilihanSekarang()
+                                                }
+                                            >
+                                                {baruDisalin ? (
+                                                    <>
+                                                        <Check className="size-3.5" />
+                                                        Tersalin!
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Copy className="size-3.5" />
+                                                        Salin ke Excel
+                                                    </>
+                                                )}
+                                            </Button>
+
+                                            <Button
+                                                type="button"
+                                                size="icon"
+                                                variant="ghost"
+                                                className="size-7"
+                                                title="Keluar Mode Pilih (Esc)"
+                                                onClick={keluarModePilih}
+                                            >
+                                                <X className="size-3.5" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+                                <div
+                                    className={cn(
+                                        'max-h-[68vh] overflow-auto',
+                                        modePilih && 'select-none',
+                                    )}
+                                >
                                     <table className="w-full border-collapse text-left text-xs">
                                         <thead className="sticky top-0 z-20 bg-muted/95 backdrop-blur-xs">
                                             <tr className="border-b text-[11px] text-muted-foreground">
                                                 <th className="sticky left-0 z-30 min-w-56 border-r bg-muted/95 px-3 py-2 font-semibold shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
                                                     Karyawan (NPK)
                                                 </th>
-                                                {daftarTanggal.map((col) => (
-                                                    <th
-                                                        key={col.tanggal}
-                                                        className={cn(
-                                                            'min-w-14 border-r px-1 py-1.5 text-center font-medium tabular-nums',
-                                                            (col.is_weekend ||
-                                                                col.is_libur) &&
-                                                                'bg-red-50/80 text-red-700 dark:bg-red-950/40 dark:text-red-300',
-                                                        )}
-                                                        title={`${col.hari}, ${formatDate(col.tanggal)}${col.is_libur ? ' (Hari Libur)' : col.is_weekend ? ' (Akhir Pekan)' : ''}`}
-                                                    >
-                                                        <div className="text-[10px] leading-tight opacity-75">
-                                                            {col.hari}
-                                                        </div>
-                                                        <div className="text-xs font-semibold">
-                                                            {col.angka}
-                                                        </div>
-                                                        {col.angka === '01' ||
-                                                        col.angka === '21' ? (
-                                                            <div className="text-[9px] leading-none font-normal opacity-75">
-                                                                {
-                                                                    col.bulan_singkat
-                                                                }
+                                                {daftarTanggal.map(
+                                                    (col, colIdx) => (
+                                                        <th
+                                                            key={col.tanggal}
+                                                            onClick={() =>
+                                                                togglePilihKolomTanggal(
+                                                                    colIdx,
+                                                                )
+                                                            }
+                                                            className={cn(
+                                                                'min-w-14 border-r px-1 py-1.5 text-center font-medium tabular-nums',
+                                                                (col.is_weekend ||
+                                                                    col.is_libur) &&
+                                                                    'bg-red-50/80 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+                                                                modePilih &&
+                                                                    'cursor-pointer hover:bg-blue-100/70 dark:hover:bg-blue-900/40',
+                                                            )}
+                                                            title={`${col.hari}, ${formatDate(col.tanggal)}${col.is_libur ? ' (Hari Libur)' : col.is_weekend ? ' (Akhir Pekan)' : ''}${modePilih ? ' · Klik untuk pilih seluruh kolom tanggal ini' : ''}`}
+                                                        >
+                                                            <div className="text-[10px] leading-tight opacity-75">
+                                                                {col.hari}
                                                             </div>
-                                                        ) : null}
-                                                    </th>
-                                                ))}
+                                                            <div className="text-xs font-semibold">
+                                                                {col.angka}
+                                                            </div>
+                                                            {col.angka ===
+                                                                '01' ||
+                                                            col.angka ===
+                                                                '21' ? (
+                                                                <div className="text-[9px] leading-none font-normal opacity-75">
+                                                                    {
+                                                                        col.bulan_singkat
+                                                                    }
+                                                                </div>
+                                                            ) : null}
+                                                        </th>
+                                                    ),
+                                                )}
                                                 <th
                                                     className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-emerald-700 dark:text-emerald-400"
                                                     title="Total Hari Hadir"
@@ -1380,7 +2028,23 @@ export default function AbsensiIndex() {
                                                         key={baris.karyawan_id}
                                                         className="group hover:bg-muted/30"
                                                     >
-                                                        <td className="sticky left-0 z-10 border-r bg-card px-3 py-2 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] group-hover:bg-muted/30">
+                                                        <td
+                                                            onClick={() =>
+                                                                togglePilihBarisKaryawan(
+                                                                    idx,
+                                                                )
+                                                            }
+                                                            title={
+                                                                modePilih
+                                                                    ? 'Klik untuk memilih/batalkan seluruh tanggal karyawan ini'
+                                                                    : undefined
+                                                            }
+                                                            className={cn(
+                                                                'sticky left-0 z-10 border-r bg-card px-3 py-2 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] group-hover:bg-muted/30',
+                                                                modePilih &&
+                                                                    'cursor-pointer hover:bg-blue-50/80 dark:hover:bg-blue-950/40',
+                                                            )}
+                                                        >
                                                             <div className="flex items-start gap-2">
                                                                 <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
                                                                     {idx + 1}.
@@ -1408,12 +2072,16 @@ export default function AbsensiIndex() {
                                                             </div>
                                                         </td>
                                                         {daftarTanggal.map(
-                                                            (col) => {
+                                                            (col, colIdx) => {
                                                                 const sel =
                                                                     baris.sel[
                                                                         col
                                                                             .tanggal
                                                                     ];
+                                                                const sedangTerpilih =
+                                                                    selTerpilih.has(
+                                                                        `${idx}:${colIdx}`,
+                                                                    );
 
                                                                 if (!sel) {
                                                                     return (
@@ -1421,23 +2089,53 @@ export default function AbsensiIndex() {
                                                                             key={
                                                                                 col.tanggal
                                                                             }
+                                                                            onMouseDown={(
+                                                                                e,
+                                                                            ) =>
+                                                                                mulaiSeretSel(
+                                                                                    e,
+                                                                                    idx,
+                                                                                    colIdx,
+                                                                                )
+                                                                            }
+                                                                            onMouseEnter={() =>
+                                                                                masukSelSaatSeret(
+                                                                                    idx,
+                                                                                    colIdx,
+                                                                                )
+                                                                            }
                                                                             className={cn(
                                                                                 'border-r p-1 text-center text-muted-foreground/35',
                                                                                 (col.is_weekend ||
                                                                                     col.is_libur) &&
                                                                                     'bg-red-50/35 dark:bg-red-950/15',
+                                                                                sedangTerpilih &&
+                                                                                    'bg-blue-500/15 ring-2 ring-blue-500 ring-inset',
                                                                             )}
                                                                         >
-                                                                            {bisaKelola ? (
+                                                                            {bisaKelola ||
+                                                                            modePilih ? (
                                                                                 <button
                                                                                     type="button"
-                                                                                    onClick={() =>
+                                                                                    onClick={(
+                                                                                        e,
+                                                                                    ) => {
+                                                                                        if (
+                                                                                            modePilih ||
+                                                                                            e.shiftKey
+                                                                                        ) {
+                                                                                            return;
+                                                                                        }
                                                                                         bukaInputManualPadaSel(
                                                                                             baris,
                                                                                             col.tanggal,
-                                                                                        )
+                                                                                        );
+                                                                                    }}
+                                                                                    title={
+                                                                                        modePilih
+                                                                                            ? `Pilih sel kosong ${baris.nama} (${formatDate(col.tanggal)})`
+                                                                                            : `Klik untuk input keterangan / status manual ${baris.nama} (${formatDate(col.tanggal)}) — bisa tanpa jadwal shift`
                                                                                     }
-                                                                                    title={`Klik untuk input keterangan / status manual ${baris.nama} (${formatDate(col.tanggal)}) — bisa tanpa jadwal shift`}
                                                                                     className="flex h-8 w-full cursor-pointer items-center justify-center rounded-md text-muted-foreground/40 transition-colors hover:bg-muted/70 hover:text-primary"
                                                                                 >
                                                                                     ·
@@ -1460,24 +2158,50 @@ export default function AbsensiIndex() {
                                                                         key={
                                                                             col.tanggal
                                                                         }
+                                                                        onMouseDown={(
+                                                                            e,
+                                                                        ) =>
+                                                                            mulaiSeretSel(
+                                                                                e,
+                                                                                idx,
+                                                                                colIdx,
+                                                                            )
+                                                                        }
+                                                                        onMouseEnter={() =>
+                                                                            masukSelSaatSeret(
+                                                                                idx,
+                                                                                colIdx,
+                                                                            )
+                                                                        }
                                                                         className={cn(
                                                                             'border-r p-1 text-center align-middle',
                                                                             (col.is_weekend ||
                                                                                 col.is_libur) &&
                                                                                 'bg-red-50/30 dark:bg-red-950/10',
+                                                                            sedangTerpilih &&
+                                                                                'bg-blue-500/15',
                                                                         )}
                                                                     >
                                                                         <button
                                                                             type="button"
                                                                             disabled={
-                                                                                !bisaKelola
+                                                                                !bisaKelola &&
+                                                                                !modePilih
                                                                             }
-                                                                            onClick={() =>
+                                                                            onClick={(
+                                                                                e,
+                                                                            ) => {
+                                                                                if (
+                                                                                    modePilih ||
+                                                                                    e.shiftKey
+                                                                                ) {
+                                                                                    return;
+                                                                                }
                                                                                 bukaEditDariSel(
                                                                                     baris,
                                                                                     sel,
-                                                                                )
-                                                                            }
+                                                                                );
+                                                                            }}
                                                                             title={buatTooltipSel(
                                                                                 baris,
                                                                                 sel,
@@ -1488,12 +2212,18 @@ export default function AbsensiIndex() {
                                                                                     sel
                                                                                         .status
                                                                                 ],
-                                                                                bisaKelola &&
+                                                                                (bisaKelola ||
+                                                                                    modePilih) &&
                                                                                     'cursor-pointer hover:scale-[1.03] hover:shadow-xs hover:ring-1 hover:ring-primary',
                                                                                 sel.konflik_cuti &&
                                                                                     'border-orange-500 ring-1 ring-orange-500/80',
+                                                                                sedangTerpilih &&
+                                                                                    'border-blue-600 ring-2 ring-blue-500',
                                                                             )}
                                                                         >
+                                                                            {sel.terkunci_manual && (
+                                                                                <Lock className="absolute top-0.5 left-0.5 size-2.5 text-amber-700/80 dark:text-amber-300/80" />
+                                                                            )}
                                                                             {sel.konflik_cuti && (
                                                                                 <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-orange-500 ring-1 ring-background" />
                                                                             )}

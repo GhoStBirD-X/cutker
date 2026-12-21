@@ -23,6 +23,7 @@ Route::middleware(['auth', 'verified', 'role:hrd|admin'])
         Route::delete('/pemetaan/{pemetaanAbsensiKaryawan}', [ImportAbsensiController::class, 'hapusPemetaan'])->name('pemetaan.destroy');
         Route::post('/sinkronkan', [AbsensiController::class, 'sinkronkan'])->name('sinkronkan');
         Route::post('/', [AbsensiController::class, 'store'])->name('store');
+        Route::post('/{absensi}/aksi-puzzle', [AbsensiController::class, 'aksiPuzzle'])->name('aksi-puzzle');
         Route::patch('/{absensi}', [AbsensiController::class, 'update'])->name('update');
         Route::delete('/{absensi}', [AbsensiController::class, 'destroy'])->name('destroy');
         Route::get('/template/{merek}', [ImportAbsensiController::class, 'contohTemplate'])->name('template');

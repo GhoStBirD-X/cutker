@@ -201,27 +201,44 @@ class AbsensiImportService
             $now = now()->format('Y-m-d H:i:s');
 
             // Jangan timpa catatan manual Sakit (Surat Dokter / Tanpa Surat Dokter)
-            // dengan baris Alpha otomatis bila file Excel tidak memuat scan pada tanggal tersebut.
+            // dengan baris Alpha otomatis, serta jangan timpa baris yang sudah dikunci
+            // manual oleh HRD (`terkunci_manual = true`).
             $kunciSakitTersimpan = [];
+            $kunciTerkunciManual = [];
             if ($hasil['periode_mulai'] !== null && $hasil['periode_selesai'] !== null) {
                 $karyawanIdsHasil = array_values(array_unique(array_map(fn (array $r): int => $r['karyawan_id'], $hasil['rows'])));
+                $mulaiCek = Carbon::parse($hasil['periode_mulai'])->subDay()->toDateString();
+                $selesaiCek = Carbon::parse($hasil['periode_selesai'])->addDay()->toDateString();
+
                 Absensi::query()
                     ->whereIn('karyawan_id', $karyawanIdsHasil)
-                    ->whereBetween('tanggal', [$hasil['periode_mulai'], $hasil['periode_selesai']])
-                    ->whereIn('status', [
-                        StatusAbsensi::SakitDenganSurat->value,
-                        StatusAbsensi::SakitTanpaSurat->value,
-                    ])
-                    ->get(['karyawan_id', 'tanggal'])
-                    ->each(function (Absensi $a) use (&$kunciSakitTersimpan): void {
-                        $kunciSakitTersimpan[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = true;
+                    ->whereBetween('tanggal', [$mulaiCek, $selesaiCek])
+                    ->where(function ($q): void {
+                        $q->where('terkunci_manual', true)
+                            ->orWhereIn('status', [
+                                StatusAbsensi::SakitDenganSurat->value,
+                                StatusAbsensi::SakitTanpaSurat->value,
+                            ]);
+                    })
+                    ->get(['karyawan_id', 'tanggal', 'status', 'terkunci_manual'])
+                    ->each(function (Absensi $a) use (&$kunciSakitTersimpan, &$kunciTerkunciManual): void {
+                        $kunci = $a->karyawan_id.'|'.$a->tanggal->toDateString();
+                        if ($a->terkunci_manual) {
+                            $kunciTerkunciManual[$kunci] = true;
+                        }
+                        if (in_array($a->status, [StatusAbsensi::SakitDenganSurat, StatusAbsensi::SakitTanpaSurat], true)) {
+                            $kunciSakitTersimpan[$kunci] = true;
+                        }
                     });
             }
 
             $rowsUntukUpsert = array_values(array_filter(
                 $hasil['rows'],
-                function (array $row) use ($kunciSakitTersimpan): bool {
+                function (array $row) use ($kunciSakitTersimpan, $kunciTerkunciManual): bool {
                     $kunci = $row['karyawan_id'].'|'.$row['tanggal'];
+                    if (isset($kunciTerkunciManual[$kunci])) {
+                        return false;
+                    }
                     $tanpaScan = $row['jam_masuk'] === null && $row['jam_pulang'] === null;
 
                     return ! ($tanpaScan && $row['status'] === StatusAbsensi::Alpha->value && isset($kunciSakitTersimpan[$kunci]));

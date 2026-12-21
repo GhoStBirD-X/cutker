@@ -17,6 +17,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class AbsensiRekonsiliasiService
 {
@@ -396,6 +397,369 @@ class AbsensiRekonsiliasiService
     }
 
     /**
+     * Menjalankan aksi puzzle 1-klik pada baris absensi milik HRD/Admin secara
+     * atomik, menghitung ulang status/shift pada tanggal terkait, dan mengunci
+     * hasilnya (`terkunci_manual = true`) agar aman saat Sinkronkan Ulang.
+     *
+     * @throws RuntimeException
+     */
+    public function jalankanAksiPuzzle(Absensi $absensi, string $aksi): string
+    {
+        return DB::transaction(function () use ($absensi, $aksi): string {
+            $absensi->loadMissing('importAbsensi:id,toleransi_terlambat_menit');
+            $karyawanId = $absensi->karyawan_id;
+            $tgl = $absensi->tanggal->toDateString();
+
+            /** @var Collection<int, Shift> $katalogShift */
+            $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
+
+            if ($aksi === 'tukar_masuk_pulang') {
+                if (($absensi->jam_masuk !== null) === ($absensi->jam_pulang !== null)) {
+                    throw new RuntimeException('Aksi tukar Masuk ↔ Pulang hanya berlaku untuk baris dengan 1 sisi scan (Scan Tidak Lengkap).');
+                }
+
+                $baruMasuk = $absensi->jam_pulang !== null ? $absensi->jam_pulang->copy() : null;
+                $baruPulang = $absensi->jam_masuk !== null ? $absensi->jam_masuk->copy() : null;
+                $logs = is_array($absensi->log_scan) ? $absensi->log_scan : [];
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $tgl,
+                    $baruMasuk,
+                    $baruPulang,
+                    $logs,
+                    $absensi,
+                    $absensi,
+                    false,
+                    $katalogShift,
+                );
+
+                return 'Posisi jam masuk & pulang berhasil ditukar dan dikunci.';
+            }
+
+            if ($aksi === 'geser_ke_pulang_kemarin') {
+                $scanDipindah = $absensi->jam_masuk ?? $absensi->jam_pulang;
+                if ($scanDipindah === null) {
+                    throw new RuntimeException('Tidak ada jam scan pada baris ini untuk dipindahkan ke kemarin.');
+                }
+
+                $tglKemarin = Carbon::parse($tgl)->subDay()->toDateString();
+                $rowKemarin = Absensi::query()
+                    ->with('importAbsensi:id,toleransi_terlambat_menit')
+                    ->where('karyawan_id', $karyawanId)
+                    ->whereDate('tanggal', $tglKemarin)
+                    ->first();
+
+                if ($rowKemarin?->jam_masuk !== null && $scanDipindah->lessThanOrEqualTo($rowKemarin->jam_masuk)) {
+                    throw new RuntimeException('Jam scan yang dipindahkan lebih awal daripada jam masuk hari kemarin.');
+                }
+
+                $scanStr = $scanDipindah->format('Y-m-d H:i:s');
+                $logsKemarin = array_merge(
+                    is_array($rowKemarin?->log_scan) ? $rowKemarin->log_scan : [],
+                    [$scanStr],
+                );
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $tglKemarin,
+                    $rowKemarin?->jam_masuk?->copy(),
+                    $scanDipindah->copy(),
+                    $logsKemarin,
+                    $rowKemarin,
+                    $absensi,
+                    false,
+                    $katalogShift,
+                );
+
+                // Perbarui baris hari ini (sisakan scan pulang sebagai jam masuk jika tadinya berpasangan)
+                $logsHariIni = array_values(array_filter(
+                    is_array($absensi->log_scan) ? $absensi->log_scan : [],
+                    fn (string $ts): bool => $ts !== $scanStr,
+                ));
+
+                if ($absensi->jam_masuk !== null && $absensi->jam_pulang !== null) {
+                    $sisaMasuk = $absensi->jam_pulang->copy();
+                    $this->simpanAtauHapusHasilPuzzle(
+                        $karyawanId,
+                        $tgl,
+                        $sisaMasuk,
+                        null,
+                        $logsHariIni !== [] ? $logsHariIni : [$sisaMasuk->format('Y-m-d H:i:s')],
+                        $absensi,
+                        $absensi,
+                        false,
+                        $katalogShift,
+                    );
+                } else {
+                    $this->simpanAtauHapusHasilPuzzle(
+                        $karyawanId,
+                        $tgl,
+                        null,
+                        null,
+                        [],
+                        $absensi,
+                        $absensi,
+                        true,
+                        $katalogShift,
+                    );
+                }
+
+                return "Scan {$scanDipindah->format('H:i')} berhasil dipindahkan ke jam pulang tanggal {$tglKemarin} dan dikunci.";
+            }
+
+            if ($aksi === 'pisah_ke_dua_hari') {
+                if (
+                    $absensi->jam_masuk === null
+                    || $absensi->jam_pulang === null
+                    || $absensi->jam_pulang->toDateString() <= $tgl
+                ) {
+                    throw new RuntimeException('Aksi pisah ke 2 hari hanya berlaku untuk pasangan lintas hari (+1).');
+                }
+
+                $scanHariIni = $absensi->jam_masuk->copy();
+                $scanBesok = $absensi->jam_pulang->copy();
+                $tglBesok = $scanBesok->toDateString();
+
+                $logsSemua = is_array($absensi->log_scan) ? $absensi->log_scan : [];
+                $logsHariIni = array_values(array_filter($logsSemua, fn (string $ts): bool => substr($ts, 0, 10) <= $tgl));
+                if ($logsHariIni === []) {
+                    $logsHariIni = [$scanHariIni->format('Y-m-d H:i:s')];
+                }
+                $logsBesokDariSini = array_values(array_filter($logsSemua, fn (string $ts): bool => substr($ts, 0, 10) > $tgl));
+                if ($logsBesokDariSini === []) {
+                    $logsBesokDariSini = [$scanBesok->format('Y-m-d H:i:s')];
+                }
+
+                // Pada hari H: jika jam >= 12:00 (mis. 17:35), tempatkan di jam_pulang; jika < 12:00 di jam_masuk
+                $hariIniMasuk = $scanHariIni->hour < 12 ? $scanHariIni : null;
+                $hariIniPulang = $scanHariIni->hour < 12 ? null : $scanHariIni;
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $tgl,
+                    $hariIniMasuk,
+                    $hariIniPulang,
+                    $logsHariIni,
+                    $absensi,
+                    $absensi,
+                    false,
+                    $katalogShift,
+                );
+
+                $rowBesok = Absensi::query()
+                    ->with('importAbsensi:id,toleransi_terlambat_menit')
+                    ->where('karyawan_id', $karyawanId)
+                    ->whereDate('tanggal', $tglBesok)
+                    ->first();
+
+                $besokPulang = ($rowBesok?->jam_pulang !== null && $rowBesok->jam_pulang->greaterThan($scanBesok))
+                    ? $rowBesok->jam_pulang->copy()
+                    : null;
+                $logsBesok = array_merge(
+                    is_array($rowBesok?->log_scan) ? $rowBesok->log_scan : [],
+                    $logsBesokDariSini,
+                );
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $tglBesok,
+                    $scanBesok,
+                    $besokPulang,
+                    $logsBesok,
+                    $rowBesok,
+                    $absensi,
+                    false,
+                    $katalogShift,
+                );
+
+                return "Pasangan lintas hari berhasil dipisahkan ke tanggal {$tgl} dan {$tglBesok}, lalu dikunci.";
+            }
+
+            if ($aksi === 'gabung_dengan_besok') {
+                $masukHariIni = $absensi->jam_masuk ?? $absensi->jam_pulang;
+                if ($masukHariIni === null) {
+                    throw new RuntimeException('Tidak ada jam scan pada baris ini untuk digabungkan dengan hari berikutnya.');
+                }
+
+                $tglBesok = Carbon::parse($tgl)->addDay()->toDateString();
+                $rowBesok = Absensi::query()
+                    ->with('importAbsensi:id,toleransi_terlambat_menit')
+                    ->where('karyawan_id', $karyawanId)
+                    ->whereDate('tanggal', $tglBesok)
+                    ->first();
+
+                $scanBesok = $rowBesok?->jam_masuk ?? $rowBesok?->jam_pulang;
+                if ($rowBesok === null || $scanBesok === null) {
+                    throw new RuntimeException("Tidak ditemukan scan pada tanggal {$tglBesok} untuk digabungkan.");
+                }
+
+                if ($scanBesok->lessThanOrEqualTo($masukHariIni) || (int) $masukHariIni->diffInMinutes($scanBesok) > 1080) {
+                    throw new RuntimeException('Rentang waktu antara scan hari ini dan besok tidak valid (maksimal 18 jam).');
+                }
+
+                $scanBesokStr = $scanBesok->format('Y-m-d H:i:s');
+                $logsHariIni = array_merge(
+                    is_array($absensi->log_scan) ? $absensi->log_scan : [$masukHariIni->format('Y-m-d H:i:s')],
+                    [$scanBesokStr],
+                );
+
+                $this->simpanAtauHapusHasilPuzzle(
+                    $karyawanId,
+                    $tgl,
+                    $masukHariIni->copy(),
+                    $scanBesok->copy(),
+                    $logsHariIni,
+                    $absensi,
+                    $absensi,
+                    false,
+                    $katalogShift,
+                );
+
+                $logsSisaBesok = array_values(array_filter(
+                    is_array($rowBesok->log_scan) ? $rowBesok->log_scan : [],
+                    fn (string $ts): bool => $ts !== $scanBesokStr,
+                ));
+
+                if ($rowBesok->jam_masuk !== null && $rowBesok->jam_pulang !== null) {
+                    $sisaBesokMasuk = $rowBesok->jam_pulang->copy();
+                    $this->simpanAtauHapusHasilPuzzle(
+                        $karyawanId,
+                        $tglBesok,
+                        $sisaBesokMasuk,
+                        null,
+                        $logsSisaBesok !== [] ? $logsSisaBesok : [$sisaBesokMasuk->format('Y-m-d H:i:s')],
+                        $rowBesok,
+                        $rowBesok,
+                        false,
+                        $katalogShift,
+                    );
+                } else {
+                    $this->simpanAtauHapusHasilPuzzle(
+                        $karyawanId,
+                        $tglBesok,
+                        null,
+                        null,
+                        [],
+                        $rowBesok,
+                        $rowBesok,
+                        true,
+                        $katalogShift,
+                    );
+                }
+
+                return "Scan {$masukHariIni->format('H:i')} berhasil digabungkan dengan {$scanBesok->format('H:i')} (+1) dan dikunci.";
+            }
+
+            throw new RuntimeException('Aksi puzzle tidak dikenali.');
+        });
+    }
+
+    /**
+     * @param  list<string>  $logScan
+     * @param  Collection<int, Shift>  $katalogShift
+     */
+    private function simpanAtauHapusHasilPuzzle(
+        int $karyawanId,
+        string $tanggal,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
+        array $logScan,
+        ?Absensi $targetRow,
+        Absensi $templateMeta,
+        bool $hapusJikaKosong,
+        Collection $katalogShift,
+    ): void {
+        $logsBersih = array_values(array_unique(array_filter(array_map('strval', $logScan), fn (string $v): bool => trim($v) !== '')));
+        sort($logsBersih);
+
+        $jadwal = JadwalShift::query()
+            ->with('shift')
+            ->where('karyawan_id', $karyawanId)
+            ->whereDate('tanggal', $tanggal)
+            ->first();
+
+        $lemburShift = Lembur::query()
+            ->with('shift')
+            ->where('karyawan_id', $karyawanId)
+            ->whereDate('tanggal', $tanggal)
+            ->get()
+            ->pluck('shift')
+            ->filter()
+            ->first();
+
+        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur([$karyawanId], $tanggal, $tanggal);
+        $cuti = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tanggal] ?? []);
+        $libur = $liburMap[$tanggal] ?? null;
+
+        if ($jamMasuk === null && $jamPulang === null) {
+            $punyaCutiAktif = $cuti !== null && in_array($cuti->status, [StatusPengajuan::Disetujui, StatusPengajuan::Pending], true);
+            if ($hapusJikaKosong && $jadwal === null && ! $punyaCutiAktif) {
+                $targetRow?->delete();
+
+                return;
+            }
+        }
+
+        $shiftResolusi = $this->tentukanShiftEfektif(
+            $tanggal,
+            $jamMasuk,
+            $jamPulang,
+            $jadwal,
+            $lemburShift,
+            null,
+            $katalogShift,
+        );
+
+        $toleransi = $targetRow?->importAbsensi?->toleransi_terlambat_menit
+            ?? $templateMeta->importAbsensi?->toleransi_terlambat_menit
+            ?? 0;
+
+        $evaluasi = $this->evaluasiStatusHarian(
+            $tanggal,
+            $jamMasuk,
+            $jamPulang,
+            $jadwal,
+            $shiftResolusi['shift'],
+            $shiftResolusi['terapkan_penalti'],
+            $cuti,
+            $libur,
+            $toleransi,
+            null,
+            $shiftResolusi['catatan_shift'],
+        );
+
+        $atribut = [
+            'jam_masuk' => $jamMasuk,
+            'jam_pulang' => $jamPulang,
+            'durasi_kerja_menit' => $evaluasi['durasi_kerja_menit'],
+            'log_scan' => $logsBersih,
+            'jadwal_shift_id' => $jadwal?->id,
+            'shift_id' => $shiftResolusi['shift']?->id,
+            'pengajuan_cuti_id' => $evaluasi['pengajuan_cuti_id'],
+            'konflik_cuti' => $evaluasi['konflik_cuti'],
+            'terkunci_manual' => true,
+            'status' => $evaluasi['status'],
+            'menit_terlambat' => $evaluasi['menit_terlambat'],
+            'menit_pulang_cepat' => $evaluasi['menit_pulang_cepat'],
+            'keterangan' => $evaluasi['keterangan'],
+        ];
+
+        if ($targetRow !== null) {
+            $targetRow->update($atribut);
+        } else {
+            Absensi::query()->create(array_merge($atribut, [
+                'karyawan_id' => $karyawanId,
+                'import_absensi_id' => $templateMeta->import_absensi_id,
+                'tanggal' => $tanggal,
+                'pin_mesin' => $templateMeta->pin_mesin,
+                'nama_di_mesin' => $templateMeta->nama_di_mesin,
+                'merek_mesin' => $templateMeta->merek_mesin,
+            ]));
+        }
+    }
+
+    /**
      * Sinkronkan ulang baris `absensis` milik 1 karyawan pada rentang tanggal
      * tertentu (dipanggil otomatis dari PengajuanCutiObserver ketika status cuti
      * berubah menjadi Disetujui/Dibatalkan/Ditolak).
@@ -527,6 +891,9 @@ class AbsensiRekonsiliasiService
         foreach ($absensis as $absensi) {
             $tgl = $absensi->tanggal->toDateString();
             if (isset($kunciSudahDiprosesLintasSumber[$absensi->karyawan_id.'|'.$tgl])) {
+                continue;
+            }
+            if ($absensi->terkunci_manual) {
                 continue;
             }
             $jadwal = $jadwalMap[$absensi->karyawan_id][$tgl] ?? null;
@@ -771,6 +1138,7 @@ class AbsensiRekonsiliasiService
         Absensi::query()
             ->whereIn('karyawan_id', $karyawanIds)
             ->whereIn('tanggal', [$tglSebelum, $tglSesudah])
+            ->where('terkunci_manual', false)
             ->get(['karyawan_id', 'tanggal', 'pin_mesin', 'nama_di_mesin', 'jam_masuk', 'jam_pulang', 'log_scan'])
             ->each(function (Absensi $a) use (&$scanBatas, $tglSebelum, $tglSesudah): void {
                 $tgl = $a->tanggal->toDateString();
@@ -895,6 +1263,12 @@ class AbsensiRekonsiliasiService
                 foreach ($barisKaryawan as $row) {
                     $tglRow = $row->tanggal->toDateString();
                     $semuaByTgl[$tglRow] = $row;
+
+                    if ($row->terkunci_manual) {
+                        $terproteksiByTgl[$tglRow] = true;
+
+                        continue;
+                    }
 
                     $cutiRow = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tglRow] ?? []);
                     $adalahSakitManual = $row->jam_masuk === null
@@ -1118,7 +1492,7 @@ class AbsensiRekonsiliasiService
      */
     private function adalahBarisMesinMurni(Absensi $absensi): bool
     {
-        if ($absensi->import_absensi_id === null || ! is_array($absensi->log_scan) || $absensi->log_scan === []) {
+        if ($absensi->terkunci_manual || $absensi->import_absensi_id === null || ! is_array($absensi->log_scan) || $absensi->log_scan === []) {
             return false;
         }
 

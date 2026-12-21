@@ -958,6 +958,162 @@ class AbsensiImportTest extends TestCase
         $this->assertSame(StatusAbsensi::Hadir, $rows['2026-12-04']->status);
     }
 
+    public function test_aksi_puzzle_1_klik_dan_proteksi_kunci_manual_saat_sinkron_dan_import_ulang(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $manager = $this->karyawanUser('manager');
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00220', 'nama' => 'Taufik Puzzle', 'pin_absensi' => '220']);
+        $batch = ImportAbsensi::factory()->create(['diimpor_oleh_id' => $hrd->id]);
+
+        // 1. Tukar Masuk <-> Pulang (23:36 di atas -> pindah ke bawah & terkunci manual)
+        $rowTukar = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-01',
+            'jam_masuk' => '2026-12-01 23:36:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-01 23:36:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        // Manager tidak boleh menjalankan aksi puzzle
+        $this->actingAs($manager)
+            ->post(route('absensi.aksi-puzzle', $rowTukar), ['aksi' => 'tukar_masuk_pulang'])
+            ->assertForbidden();
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.aksi-puzzle', $rowTukar), ['aksi' => 'tukar_masuk_pulang'])
+            ->assertRedirect();
+
+        $rowTukar->refresh();
+        $this->assertNull($rowTukar->jam_masuk);
+        $this->assertSame('2026-12-01 23:36:00', $rowTukar->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftSiang->id, $rowTukar->shift_id);
+        $this->assertTrue($rowTukar->terkunci_manual);
+
+        // 2. Pisahkan pasangan lintas hari (+1) ke 2 hari (Kam 17:35 -> Jum 07:58 menjadi Kam —/17:35 & Jum 07:58/—)
+        $rowPisah = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-03',
+            'jam_masuk' => '2026-12-03 17:35:00',
+            'jam_pulang' => '2026-12-04 07:58:00',
+            'log_scan' => ['2026-12-03 17:35:00', '2026-12-04 07:58:00'],
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.aksi-puzzle', $rowPisah), ['aksi' => 'pisah_ke_dua_hari'])
+            ->assertRedirect();
+
+        $rowPisah->refresh();
+        $this->assertNull($rowPisah->jam_masuk);
+        $this->assertSame('2026-12-03 17:35:00', $rowPisah->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowPisah->status);
+        $this->assertTrue($rowPisah->terkunci_manual);
+
+        $rowBesok = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-12-04')->firstOrFail();
+        $this->assertSame('2026-12-04 07:58:00', $rowBesok->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertNull($rowBesok->jam_pulang);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowBesok->status);
+        $this->assertTrue($rowBesok->terkunci_manual);
+
+        // 3. Geser ke Pulang Kemarin (H-1): 07 Des 22:50 (SK) + 08 Des 07:35 (SK) -> 07 Des 22:50 -> 07:35 (+1) Hadir, 08 Des terhapus
+        $rowMalam = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-07',
+            'jam_masuk' => '2026-12-07 22:50:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-07 22:50:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+        $rowPagiNyasar = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-08',
+            'jam_masuk' => '2026-12-08 07:35:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-08 07:35:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.aksi-puzzle', $rowPagiNyasar), ['aksi' => 'geser_ke_pulang_kemarin'])
+            ->assertRedirect();
+
+        $rowMalam->refresh();
+        $this->assertSame('2026-12-07 22:50:00', $rowMalam->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-08 07:35:00', $rowMalam->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftMalam->id, $rowMalam->shift_id);
+        $this->assertSame(StatusAbsensi::Hadir, $rowMalam->status);
+        $this->assertTrue($rowMalam->terkunci_manual);
+        $this->assertDatabaseMissing('absensis', ['id' => $rowPagiNyasar->id]);
+
+        // 4. Gabung dengan Scan Besok (H+1): 10 Des 14:55 (SK) + 11 Des 01:30 (SK) -> 10 Des 14:55 -> 01:30 (+1) Hadir
+        $rowSiangOt = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-10',
+            'jam_masuk' => '2026-12-10 14:55:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-10 14:55:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+        $rowLewatMalam = Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $batch->id,
+            'tanggal' => '2026-12-11',
+            'jam_masuk' => '2026-12-11 01:30:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-11 01:30:00'],
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        $this->actingAs($hrd)
+            ->post(route('absensi.aksi-puzzle', $rowSiangOt), ['aksi' => 'gabung_dengan_besok'])
+            ->assertRedirect();
+
+        $rowSiangOt->refresh();
+        $this->assertSame('2026-12-10 14:55:00', $rowSiangOt->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-11 01:30:00', $rowSiangOt->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Hadir, $rowSiangOt->status);
+        $this->assertTrue($rowSiangOt->terkunci_manual);
+        $this->assertDatabaseMissing('absensis', ['id' => $rowLewatMalam->id]);
+
+        // 5. Proteksi kunci manual: Sinkronkan Ulang & Import Ulang TIDAK boleh menimpa baris terkunci_manual!
+        $this->actingAs($hrd)->post(route('absensi.sinkronkan'), [
+            'dari' => '2026-12-01',
+            'sampai' => '2026-12-15',
+        ])->assertRedirect();
+
+        $rowTukar->refresh();
+        $this->assertNull($rowTukar->jam_masuk);
+        $this->assertSame('2026-12-01 23:36:00', $rowTukar->jam_pulang?->format('Y-m-d H:i:s'));
+
+        $fileUlang = $this->buatUploadXlsx([
+            ['PIN', 'Nama', 'Tanggal', 'Jam'],
+            ['220', 'Taufik Puzzle', '01/12/2026', '07:00:00'],
+            ['220', 'Taufik Puzzle', '01/12/2026', '15:30:00'],
+        ], 'reimport-terkunci.xlsx');
+
+        $prev = $this->actingAs($hrd)->postJson(route('absensi.import.pratinjau'), ['file' => $fileUlang])->assertOk();
+        $this->actingAs($hrd)->post(route('absensi.import.simpan'), [
+            'token' => $prev->json('token'),
+            'sertakan_alpha_dan_cuti' => false,
+        ])->assertRedirect(route('absensi.index'));
+
+        // Baris 01 Des yang terkunci_manual tetap aman (tidak tertimpa 07:00-15:30)!
+        $rowTukar->refresh();
+        $this->assertNull($rowTukar->jam_masuk);
+        $this->assertSame('2026-12-01 23:36:00', $rowTukar->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftPagi->id > 0, true);
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

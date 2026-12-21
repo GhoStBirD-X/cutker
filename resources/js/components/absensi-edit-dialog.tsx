@@ -1,6 +1,15 @@
 import { router, useForm } from '@inertiajs/react';
-import { Pencil, PlusCircle, Trash2 } from 'lucide-react';
-import { useEffect } from 'react';
+import {
+    ArrowLeft,
+    ArrowLeftRight,
+    ArrowUpDown,
+    Lock,
+    Pencil,
+    PlusCircle,
+    Scissors,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import AbsensiController from '@/actions/App/Http/Controllers/Absensi/AbsensiController';
 import { konfirmasi } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
@@ -29,11 +38,13 @@ export type EditableAbsensi = {
     tanggal: string;
     jam_masuk: string | null;
     jam_pulang: string | null;
+    lintas_hari?: boolean;
     shift_id: number | null;
     status: StatusAbsensi;
     menit_terlambat: number;
     menit_pulang_cepat: number;
     konflik_cuti: boolean;
+    terkunci_manual?: boolean;
     keterangan: string | null;
     log_scan?: string[] | null;
 };
@@ -77,6 +88,7 @@ export function AbsensiEditDialog({
 }) {
     const modeBaru = item !== null && item.id === null;
     const perluPilihKaryawan = modeBaru && !item?.karyawan_id;
+    const [sedangPuzzle, setSedangPuzzle] = useState<string | null>(null);
 
     const form = useForm({
         karyawan_id: '',
@@ -88,6 +100,7 @@ export function AbsensiEditDialog({
         menit_terlambat: 0,
         menit_pulang_cepat: 0,
         konflik_cuti: false,
+        terkunci_manual: true,
         hitung_otomatis: false,
         keterangan: '',
     });
@@ -107,10 +120,12 @@ export function AbsensiEditDialog({
             menit_terlambat: item.menit_terlambat,
             menit_pulang_cepat: item.menit_pulang_cepat,
             konflik_cuti: item.konflik_cuti,
+            terkunci_manual: item.terkunci_manual ?? true,
             hitung_otomatis: false,
             keterangan: item.keterangan ?? '',
         });
         form.clearErrors();
+        setSedangPuzzle(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item?.id, item?.karyawan_id, item?.tanggal]);
 
@@ -162,6 +177,56 @@ export function AbsensiEditDialog({
             });
         }
     };
+
+    const jalankanAksiPuzzle = (
+        aksi:
+            | 'tukar_masuk_pulang'
+            | 'geser_ke_pulang_kemarin'
+            | 'pisah_ke_dua_hari'
+            | 'gabung_dengan_besok',
+    ) => {
+        if (!item || item.id === null || sedangPuzzle !== null) {
+            return;
+        }
+
+        setSedangPuzzle(aksi);
+        router.post(
+            AbsensiController.aksiPuzzle.url(item.id),
+            { aksi },
+            {
+                preserveScroll: true,
+                onSuccess: () => onClose(),
+                onFinish: () => setSedangPuzzle(null),
+            },
+        );
+    };
+
+    const jamMasukAsli = normalisasiJamInput(item?.jam_masuk ?? null);
+    const jamPulangAsli = normalisasiJamInput(item?.jam_pulang ?? null);
+    const jamScanPertama = jamMasukAsli || jamPulangAsli;
+    const jamAngkaPertama = jamScanPertama
+        ? Number(jamScanPertama.slice(0, 2))
+        : null;
+    const bisaTukar =
+        !modeBaru && Boolean(jamMasukAsli) !== Boolean(jamPulangAsli);
+    const bisaGeserKemarin =
+        !modeBaru &&
+        jamAngkaPertama !== null &&
+        jamAngkaPertama < 13 &&
+        Boolean(jamScanPertama);
+    const bisaPisahDuaHari =
+        !modeBaru &&
+        Boolean(item?.lintas_hari) &&
+        Boolean(jamMasukAsli) &&
+        Boolean(jamPulangAsli);
+    const bisaGabungBesok =
+        !modeBaru &&
+        Boolean(jamScanPertama) &&
+        !(Boolean(jamMasukAsli) && Boolean(jamPulangAsli)) &&
+        jamAngkaPertama !== null &&
+        jamAngkaPertama >= 12;
+    const adaAksiPuzzle =
+        bisaTukar || bisaGeserKemarin || bisaPisahDuaHari || bisaGabungBesok;
 
     const tanggalAktif = form.data.tanggal || item?.tanggal || '';
     const shiftAktif = shifts.find((s) => String(s.id) === form.data.shift_id);
@@ -274,6 +339,105 @@ export function AbsensiEditDialog({
                                                 : ts.slice(11, 16)}
                                         </span>
                                     ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {adaAksiPuzzle && (
+                            <div className="space-y-1.5 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+                                <div className="font-medium text-primary">
+                                    Aksi Cepat Puzzle (1-Klik &amp; Otomatis
+                                    Kunci):
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {bisaTukar && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 bg-background text-xs"
+                                            disabled={sedangPuzzle !== null}
+                                            onClick={() =>
+                                                jalankanAksiPuzzle(
+                                                    'tukar_masuk_pulang',
+                                                )
+                                            }
+                                        >
+                                            {sedangPuzzle ===
+                                            'tukar_masuk_pulang' ? (
+                                                <Spinner className="size-3" />
+                                            ) : (
+                                                <ArrowUpDown className="size-3" />
+                                            )}
+                                            Tukar Masuk ↔ Pulang
+                                        </Button>
+                                    )}
+                                    {bisaGeserKemarin && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 bg-background text-xs"
+                                            disabled={sedangPuzzle !== null}
+                                            onClick={() =>
+                                                jalankanAksiPuzzle(
+                                                    'geser_ke_pulang_kemarin',
+                                                )
+                                            }
+                                        >
+                                            {sedangPuzzle ===
+                                            'geser_ke_pulang_kemarin' ? (
+                                                <Spinner className="size-3" />
+                                            ) : (
+                                                <ArrowLeft className="size-3" />
+                                            )}
+                                            Geser ke Pulang Kemarin (H-1)
+                                        </Button>
+                                    )}
+                                    {bisaPisahDuaHari && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 bg-background text-xs"
+                                            disabled={sedangPuzzle !== null}
+                                            onClick={() =>
+                                                jalankanAksiPuzzle(
+                                                    'pisah_ke_dua_hari',
+                                                )
+                                            }
+                                        >
+                                            {sedangPuzzle ===
+                                            'pisah_ke_dua_hari' ? (
+                                                <Spinner className="size-3" />
+                                            ) : (
+                                                <Scissors className="size-3" />
+                                            )}
+                                            Pisahkan ke 2 Hari
+                                        </Button>
+                                    )}
+                                    {bisaGabungBesok && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 bg-background text-xs"
+                                            disabled={sedangPuzzle !== null}
+                                            onClick={() =>
+                                                jalankanAksiPuzzle(
+                                                    'gabung_dengan_besok',
+                                                )
+                                            }
+                                        >
+                                            {sedangPuzzle ===
+                                            'gabung_dengan_besok' ? (
+                                                <Spinner className="size-3" />
+                                            ) : (
+                                                <ArrowLeftRight className="size-3" />
+                                            )}
+                                            Gabung dgn Scan Besok (H+1)
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -477,18 +641,36 @@ export function AbsensiEditDialog({
                         </div>
 
                         {!modeBaru && (
-                            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                                <Checkbox
-                                    checked={form.data.konflik_cuti}
-                                    onCheckedChange={(checked) =>
-                                        form.setData(
-                                            'konflik_cuti',
-                                            Boolean(checked),
-                                        )
-                                    }
-                                />
-                                <span>Tandai memiliki konflik cuti</span>
-                            </label>
+                            <div className="space-y-2">
+                                <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+                                    <Checkbox
+                                        checked={form.data.terkunci_manual}
+                                        onCheckedChange={(checked) =>
+                                            form.setData(
+                                                'terkunci_manual',
+                                                Boolean(checked),
+                                            )
+                                        }
+                                    />
+                                    <Lock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                    <span>
+                                        Kunci koreksi manual (tidak akan diubah
+                                        saat Sinkronkan Ulang / Import Ulang)
+                                    </span>
+                                </label>
+                                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                                    <Checkbox
+                                        checked={form.data.konflik_cuti}
+                                        onCheckedChange={(checked) =>
+                                            form.setData(
+                                                'konflik_cuti',
+                                                Boolean(checked),
+                                            )
+                                        }
+                                    />
+                                    <span>Tandai memiliki konflik cuti</span>
+                                </label>
+                            </div>
                         )}
 
                         <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
