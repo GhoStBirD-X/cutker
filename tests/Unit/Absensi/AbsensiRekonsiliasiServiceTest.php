@@ -1082,6 +1082,66 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame(120, $rTelat['menit_terlambat']);
     }
 
+    public function test_karyawan_rutin_shift_1_lupa_masuk_kamis_dan_lupa_pulang_jumat_tidak_digabung_menjadi_shift_malam(): void
+    {
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30', 'jam_selesai_jumat' => '16:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        // Karyawan A (persis pola screenshot: rutin 08:00–17:00, Kam lupa masuk pulang 17:35, Jum masuk 07:58 lupa pulang)
+        $kA = Karyawan::factory()->create(['nip' => 'K-0104', 'nama' => 'Staff Office A']);
+        // Karyawan B (lebih ekstrem: Kam lembur lupa masuk pulang 18:35, Jum masuk 07:58 lupa pulang)
+        $kB = Karyawan::factory()->create(['nip' => 'K-0105', 'nama' => 'Staff Office B']);
+
+        $matched = [
+            // Karyawan A: Sen–Rab normal, Kam 17:35 (lupa masuk), Jum 07:58 (lupa pulang), Sen–Rab berikutnya normal
+            $this->scan($kA, '2026-12-07 08:09:00'), $this->scan($kA, '2026-12-07 16:54:00'),
+            $this->scan($kA, '2026-12-08 07:52:00'), $this->scan($kA, '2026-12-08 17:04:00'),
+            $this->scan($kA, '2026-12-09 08:01:00'), $this->scan($kA, '2026-12-09 16:44:00'),
+            $this->scan($kA, '2026-12-10 17:35:00'),
+            $this->scan($kA, '2026-12-11 07:58:00'),
+            $this->scan($kA, '2026-12-14 07:55:00'), $this->scan($kA, '2026-12-14 17:10:00'),
+            $this->scan($kA, '2026-12-15 07:46:00'), $this->scan($kA, '2026-12-15 17:16:00'),
+
+            // Karyawan B: Kam 18:35 (lupa masuk + lembur sore), Jum 07:58 (lupa pulang)
+            $this->scan($kB, '2026-12-07 08:09:00'), $this->scan($kB, '2026-12-07 16:54:00'),
+            $this->scan($kB, '2026-12-08 07:52:00'), $this->scan($kB, '2026-12-08 17:04:00'),
+            $this->scan($kB, '2026-12-09 08:01:00'), $this->scan($kB, '2026-12-09 16:44:00'),
+            $this->scan($kB, '2026-12-10 18:35:00'),
+            $this->scan($kB, '2026-12-11 07:58:00'),
+            $this->scan($kB, '2026-12-14 07:55:00'), $this->scan($kB, '2026-12-14 17:10:00'),
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byKey = collect($hasil['rows'])->keyBy(fn (array $r): string => $r['karyawan_id'].'|'.$r['tanggal']);
+
+        // Karyawan A: Kamis = SK (— / 17:35), Jumat = SK (07:58 / —), BUKAN H +1 Shift Malam!
+        $aKam = $byKey[$kA->id.'|2026-12-10'];
+        $this->assertNull($aKam['jam_masuk']);
+        $this->assertSame('2026-12-10 17:35:00', $aKam['jam_pulang']);
+        $this->assertSame($shiftPagi->id, $aKam['shift_id']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $aKam['status']);
+
+        $aJum = $byKey[$kA->id.'|2026-12-11'];
+        $this->assertSame('2026-12-11 07:58:00', $aJum['jam_masuk']);
+        $this->assertNull($aJum['jam_pulang']);
+        $this->assertSame($shiftPagi->id, $aJum['shift_id']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $aJum['status']);
+
+        // Karyawan B (18:35 + 07:58): tetap dipisah jadi 2 SK Shift Pagi, tidak dikawinkan jadi Shift Malam fiktif
+        $bKam = $byKey[$kB->id.'|2026-12-10'];
+        $this->assertNull($bKam['jam_masuk']);
+        $this->assertSame('2026-12-10 18:35:00', $bKam['jam_pulang']);
+        $this->assertSame($shiftPagi->id, $bKam['shift_id']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $bKam['status']);
+
+        $bJum = $byKey[$kB->id.'|2026-12-11'];
+        $this->assertSame('2026-12-11 07:58:00', $bJum['jam_masuk']);
+        $this->assertNull($bJum['jam_pulang']);
+        $this->assertSame($shiftPagi->id, $bJum['shift_id']);
+        $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $bJum['status']);
+    }
+
     /**
      * @return array{karyawan: Karyawan, sumber_cocok: string, record: array<string, mixed>}
      */

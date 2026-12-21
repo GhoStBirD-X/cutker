@@ -35,8 +35,8 @@ class PenalarSesiAbsensi
     /** Durasi maksimum 1 sesi kerja (18 jam — mengakomodasi double shift / lembur panjang). */
     private const MAX_DURASI_SESI_MENIT = 1080;
 
-    /** Batas kedatangan paling awal sebelum jam mulai shift (6 jam, mis. OT awal Shift 3 jam 17:00–18:00). */
-    private const MAX_EARLY_IN_MENIT = 360;
+    /** Batas kedatangan paling awal sebelum jam mulai shift (5 jam, mis. OT awal Shift 3 mulai 18:00, tidak tumpang tindih dengan pulang sore Shift 1 jam 15:30–17:59). */
+    private const MAX_EARLY_IN_MENIT = 300;
 
     /** Batas kepulangan paling akhir setelah jam selesai shift (9,5 jam — OT panjang / double shift). */
     private const MAX_LATE_OUT_MENIT = 570;
@@ -382,6 +382,8 @@ class PenalarSesiAbsensi
      *     shift_def: array{key: string, shift: ?Shift, jam_mulai: string, jam_selesai: string, jam_selesai_jumat: ?string, lintas_hari: bool},
      *     tipe: 'lengkap'|'tunggal_in'|'tunggal_out',
      *     ganda_zona_sama: bool,
+     *     early_in_menit: int,
+     *     sesuai_jadwal_atau_lembur: bool,
      *     cost: float,
      *     mulai_shift_ts: int,
      *     selesai_shift_ts: int
@@ -419,10 +421,13 @@ class PenalarSesiAbsensi
                 $titikTengahTs = intdiv($mulaiShiftTs + $selesaiShiftTs, 2);
 
                 $bonusKonteks = 0.0;
+                $sesuaiJadwalAtauLembur = false;
                 if ($jadwal !== null && $jadwal->shift_id !== null && $shiftDef['shift'] !== null && $shiftDef['shift']->id === $jadwal->shift_id) {
                     $bonusKonteks = self::SCHEDULE_MATCH_BONUS;
+                    $sesuaiJadwalAtauLembur = true;
                 } elseif ($lembur !== null && $shiftDef['shift'] !== null && $shiftDef['shift']->id === $lembur->id) {
                     $bonusKonteks = self::LEMBUR_MATCH_BONUS;
+                    $sesuaiJadwalAtauLembur = true;
                 }
 
                 // Tentukan apakah irisan P[i..j] termasuk pasangan lengkap atau scan satu sisi (tunggal / ganda zona sama)
@@ -466,6 +471,8 @@ class PenalarSesiAbsensi
                             'shift_def' => $shiftDef,
                             'tipe' => 'lengkap',
                             'ganda_zona_sama' => false,
+                            'early_in_menit' => max(0, intdiv($mulaiShiftTs - $pertama['ts'], 60)),
+                            'sesuai_jadwal_atau_lembur' => $sesuaiJadwalAtauLembur,
                             'cost' => $biaya + $bonusKonteks,
                             'mulai_shift_ts' => $mulaiShiftTs,
                             'selesai_shift_ts' => $selesaiShiftTs,
@@ -497,6 +504,8 @@ class PenalarSesiAbsensi
                                 'shift_def' => $shiftDef,
                                 'tipe' => $peran === 'in' ? 'tunggal_in' : 'tunggal_out',
                                 'ganda_zona_sama' => $adalahGandaZonaSama,
+                                'early_in_menit' => 0,
+                                'sesuai_jadwal_atau_lembur' => $sesuaiJadwalAtauLembur,
                                 'cost' => $biaya + $bonusKonteks,
                                 'mulai_shift_ts' => $mulaiShiftTs,
                                 'selesai_shift_ts' => $selesaiShiftTs,
@@ -522,6 +531,8 @@ class PenalarSesiAbsensi
                 'shift_def' => $shiftPertama,
                 'tipe' => $peran === 'in' ? 'tunggal_in' : 'tunggal_out',
                 'ganda_zona_sama' => false,
+                'early_in_menit' => 0,
+                'sesuai_jadwal_atau_lembur' => false,
                 'cost' => 1200.0,
                 'mulai_shift_ts' => $mulaiTs,
                 'selesai_shift_ts' => $selesaiTs,
@@ -563,6 +574,12 @@ class PenalarSesiAbsensi
             return null;
         }
         if ($lateOut > self::MAX_LATE_OUT_MENIT) {
+            return null;
+        }
+        // Double shift / OT ekstrem (> 5 jam setelah jam selesai) hanya masuk akal bila
+        // karyawan benar-benar memulai shift pertama di dekat jam mulai (bukan terlambat > 90 mnt
+        // lalu pulang keesokan paginya — yang sebenarnya 2 hari lupa absen berurutan).
+        if ($lateOut > 300 && $lateIn > 90) {
             return null;
         }
 
@@ -710,6 +727,20 @@ class PenalarSesiAbsensi
             if ($jedaIstirahatMenit < 240) {
                 $biaya += 140.0;
             }
+        }
+
+        // Lindungi karyawan Shift Pagi / Office dari penggabungan palsu "pulang sore lupa masuk
+        // (18:xx) + masuk pagi besoknya lupa pulang (07:xx)" menjadi 1 hari Shift Malam fiktif
+        // tanpa jadwal/lembur Shift Malam.
+        $prevShiftPagi = empty($prevSesi['shift_def']['lintas_hari'])
+            && ((string) ($prevSesi['shift_def']['jam_mulai'] ?? '00:00')) < '12:00';
+        $curMalamTanpaJadwalMasukSore = ! empty($curSesi['shift_def']['lintas_hari'])
+            && $curSesi['tipe'] === 'lengkap'
+            && empty($curSesi['sesuai_jadwal_atau_lembur'])
+            && ((int) ($curSesi['early_in_menit'] ?? 0)) >= 150;
+
+        if ($selisihHari <= 2 && $prevShiftPagi && $curMalamTanpaJadwalMasukSore) {
+            $biaya += 750.0;
         }
 
         return $biaya;
