@@ -1405,7 +1405,8 @@ class AbsensiRekonsiliasiService
             $jadwalShiftPagi = ! $this->adalahShiftLintasHari($shiftJadwal) && $shiftJadwal->jam_mulai->format('H:i') < '12:00';
 
             $jauhDariJadwal = ($jarakMasukJadwal >= 240 && $jarakPulangJadwal >= 240)
-                || ($lintasHariAktual && $jadwalShiftPagi && $jamMasuk->hour >= 14);
+                || ($lintasHariAktual && $jadwalShiftPagi && $jamMasuk->hour >= 14)
+                || ($lintasHariAktual && ! $this->adalahShiftLintasHari($shiftJadwal) && $jarakMasukJadwal >= 180 && $jarakPulangJadwal >= 240);
 
             if (! $jauhDariJadwal) {
                 return null;
@@ -1413,9 +1414,12 @@ class AbsensiRekonsiliasiService
 
             $errJadwal = $this->hitungSkorDeviasiShift($jamMasuk, $jamPulang, $mulaiJadwal, $selesaiJadwal);
             $errTerbaik = $this->hitungSkorDeviasiShift($jamMasuk, $jamPulang, $mulaiTerbaik, $selesaiTerbaik);
-            $jarakMasukTerbaik = abs($jamMasuk->diffInMinutes($mulaiTerbaik));
+            $masukAwalTerbaik = $jamMasuk->lessThan($mulaiTerbaik) ? (int) $jamMasuk->diffInMinutes($mulaiTerbaik) : 0;
+            $masukTelatTerbaik = $jamMasuk->greaterThan($mulaiTerbaik) ? (int) $mulaiTerbaik->diffInMinutes($jamMasuk) : 0;
 
-            if ($jarakMasukTerbaik <= 180 && $errTerbaik <= 180.0 && ($errTerbaik * 3.0) < $errJadwal) {
+            // Izinkan masuk awal hingga 6 jam (mis. OT awal Shift 3 jam 18:30–18:50 -> 07:00 H+1),
+            // sementara keterlambatan masuk tetap ketat (<= 3 jam) agar tidak salah tukar shift.
+            if ($masukAwalTerbaik <= 360 && $masukTelatTerbaik <= 180 && $errTerbaik <= 200.0 && ($errTerbaik * 2.5) < $errJadwal) {
                 return $terbaik;
             }
 
@@ -1499,14 +1503,25 @@ class AbsensiRekonsiliasiService
         $lateIn = $jamMasuk->greaterThan($mulaiShift) ? (int) $mulaiShift->diffInMinutes($jamMasuk) : 0;
         $earlyOut = $jamPulang->lessThan($selesaiShift) ? (int) $jamPulang->diffInMinutes($selesaiShift) : 0;
         $lateOut = $jamPulang->greaterThan($selesaiShift) ? (int) $selesaiShift->diffInMinutes($jamPulang) : 0;
+        $durasiMenit = $jamPulang->greaterThanOrEqualTo($jamMasuk) ? (int) $jamMasuk->diffInMinutes($jamPulang) : 0;
+        $durasiShiftMenit = (int) $mulaiShift->diffInMinutes($selesaiShift);
 
         $skorIn = $earlyIn > 0
-            ? (0.25 * min($earlyIn, 45) + 0.55 * max(0, $earlyIn - 45))
+            ? (0.20 * min($earlyIn, 45) + 0.45 * min(max(0, $earlyIn - 45), 255) + 0.90 * max(0, $earlyIn - 300))
             : (float) $lateIn;
 
-        $skorOut = $lateOut > 0
-            ? (0.25 * min($lateOut, 300) + 1.25 * max(0, $lateOut - 300))
-            : (float) $earlyOut;
+        $adalahGeserJam = $earlyIn >= PenalarSesiAbsensi::MIN_MASUK_AWAL_GESER_MENIT
+            && $earlyOut > 0
+            && $earlyOut <= PenalarSesiAbsensi::MAX_PULANG_AWAL_GESER_MENIT
+            && $durasiMenit >= ($durasiShiftMenit - 30);
+
+        if ($lateOut > 0) {
+            $skorOut = 0.25 * min($lateOut, 300) + 1.25 * max(0, $lateOut - 300);
+        } elseif ($adalahGeserJam) {
+            $skorOut = 0.25 * $earlyOut;
+        } else {
+            $skorOut = (float) $earlyOut;
+        }
 
         return $skorIn + $skorOut;
     }
