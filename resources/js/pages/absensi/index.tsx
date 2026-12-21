@@ -445,7 +445,9 @@ function buatTsvDariPilihan(
                     return KODE_STATUS[sel.status] ?? sel.status;
                 }
 
-                return sel.jam_masuk ?? '';
+                return sel.jam_masuk
+                    ? sel.jam_masuk.replaceAll(':', '.')
+                    : '';
             });
 
             const nilaiPulang = kolomUrut.map((c) => {
@@ -457,7 +459,9 @@ function buatTsvDariPilihan(
                     return '';
                 }
 
-                return sel.jam_pulang ?? '';
+                return sel.jam_pulang
+                    ? sel.jam_pulang.replaceAll(':', '.')
+                    : '';
             });
 
             const rowMasuk = sertakanHeader
@@ -2138,8 +2142,8 @@ export default function AbsensiIndex() {
                                                     Jam (07:00 - 15:30)
                                                 </option>
                                                 <option value="jam_2_baris_terpisah">
-                                                    Jam 2 Baris Beda Sel
-                                                    (Masuk/Pulang)
+                                                    Jam 2 Baris Beda Sel (07.00
+                                                    / 15.30)
                                                 </option>
                                                 <option value="jam_2_baris">
                                                     Jam 2 Baris 1 Sel

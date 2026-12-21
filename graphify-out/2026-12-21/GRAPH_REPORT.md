@@ -1,7 +1,7 @@
 # Graph Report - cutker  (2026-12-21)
 
 ## Corpus Check
-- 591 files · ~240,580 words
+- 591 files · ~240,695 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 32 file(s) not represented in the graph (top: (none) 19, .stub 6, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `abf27f60`
+- Built from commit: `ff956b61`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -257,14 +257,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `Arsitektur Singkat` --references--> `SaldoCutiService`  [INFERRED]
   README.md → app/Services/SaldoCutiService.php
-- `Arsitektur Singkat` --references--> `PeriodeCutiService`  [INFERRED]
-  README.md → app/Services/PeriodeCutiService.php
 - `Arsitektur Singkat` --references--> `PengajuanCutiDiteruskan`  [INFERRED]
   README.md → app/Notifications/PengajuanCutiDiteruskan.php
+- `Arsitektur Singkat` --references--> `PengajuanCutiDisetujui`  [INFERRED]
+  README.md → app/Notifications/PengajuanCutiDisetujui.php
+- `Arsitektur Singkat` --references--> `PengajuanCutiDitolak`  [INFERRED]
+  README.md → app/Notifications/PengajuanCutiDitolak.php
 - `Arsitektur Singkat` --references--> `CutiMassalService`  [INFERRED]
   README.md → app/Services/CutiMassalService.php
-- `Arsitektur Singkat` --references--> `HasPerPage`  [INFERRED]
-  README.md → app/Http/Controllers/Concerns/HasPerPage.php
 
 ## Import Cycles
 - None detected.
@@ -708,7 +708,7 @@ Cohesion: 0.05
 Nodes (7): PindahKepingAbsensiRequest, StoreAbsensiRequest, UpdateAbsensiRequest, StoreTemplateJadwalShiftRequest, DepartemenRequest, JenisCutiRequest, ResetDataKaryawanRequest
 
 ## Knowledge Gaps
-- **57 isolated node(s):** `Fingerspot`, `Hikvision`, `Lainnya`, `Solution`, `Zkteco` (+52 more)
+- **57 isolated node(s):** `php`, `Hapus`, `KurangiKuota`, `SetKuota`, `TambahKuota` (+52 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1712 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **141 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -716,16 +716,16 @@ Nodes (7): PindahKepingAbsensiRequest, StoreAbsensiRequest, UpdateAbsensiRequest
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Karyawan` connect `Karyawan` to `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Model`, `App\Http\Controllers\Master\KaryawanController`, `PenampunganCutiTest`, `App\Http\Requests\Cuti\StorePengajuanCutiRequest`, `CutiMassalService.php`, `JenisKelamin`, `LaporanCutiTest`, `Tests\TestCase`, `Laporan/SaldoCutiController.php`, `TestCase`, `Inertia\Response`, `SaldoCutiTest.php`, `StatusPengajuan`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `KaryawanRequest.php`, `Inertia\Testing\AssertableInertia`, `CutiMassalTest`, `AbsensiImportTest.php`, `TemplateJadwalShiftTest`, `TipeKaryawan`, `Illuminate\Database\Eloquent\Factories\Factory`, `PengajuanCutiWhatsAppTest.php`, `App\Http\Controllers\Controller`, `SaldoCuti`, `LaporanCutiController.php`, `KaryawanManagementTest`, `Illuminate\Support\Facades\DB`, `Illuminate\Http\RedirectResponse`, `AbsensiRekonsiliasiService.php`, `ResetDataKaryawanTest`, `Tests\TestCase`, `SaldoCutiTest.php`, `SaldoCutiController`?**
-  _High betweenness centrality (0.044) - this node is a cross-community bridge._
-- **What connects `Fingerspot`, `Hikvision`, `Lainnya` to the rest of the system?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **What connects `php`, `Hapus`, `KurangiKuota` to the rest of the system?**
   _57 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `profile.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
-- **Why does `TestCase` connect `TestCase` to `PengajuanCutiFormTest`, `StatusPengajuanCutiWhatsAppTest`, `EmailVerificationTest`, `SaldoCutiManagementTest`, `Karyawan`, `PenampunganCutiTest`, `JenisKelamin`, `Tests\TestCase`, `InputCutiKaryawanTest`, `SaldoCutiMassalTest`, `Approval`, `StatusPengajuan`, `SaldoCutiTest`, `KonfirmasiKontrakTest`, `Inertia\Testing\AssertableInertia`, `CutiMassalTest`, `TipeKaryawan`, `PengajuanCutiWhatsAppTest.php`, `SaldoCuti`, `KaryawanManagementTest`, `PengajuanCutiWhatsAppTest`, `ProfileUpdateTest`, `KompensasiCutiTest`, `UserManagementTest`, `JenisCutiManagementTest`, `AuthenticationTest`, `SecurityPenetrationTest`, `KirimUlangWhatsappDitolakTest`, `ResetDataKaryawanTest`, `KirimAntrianWhatsappTest`, `SaldoCutiTest.php`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+- **Why does `User` connect `TestCase` to `App\Models\User`, `Illuminate\Notifications\Notification`, `Illuminate\Database\Eloquent\Factories\Factory`, `PengajuanCutiWhatsAppTest.php`, `StatusPengajuanCutiWhatsAppTest`, `Illuminate\Http\Request`, `AppServiceProvider.php`, `App\Http\Controllers\Master\KaryawanController`, `Illuminate\Database\Eloquent\Model`, `App\Models\PengajuanCuti`, `SaldoCuti`, `Inertia\Testing\AssertableInertia`, `Tests\TestCase`, `Illuminate\Support\Facades\DB`, `Illuminate\Http\RedirectResponse`, `PasswordValidationRules`, `Inertia\Response`?**
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Should `JenisCuti` be split into smaller, more focused modules?**
   _Cohesion score 0.06386554621848739 - nodes in this community are weakly interconnected._
-- **Why does `SaldoCutiMassalTest` connect `SaldoCutiMassalTest` to `Inertia\Testing\AssertableInertia`, `TestCase`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `PengajuanCuti` connect `TestCase` to `Illuminate\Database\Eloquent\Model`, `App\Http\Requests\Cuti\StorePengajuanCutiRequest`, `CutiMassalService.php`, `PengajuanCutiDiteruskan`, `LaporanCutiTest`, `Laporan/SaldoCutiController.php`, `AbsensiRekonsiliasiService`, `App\Models\PengajuanCuti`, `Inertia\Response`, `StatusPengajuan`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `SaldoCutiMasterExport`, `Inertia\Testing\AssertableInertia`, `CutiMassalTest`, `Illuminate\Database\Eloquent\Factories\Factory`, `PengajuanCutiWhatsAppTest.php`, `SaldoCuti`, `LaporanCutiController.php`, `Illuminate\Notifications\Notification`, `SaldoCutiTest.php`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Should `calendar.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.06422466422466422 - nodes in this community are weakly interconnected._
