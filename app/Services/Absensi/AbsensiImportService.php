@@ -8,8 +8,10 @@ use App\Models\Absensi;
 use App\Models\ImportAbsensi;
 use App\Models\Karyawan;
 use App\Models\PemetaanAbsensiKaryawan;
+use App\Models\Shift;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -226,6 +228,17 @@ class AbsensiImportService
                 },
             ));
 
+            // Proteksi & penggabungan batas antar-periode (mis. import 21 Nov–20 Des membawa
+            // scan pulang 21 Nov 07:35 / 01:30 milik Shift 3 / OT Shift 2 tanggal 20 Nov):
+            // jangan timpa jam_masuk 20 Nov menjadi null, melainkan gabungkan & evaluasi ulang!
+            if ($hasil['periode_mulai'] !== null) {
+                $rowsUntukUpsert = $this->gabungkanLintasPeriodeDenganExisting(
+                    $rowsUntukUpsert,
+                    $hasil['periode_mulai'],
+                    $toleransi,
+                );
+            }
+
             $payload = array_map(fn (array $row): array => [
                 'karyawan_id' => $row['karyawan_id'],
                 'import_absensi_id' => $import->id,
@@ -288,6 +301,111 @@ class AbsensiImportService
         Cache::forget($this->cacheKey($pengguna->id, $token));
 
         return $import;
+    }
+
+    /**
+     * Menggabungkan scan pulang pra-periode (H-1 dari awal file, mis. pulang pagi
+     * Shift 3 atau pulang OT Shift 2 lewat tengah malam) dengan catatan `jam_masuk`
+     * yang sudah tersimpan di database dari periode import sebelumnya.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function gabungkanLintasPeriodeDenganExisting(array $rows, string $periodeMulai, int $toleransi): array
+    {
+        $kandidatIdx = [];
+        $karyawanIds = [];
+        $tanggalSet = [];
+
+        foreach ($rows as $idx => $row) {
+            if ($row['tanggal'] < $periodeMulai && $row['jam_masuk'] === null && $row['jam_pulang'] !== null) {
+                $kandidatIdx[] = $idx;
+                $karyawanIds[] = (int) $row['karyawan_id'];
+                $tanggalSet[] = (string) $row['tanggal'];
+            }
+        }
+
+        if ($kandidatIdx === []) {
+            return $rows;
+        }
+
+        $existingMap = [];
+        Absensi::query()
+            ->with('shift')
+            ->whereIn('karyawan_id', array_values(array_unique($karyawanIds)))
+            ->whereIn('tanggal', array_values(array_unique($tanggalSet)))
+            ->whereNotNull('jam_masuk')
+            ->get()
+            ->each(function (Absensi $a) use (&$existingMap): void {
+                $existingMap[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = $a;
+            });
+
+        if ($existingMap === []) {
+            return $rows;
+        }
+
+        $shiftIds = array_values(array_unique(array_filter(array_map(
+            fn (int $idx): ?int => isset($rows[$idx]['shift_id']) ? (int) $rows[$idx]['shift_id'] : null,
+            $kandidatIdx,
+        ))));
+        $shiftsById = $shiftIds !== [] ? Shift::query()->whereIn('id', $shiftIds)->get()->keyBy('id') : collect();
+
+        foreach ($kandidatIdx as $idx) {
+            $row = $rows[$idx];
+            $kunci = $row['karyawan_id'].'|'.$row['tanggal'];
+            /** @var Absensi|null $existing */
+            $existing = $existingMap[$kunci] ?? null;
+
+            if ($existing === null || $existing->jam_masuk === null) {
+                continue;
+            }
+
+            $pulangBaru = Carbon::parse((string) $row['jam_pulang']);
+            if ($existing->jam_pulang !== null && $existing->jam_pulang->greaterThan($pulangBaru)) {
+                $pulangBaru = $existing->jam_pulang->copy();
+            }
+
+            if ($pulangBaru->lessThanOrEqualTo($existing->jam_masuk)) {
+                continue;
+            }
+
+            if ((int) $existing->jam_masuk->diffInMinutes($pulangBaru) > 1080) {
+                continue;
+            }
+
+            $logGabung = array_values(array_unique(array_merge(
+                is_array($existing->log_scan) ? $existing->log_scan : [],
+                is_array($row['log_scan']) ? $row['log_scan'] : [],
+            )));
+            sort($logGabung);
+
+            $shiftId = $row['shift_id'] ?? $existing->shift_id;
+            $shift = $shiftId !== null
+                ? ($shiftsById->get((int) $shiftId) ?? $existing->shift)
+                : null;
+            $adaJadwal = ($row['jadwal_shift_id'] ?? $existing->jadwal_shift_id) !== null;
+
+            $evaluasi = $this->rekonsiliasi->evaluasiWaktuTerhadapShift(
+                (string) $row['tanggal'],
+                $existing->jam_masuk,
+                $pulangBaru,
+                $adaJadwal ? $shift : null,
+                $toleransi,
+            );
+
+            $rows[$idx]['jam_masuk'] = $existing->jam_masuk->format('Y-m-d H:i:s');
+            $rows[$idx]['jam_pulang'] = $pulangBaru->format('Y-m-d H:i:s');
+            $rows[$idx]['durasi_kerja_menit'] = $evaluasi['durasi_kerja_menit'];
+            $rows[$idx]['log_scan'] = $logGabung;
+            $rows[$idx]['jadwal_shift_id'] = $row['jadwal_shift_id'] ?? $existing->jadwal_shift_id;
+            $rows[$idx]['shift_id'] = $shiftId;
+            $rows[$idx]['status'] = $evaluasi['status']->value;
+            $rows[$idx]['menit_terlambat'] = $evaluasi['menit_terlambat'];
+            $rows[$idx]['menit_pulang_cepat'] = $evaluasi['menit_pulang_cepat'];
+            $rows[$idx]['keterangan'] = $evaluasi['catatan_geser_jam'];
+        }
+
+        return $rows;
     }
 
     /**

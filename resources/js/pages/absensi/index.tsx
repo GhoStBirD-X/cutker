@@ -263,7 +263,7 @@ function buatTooltipSel(
 
     if (sel.jam_masuk || sel.jam_pulang) {
         bagian.push(
-            `Jam: ${sel.jam_masuk ?? '—'} – ${sel.jam_pulang ?? '—'}${sel.lintas_hari ? ' (+1 besok pagi)' : ''}`,
+            `Jam: ${sel.jam_masuk ?? '—'} – ${sel.jam_pulang ?? '—'}${sel.lintas_hari ? ' (+1 hari berikutnya)' : ''}`,
         );
     }
 

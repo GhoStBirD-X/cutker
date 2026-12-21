@@ -117,7 +117,7 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                         ))}
                         <span
                             className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200"
-                            title="Shift Malam / lintas hari: jam pulang tercatat pada keesokan paginya (H+1)."
+                            title="Lintas hari: jam pulang tercatat pada hari berikutnya (H+1), mis. Shift 3 Malam atau lembur Shift 2 lewat 00:00."
                         >
                             <strong className="font-bold">+1</strong>
                             <span className="hidden opacity-85 sm:inline">
@@ -202,13 +202,45 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                                     </span>
                                     <div>
                                         <div className="font-medium">
-                                            Pulang Lintas Hari (Shift 3 / Malam)
+                                            Pulang Lintas Hari (Shift 3 &amp;
+                                            Lembur Shift 2)
                                         </div>
                                         <p className="text-[11px] text-muted-foreground">
                                             Menandakan jam pulang tercatat pada
-                                            keesokan paginya (H+1), misalnya
-                                            masuk <code>22:55</code> dan pulang{' '}
-                                            <code>07:35 (+1)</code>.
+                                            hari berikutnya (H+1), misalnya
+                                            Shift 3 masuk <code>22:55</code>{' '}
+                                            pulang <code>07:35 (+1)</code> atau
+                                            lembur Shift 2 masuk{' '}
+                                            <code>14:55</code> pulang{' '}
+                                            <code>01:30 (+1)</code>.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-2.5 rounded-md border bg-background p-2">
+                                    <span className="mt-0.5 inline-flex shrink-0 items-center rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+                                        3S
+                                    </span>
+                                    <div>
+                                        <div className="font-medium">
+                                            Penalaran 3 Shift &amp; Geser Jam
+                                            (Masuk Awal – Pulang Awal)
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Jika karyawan masuk &ge; 45 menit
+                                            lebih awal dan pulang &le; 3 jam
+                                            lebih awal (mis.{' '}
+                                            <code>05:30 – 14:30</code> pada
+                                            Shift 1) dengan durasi shift
+                                            terpenuhi, sistem otomatis
+                                            mengompensasinya sebagai{' '}
+                                            <strong>Hadir</strong> dengan
+                                            catatan geser jam. Jika jadwal shift
+                                            berbeda dengan jam kerja aktual
+                                            (mis. tukar ke Shift Malam), sistem
+                                            juga mengenali shift aktualnya agar
+                                            tidak salah dianggap Shift 1 lupa
+                                            absen.
                                         </p>
                                     </div>
                                 </div>

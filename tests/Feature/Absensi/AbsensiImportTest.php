@@ -772,6 +772,130 @@ class AbsensiImportTest extends TestCase
             );
     }
 
+    public function test_import_lintas_periode_21_20_melengkapi_shift_malam_tanpa_menimpa_jam_masuk(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00210', 'nama' => 'Supri Shift 3', 'pin_absensi' => '210']);
+
+        $jadwal20 = JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-20',
+        ]);
+        JadwalShift::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'shift_id' => $shiftMalam->id,
+            'tanggal' => '2026-11-21',
+        ]);
+
+        // Dari import periode sebelumnya (berakhir 20 Nov 23:59), 20 Nov baru tercatat jam masuk malam
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-11-20',
+            'jam_masuk' => '2026-11-20 22:55:00',
+            'jam_pulang' => null,
+            'durasi_kerja_menit' => null,
+            'log_scan' => ['2026-11-20 22:55:00'],
+            'jadwal_shift_id' => $jadwal20->id,
+            'shift_id' => $shiftMalam->id,
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        // File periode baru (mulai 21 Nov) membawa scan pulang 21 Nov 07:35 (milik 20 Nov) + sesi 21 Nov
+        $file = $this->buatUploadXlsx([
+            ['PIN', 'Nama', 'Tanggal', 'Jam'],
+            ['210', 'Supri Shift 3', '21/11/2026', '07:35:00'],
+            ['210', 'Supri Shift 3', '21/11/2026', '22:50:00'],
+            ['210', 'Supri Shift 3', '22/11/2026', '07:35:00'],
+        ], 'fingerspot-nov-des.xlsx');
+
+        $pratinjau = $this->actingAs($hrd)->postJson(route('absensi.import.pratinjau'), [
+            'file' => $file,
+        ])->assertOk();
+
+        $this->actingAs($hrd)->post(route('absensi.import.simpan'), [
+            'token' => $pratinjau->json('token'),
+            'sertakan_alpha_dan_cuti' => false,
+        ])->assertRedirect(route('absensi.index'));
+
+        // 20 Nov terlengkapi menjadi Hadir (jam_masuk lama TIDAK hilang!)
+        $row20 = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-11-20')->firstOrFail();
+        $this->assertSame('2026-11-20 22:55:00', $row20->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-21 07:35:00', $row20->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(520, $row20->durasi_kerja_menit);
+        $this->assertSame(StatusAbsensi::Hadir, $row20->status);
+
+        // 21 Nov lengkap Hadir
+        $row21 = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-11-21')->firstOrFail();
+        $this->assertSame('2026-11-21 22:50:00', $row21->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-22 07:35:00', $row21->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Hadir, $row21->status);
+    }
+
+    public function test_edit_manual_hitung_otomatis_mendukung_geser_jam_shift_malam_telat_dan_shift_2_ot(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create();
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        // 1. Geser jam Shift 1: masuk 05:30, pulang 14:30 -> Hadir (0 pulang cepat) + catatan geser jam
+        $this->actingAs($hrd)->post(route('absensi.store'), [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-07',
+            'jam_masuk' => '05:30',
+            'jam_pulang' => '14:30',
+            'shift_id' => $shiftPagi->id,
+            'status' => StatusAbsensi::Hadir->value,
+            'hitung_otomatis' => true,
+        ])->assertRedirect();
+
+        $rPagi = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-12-07')->firstOrFail();
+        $this->assertSame(StatusAbsensi::Hadir, $rPagi->status);
+        $this->assertSame(0, $rPagi->menit_pulang_cepat);
+        $this->assertStringContainsString('Geser jam', (string) $rPagi->keterangan);
+
+        // 2. Shift 3 masuk telat lewat tengah malam 00:15 -> pulang 07:35 (+1) -> Terlambat 75m
+        $this->actingAs($hrd)->post(route('absensi.store'), [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-08',
+            'jam_masuk' => '00:15',
+            'jam_pulang' => '07:35',
+            'shift_id' => $shiftMalam->id,
+            'status' => StatusAbsensi::Hadir->value,
+            'hitung_otomatis' => true,
+        ])->assertRedirect();
+
+        $rMalam = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-12-08')->firstOrFail();
+        $this->assertSame('2026-12-09 00:15:00', $rMalam->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-09 07:35:00', $rMalam->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Terlambat, $rMalam->status);
+        $this->assertSame(75, $rMalam->menit_terlambat);
+        $this->assertSame(440, $rMalam->durasi_kerja_menit);
+
+        // 3. Shift 2 lembur pulang lewat tengah malam 14:55 -> 01:30 (+1) -> Hadir 635m
+        $this->actingAs($hrd)->post(route('absensi.store'), [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-09',
+            'jam_masuk' => '14:55',
+            'jam_pulang' => '01:30',
+            'shift_id' => $shiftSiang->id,
+            'status' => StatusAbsensi::Hadir->value,
+            'hitung_otomatis' => true,
+        ])->assertRedirect();
+
+        $rSiang = Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-12-09')->firstOrFail();
+        $this->assertSame('2026-12-09 14:55:00', $rSiang->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-10 01:30:00', $rSiang->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Hadir, $rSiang->status);
+        $this->assertSame(635, $rSiang->durasi_kerja_menit);
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

@@ -106,13 +106,13 @@ class AbsensiController extends Controller
         ]);
     }
 
-    public function store(StoreAbsensiRequest $request): RedirectResponse
+    public function store(StoreAbsensiRequest $request, AbsensiRekonsiliasiService $rekonsiliasi): RedirectResponse
     {
         $data = $request->validated();
         $karyawan = Karyawan::query()->findOrFail((int) $data['karyawan_id']);
         $tanggalStr = Carbon::parse((string) $data['tanggal'])->toDateString();
 
-        $payload = $this->bangunPayloadManual($tanggalStr, $data);
+        $payload = $this->bangunPayloadManual($tanggalStr, $data, $rekonsiliasi);
 
         Absensi::query()->updateOrCreate(
             [
@@ -134,12 +134,12 @@ class AbsensiController extends Controller
         return back();
     }
 
-    public function update(UpdateAbsensiRequest $request, Absensi $absensi): RedirectResponse
+    public function update(UpdateAbsensiRequest $request, Absensi $absensi, AbsensiRekonsiliasiService $rekonsiliasi): RedirectResponse
     {
         $data = $request->validated();
         $tanggalStr = $absensi->tanggal->toDateString();
 
-        $absensi->update($this->bangunPayloadManual($tanggalStr, $data));
+        $absensi->update($this->bangunPayloadManual($tanggalStr, $data, $rekonsiliasi));
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -153,59 +153,45 @@ class AbsensiController extends Controller
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function bangunPayloadManual(string $tanggalStr, array $data): array
+    private function bangunPayloadManual(string $tanggalStr, array $data, AbsensiRekonsiliasiService $rekonsiliasi): array
     {
-        $jamMasuk = isset($data['jam_masuk']) && $data['jam_masuk'] !== ''
-            ? Carbon::parse($tanggalStr.' '.$data['jam_masuk'])
-            : null;
-        $jamPulang = isset($data['jam_pulang']) && $data['jam_pulang'] !== ''
-            ? Carbon::parse($tanggalStr.' '.$data['jam_pulang'])
-            : null;
+        $shiftId = isset($data['shift_id']) && $data['shift_id'] !== '' ? (int) $data['shift_id'] : null;
+        $shift = $shiftId !== null ? Shift::query()->find($shiftId) : null;
 
-        if ($jamMasuk !== null && $jamPulang !== null && $jamPulang->lessThan($jamMasuk)) {
-            $jamPulang = $jamPulang->addDay();
-        }
+        $waktu = $rekonsiliasi->normalisasiWaktuManual(
+            $tanggalStr,
+            isset($data['jam_masuk']) && $data['jam_masuk'] !== '' ? (string) $data['jam_masuk'] : null,
+            isset($data['jam_pulang']) && $data['jam_pulang'] !== '' ? (string) $data['jam_pulang'] : null,
+            $shift,
+        );
+        $jamMasuk = $waktu['jam_masuk'];
+        $jamPulang = $waktu['jam_pulang'];
 
-        $durasiMenit = ($jamMasuk !== null && $jamPulang !== null)
+        $durasiMenit = ($jamMasuk !== null && $jamPulang !== null && $jamPulang->greaterThanOrEqualTo($jamMasuk))
             ? (int) $jamMasuk->diffInMinutes($jamPulang)
             : null;
 
-        $shiftId = isset($data['shift_id']) && $data['shift_id'] !== '' ? (int) $data['shift_id'] : null;
         $status = StatusAbsensi::from((string) $data['status']);
         $menitTerlambat = (int) ($data['menit_terlambat'] ?? 0);
         $menitPulangCepat = (int) ($data['menit_pulang_cepat'] ?? 0);
+        $keterangan = isset($data['keterangan']) && trim((string) $data['keterangan']) !== ''
+            ? trim((string) $data['keterangan'])
+            : null;
 
         if ((bool) ($data['hitung_otomatis'] ?? false) && ($jamMasuk !== null || $jamPulang !== null)) {
-            $menitTerlambat = 0;
-            $menitPulangCepat = 0;
+            $evaluasi = $rekonsiliasi->evaluasiWaktuTerhadapShift(
+                $tanggalStr,
+                $jamMasuk,
+                $jamPulang,
+                $shift,
+            );
+            $durasiMenit = $evaluasi['durasi_kerja_menit'];
+            $status = $evaluasi['status'];
+            $menitTerlambat = $evaluasi['menit_terlambat'];
+            $menitPulangCepat = $evaluasi['menit_pulang_cepat'];
 
-            $shift = $shiftId !== null ? Shift::query()->find($shiftId) : null;
-            if ($shift !== null) {
-                $mulaiShift = Carbon::parse($tanggalStr.' '.$shift->jam_mulai->format('H:i:s'));
-                $selesaiShift = Carbon::parse($tanggalStr.' '.$shift->jamSelesaiPada($tanggalStr).':00');
-                if ($shift->jam_selesai->format('H:i') < $shift->jam_mulai->format('H:i')) {
-                    $selesaiShift = $selesaiShift->addDay();
-                }
-
-                if ($jamMasuk !== null && $jamMasuk->greaterThan($mulaiShift)) {
-                    $menitTerlambat = (int) $mulaiShift->diffInMinutes($jamMasuk);
-                }
-
-                if ($jamPulang !== null && $jamPulang->lessThan($selesaiShift)) {
-                    $menitPulangCepat = (int) $jamPulang->diffInMinutes($selesaiShift);
-                }
-            }
-
-            if ($jamMasuk === null || $jamPulang === null) {
-                $status = StatusAbsensi::ScanTidakLengkap;
-            } elseif ($menitTerlambat > 0 && $menitPulangCepat > 0) {
-                $status = StatusAbsensi::TerlambatPulangCepat;
-            } elseif ($menitTerlambat > 0) {
-                $status = StatusAbsensi::Terlambat;
-            } elseif ($menitPulangCepat > 0) {
-                $status = StatusAbsensi::PulangCepat;
-            } else {
-                $status = StatusAbsensi::Hadir;
+            if ($keterangan === null && $evaluasi['catatan_geser_jam'] !== null) {
+                $keterangan = $evaluasi['catatan_geser_jam'];
             }
         }
 
@@ -218,9 +204,7 @@ class AbsensiController extends Controller
             'menit_terlambat' => $menitTerlambat,
             'menit_pulang_cepat' => $menitPulangCepat,
             'konflik_cuti' => (bool) ($data['konflik_cuti'] ?? false),
-            'keterangan' => isset($data['keterangan']) && trim((string) $data['keterangan']) !== ''
-                ? trim((string) $data['keterangan'])
-                : null,
+            'keterangan' => $keterangan,
         ];
     }
 

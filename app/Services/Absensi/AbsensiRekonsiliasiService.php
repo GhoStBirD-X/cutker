@@ -19,28 +19,16 @@ use Illuminate\Support\Collection;
 
 class AbsensiRekonsiliasiService
 {
-    /**
-     * Ambang minimum selisih dua scan (dalam menit) agar tidak dianggap double-tap jari.
-     */
-    private const DOUBLE_TAP_MENIT = 5;
+    public function __construct(
+        protected ?PenalarSesiAbsensi $penalarSesi = null,
+    ) {
+        $this->penalarSesi ??= new PenalarSesiAbsensi;
+    }
 
     /**
-     * Ambang rentang minimum (menit) antara scan pertama & terakhir agar
-     * dianggap pasangan Masuk + Pulang (bukan scan ganda berdekatan + lupa
-     * absen pulang/masuk).
-     */
-    private const MIN_RENTANG_KERJA_MENIT = 90;
-
-    /**
-     * Ambang rentang maksimum (menit) untuk scan ganda yang seluruhnya berada
-     * di sisi yang sama terhadap titik tengah shift (zona Masuk / zona Pulang).
-     */
-    private const MAX_RENTANG_ZONA_SAMA_MENIT = 150;
-
-    /**
-     * Mengagregasi baris cocok (Log Scan / Rekap Harian) menjadi rekaman harian
-     * per (karyawan_id, tanggal), lalu melakukan cross-check read-only dengan
-     * JadwalShift, PengajuanCuti, dan HariLibur.
+     * Mengagregasi baris cocok (Log Scan / Rekap Harian / Matriks USB) menjadi
+     * rekaman harian per (karyawan_id, tanggal), lalu melakukan cross-check
+     * read-only dengan JadwalShift, Lembur, PengajuanCuti, dan HariLibur.
      *
      * @param  list<array{record: array<string, mixed>, karyawan: Karyawan, sumber_cocok: string}>  $matchedRecords
      * @return array{
@@ -94,7 +82,11 @@ class AbsensiRekonsiliasiService
 
         $karyawanIds = array_values(array_unique(array_map(fn (array $m): int => $m['karyawan']->id, $matchedRecords)));
 
-        // Muat JadwalShift (termasuk 1 hari sebelum periode untuk konteks Shift Malam lintas hari)
+        // Muat katalog master shift (Pagi, Siang, Malam, dst.) sekali saja
+        /** @var Collection<int, Shift> $katalogShift */
+        $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
+
+        // Muat JadwalShift (termasuk H-1 & H+1 untuk konteks Shift Malam / OT Shift 2 lintas hari)
         $awalQuery = Carbon::parse($periodeMulai)->subDay()->toDateString();
         $akhirQuery = Carbon::parse($periodeSelesai)->addDay()->toDateString();
 
@@ -130,21 +122,25 @@ class AbsensiRekonsiliasiService
 
         $semuaKaryawanIds = array_keys($semuaKaryawanTerlibat);
 
-        // Muat penugasan Lembur (OT) lintas hari agar lembur Shift Malam di hari
-        // libur/Minggu (tanpa JadwalShift) tetap dikenali sebagai shift lintas hari.
-        $lemburLintasHariMap = [];
+        // Muat SELURUH penugasan Lembur (OT) agar OT Shift 1, Shift 2 (lewat 00:00),
+        // maupun Shift 3 di hari libur/Minggu memiliki konteks shift yang akurat.
+        $lemburMap = [];
         Lembur::query()
             ->with('shift')
             ->whereIn('karyawan_id', $karyawanIds)
             ->whereBetween('tanggal', [$awalQuery, $akhirQuery])
             ->get()
-            ->each(function (Lembur $lembur) use (&$lemburLintasHariMap): void {
-                if ($lembur->shift !== null && $this->adalahShiftLintasHari($lembur->shift)) {
-                    $lemburLintasHariMap[$lembur->karyawan_id][$lembur->tanggal->toDateString()] = $lembur->shift;
+            ->each(function (Lembur $lembur) use (&$lemburMap): void {
+                if ($lembur->shift !== null) {
+                    $tgl = $lembur->tanggal->toDateString();
+                    // Jika ada lebih dari 1 entri OT pada hari yang sama, prioritaskan shift lintas hari / sore-malam
+                    if (! isset($lemburMap[$lembur->karyawan_id][$tgl]) || $this->adalahShiftLintasHari($lembur->shift)) {
+                        $lemburMap[$lembur->karyawan_id][$tgl] = $lembur->shift;
+                    }
                 }
             });
 
-        // Kelompokkan record per karyawan untuk agregasi log scan / rekap harian
+        // Kelompokkan record per karyawan untuk penalaran sesi harian
         $recordsPerKaryawan = [];
         foreach ($matchedRecords as $item) {
             $recordsPerKaryawan[$item['karyawan']->id][] = $item;
@@ -156,7 +152,9 @@ class AbsensiRekonsiliasiService
             $harian[$karyawanId] = $this->agregasiUntukKaryawan(
                 $items,
                 $jadwalMap[$karyawanId] ?? [],
-                $lemburLintasHariMap[$karyawanId] ?? [],
+                $lemburMap[$karyawanId] ?? [],
+                $katalogShift,
+                $periodeMulai,
             );
         }
 
@@ -177,13 +175,14 @@ class AbsensiRekonsiliasiService
                         'jam_pulang' => null,
                         'log_scan' => [],
                         'catatan_agregasi' => null,
+                        'shift_terdeteksi' => null,
                     ];
                 }
             }
         }
 
-        // Muat PengajuanCuti (Disetujui, Pending, Ditolak, Dibatalkan) & HariLibur dalam 2 batch query
-        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($semuaKaryawanIds, $periodeMulai, $periodeSelesai);
+        // Muat PengajuanCuti & HariLibur mencakup H-1 agar baris Shift Malam pra-periode juga akurat
+        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($semuaKaryawanIds, $awalQuery, $periodeSelesai);
 
         // Evaluasi status tiap (karyawan_id, tanggal)
         $rows = [];
@@ -195,18 +194,32 @@ class AbsensiRekonsiliasiService
 
             foreach ($perTanggal as $tgl => $data) {
                 $jadwal = $jadwalMap[$karyawanId][$tgl] ?? null;
+                $lemburShift = $lemburMap[$karyawanId][$tgl] ?? null;
                 $cuti = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tgl] ?? []);
                 $libur = $liburMap[$tgl] ?? null;
+
+                $shiftResolusi = $this->tentukanShiftEfektif(
+                    $tgl,
+                    $data['jam_masuk'],
+                    $data['jam_pulang'],
+                    $jadwal,
+                    $lemburShift,
+                    $data['shift_terdeteksi'] ?? null,
+                    $katalogShift,
+                );
 
                 $evaluasi = $this->evaluasiStatusHarian(
                     $tgl,
                     $data['jam_masuk'],
                     $data['jam_pulang'],
                     $jadwal,
+                    $shiftResolusi['shift'],
+                    $shiftResolusi['terapkan_penalti'],
                     $cuti,
                     $libur,
                     $toleransiTerlambatMenit,
                     $data['catatan_agregasi'],
+                    $shiftResolusi['catatan_shift'],
                 );
 
                 $rows[] = [
@@ -224,8 +237,8 @@ class AbsensiRekonsiliasiService
                     'durasi_kerja_menit' => $evaluasi['durasi_kerja_menit'],
                     'log_scan' => $data['log_scan'],
                     'jadwal_shift_id' => $jadwal?->id,
-                    'shift_id' => $jadwal?->shift_id,
-                    'shift_nama' => $jadwal?->shift?->nama_shift,
+                    'shift_id' => $shiftResolusi['shift']?->id,
+                    'shift_nama' => $shiftResolusi['shift']?->nama_shift,
                     'pengajuan_cuti_id' => $evaluasi['pengajuan_cuti_id'],
                     'jenis_cuti_nama' => $evaluasi['jenis_cuti_nama'],
                     'konflik_cuti' => $evaluasi['konflik_cuti'],
@@ -243,6 +256,135 @@ class AbsensiRekonsiliasiService
             'periode_mulai' => $periodeMulai,
             'periode_selesai' => $periodeSelesai,
             'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Normalisasi pasangan input jam manual (`HH:MM`) dari form edit HRD terhadap
+     * tanggal kerja & shift acuan (menangani Shift 3 masuk lewat 00:00, Shift 3
+     * lupa masuk dengan pulang pagi H+1, maupun OT Shift 2 pulang lewat 00:00).
+     *
+     * @return array{jam_masuk: Carbon|null, jam_pulang: Carbon|null}
+     */
+    public function normalisasiWaktuManual(
+        string $tanggal,
+        ?string $jamMasukStr,
+        ?string $jamPulangStr,
+        ?Shift $shift,
+    ): array {
+        $jamMasuk = ($jamMasukStr !== null && trim($jamMasukStr) !== '')
+            ? Carbon::parse($tanggal.' '.trim($jamMasukStr))
+            : null;
+        $jamPulang = ($jamPulangStr !== null && trim($jamPulangStr) !== '')
+            ? Carbon::parse($tanggal.' '.trim($jamPulangStr))
+            : null;
+
+        if ($shift !== null && $this->adalahShiftLintasHari($shift)) {
+            if ($jamMasuk !== null && $jamMasuk->hour < 12) {
+                $jamMasuk = $jamMasuk->addDay();
+            }
+            if ($jamPulang !== null && $jamPulang->hour < 15) {
+                $jamPulang = $jamPulang->addDay();
+            }
+        } elseif ($shift !== null && $jamMasuk === null && $jamPulang !== null && $shift->jam_selesai->format('H:i') >= '20:00' && $jamPulang->hour < 6) {
+            // Shift 2 lupa absen masuk, pulang lembur lewat tengah malam (00:00–05:59)
+            $jamPulang = $jamPulang->addDay();
+        }
+
+        if ($jamMasuk !== null && $jamPulang !== null && $jamPulang->lessThan($jamMasuk)) {
+            $jamPulang = $jamPulang->addDay();
+        }
+
+        return [
+            'jam_masuk' => $jamMasuk,
+            'jam_pulang' => $jamPulang,
+        ];
+    }
+
+    /**
+     * Evaluasi status, durasi kerja, terlambat, pulang cepat (termasuk kompensasi
+     * geser jam: masuk awal >= 45 mnt & pulang awal <= 180 mnt) untuk input/edit
+     * manual maupun penggabungan lintas periode import.
+     *
+     * @return array{
+     *     durasi_kerja_menit: int|null,
+     *     status: StatusAbsensi,
+     *     menit_terlambat: int,
+     *     menit_pulang_cepat: int,
+     *     catatan_geser_jam: string|null
+     * }
+     */
+    public function evaluasiWaktuTerhadapShift(
+        string $tanggal,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
+        ?Shift $shift,
+        int $toleransiTerlambatMenit = 0,
+    ): array {
+        $durasiMenit = ($jamMasuk !== null && $jamPulang !== null && $jamPulang->greaterThanOrEqualTo($jamMasuk))
+            ? (int) $jamMasuk->diffInMinutes($jamPulang)
+            : null;
+
+        $menitTerlambat = 0;
+        $menitPulangCepat = 0;
+        $catatanGeserJam = null;
+
+        if ($shift !== null) {
+            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tanggal, $shift);
+
+            if ($jamMasuk !== null && $jamMasuk->greaterThan($mulaiShift)) {
+                $selisih = (int) $mulaiShift->diffInMinutes($jamMasuk);
+                if ($selisih > $toleransiTerlambatMenit) {
+                    $menitTerlambat = $selisih;
+                }
+            }
+
+            if ($jamPulang !== null && $jamPulang->lessThan($selesaiShift)) {
+                $menitPulangAwal = (int) $jamPulang->diffInMinutes($selesaiShift);
+                $menitMasukAwal = ($jamMasuk !== null && $jamMasuk->lessThan($mulaiShift))
+                    ? (int) $jamMasuk->diffInMinutes($mulaiShift)
+                    : 0;
+
+                // Kompensasi Geser Jam (Izin Masuk Cepat & Pulang Cepat):
+                // Mis. Shift 1 (07:00–15:30) masuk 05:xx (>= 45 mnt lebih awal) & pulang 14:30
+                // (<= 180 mnt lebih awal). Kedatangan normal 10–40 mnt lebih awal tidak dikompensasi.
+                if (
+                    $jamMasuk !== null
+                    && $menitMasukAwal >= PenalarSesiAbsensi::MIN_MASUK_AWAL_GESER_MENIT
+                    && $menitPulangAwal <= PenalarSesiAbsensi::MAX_PULANG_AWAL_GESER_MENIT
+                ) {
+                    $kekuranganBersih = max(0, $menitPulangAwal - $menitMasukAwal);
+                    $menitPulangCepat = $kekuranganBersih;
+                    $labelMasukAwal = $this->formatDurasiRingkas($menitMasukAwal);
+                    $labelPulangAwal = $this->formatDurasiRingkas($menitPulangAwal);
+
+                    $catatanGeserJam = $kekuranganBersih === 0
+                        ? "Geser jam (masuk awal {$labelMasukAwal}, pulang awal {$labelPulangAwal} — durasi shift terpenuhi)"
+                        : "Geser jam (masuk awal {$labelMasukAwal}, pulang awal {$labelPulangAwal} — kurang {$kekuranganBersih} mnt dari durasi shift)";
+                } else {
+                    $menitPulangCepat = $menitPulangAwal;
+                }
+            }
+        }
+
+        if ($jamMasuk === null || $jamPulang === null) {
+            $status = StatusAbsensi::ScanTidakLengkap;
+        } elseif ($menitTerlambat > 0 && $menitPulangCepat > 0) {
+            $status = StatusAbsensi::TerlambatPulangCepat;
+        } elseif ($menitTerlambat > 0) {
+            $status = StatusAbsensi::Terlambat;
+        } elseif ($menitPulangCepat > 0) {
+            $status = StatusAbsensi::PulangCepat;
+        } else {
+            $status = StatusAbsensi::Hadir;
+        }
+
+        return [
+            'durasi_kerja_menit' => $durasiMenit,
+            'status' => $status,
+            'menit_terlambat' => $menitTerlambat,
+            'menit_pulang_cepat' => $menitPulangCepat,
+            'catatan_geser_jam' => $catatanGeserJam,
         ];
     }
 
@@ -294,6 +436,9 @@ class AbsensiRekonsiliasiService
      */
     private function sinkronkanKoleksiAbsensi(Collection $absensis, array $karyawanIds, string $mulai, string $selesai): int
     {
+        /** @var Collection<int, Shift> $katalogShift */
+        $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
+
         $jadwalMap = [];
         JadwalShift::query()
             ->with('shift')
@@ -306,6 +451,21 @@ class AbsensiRekonsiliasiService
                 }
             });
 
+        $lemburMap = [];
+        Lembur::query()
+            ->with('shift')
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->get()
+            ->each(function (Lembur $l) use (&$lemburMap): void {
+                if ($l->shift !== null) {
+                    $tgl = $l->tanggal->toDateString();
+                    if (! isset($lemburMap[$l->karyawan_id][$tgl]) || $this->adalahShiftLintasHari($l->shift)) {
+                        $lemburMap[$l->karyawan_id][$tgl] = $l->shift;
+                    }
+                }
+            });
+
         [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($karyawanIds, $mulai, $selesai);
 
         $diperbarui = 0;
@@ -313,6 +473,7 @@ class AbsensiRekonsiliasiService
         foreach ($absensis as $absensi) {
             $tgl = $absensi->tanggal->toDateString();
             $jadwal = $jadwalMap[$absensi->karyawan_id][$tgl] ?? null;
+            $lemburShift = $lemburMap[$absensi->karyawan_id][$tgl] ?? null;
             $cuti = $this->pilihCutiRelevan($cutiMap[$absensi->karyawan_id][$tgl] ?? []);
             $libur = $liburMap[$tgl] ?? null;
             $toleransi = $absensi->importAbsensi->toleransi_terlambat_menit ?? 0;
@@ -331,20 +492,34 @@ class AbsensiRekonsiliasiService
                 continue;
             }
 
+            $shiftResolusi = $this->tentukanShiftEfektif(
+                $tgl,
+                $absensi->jam_masuk,
+                $absensi->jam_pulang,
+                $jadwal,
+                $lemburShift,
+                null,
+                $katalogShift,
+            );
+
             $evaluasi = $this->evaluasiStatusHarian(
                 $tgl,
                 $absensi->jam_masuk,
                 $absensi->jam_pulang,
                 $jadwal,
+                $shiftResolusi['shift'],
+                $shiftResolusi['terapkan_penalti'],
                 $cuti,
                 $libur,
                 $toleransi,
+                null,
+                $shiftResolusi['catatan_shift'],
             );
 
             $absensi->fill([
                 'durasi_kerja_menit' => $evaluasi['durasi_kerja_menit'],
                 'jadwal_shift_id' => $jadwal?->id,
-                'shift_id' => $jadwal?->shift_id,
+                'shift_id' => $shiftResolusi['shift']?->id,
                 'pengajuan_cuti_id' => $evaluasi['pengajuan_cuti_id'],
                 'konflik_cuti' => $evaluasi['konflik_cuti'],
                 'status' => $evaluasi['status'],
@@ -363,12 +538,14 @@ class AbsensiRekonsiliasiService
     }
 
     /**
-     * Agregasi record milik 1 karyawan menjadi peta per tanggal (Y-m-d),
-     * dengan dukungan Shift Malam lintas hari (jam_selesai < jam_mulai).
+     * Agregasi seluruh record milik 1 karyawan (Log Scan, Matriks USB, maupun
+     * Rekap Harian yang terpecah lintas tengah malam) melalui mesin penalaran
+     * sesi DP 3-shift.
      *
      * @param  list<array{record: array<string, mixed>, karyawan: Karyawan, sumber_cocok: string}>  $items
      * @param  array<string, JadwalShift>  $jadwalPerTanggal
-     * @param  array<string, Shift>  $lemburLintasHariPerTanggal
+     * @param  array<string, Shift>  $lemburPerTanggal
+     * @param  Collection<int, Shift>  $katalogShift
      * @return array<string, array{
      *     pin_mesin: string|null,
      *     nama_di_mesin: string|null,
@@ -376,16 +553,19 @@ class AbsensiRekonsiliasiService
      *     jam_masuk: Carbon|null,
      *     jam_pulang: Carbon|null,
      *     log_scan: list<string>,
-     *     catatan_agregasi: string|null
+     *     catatan_agregasi: string|null,
+     *     shift_terdeteksi: Shift|null
      * }>
      */
     private function agregasiUntukKaryawan(
         array $items,
         array $jadwalPerTanggal,
-        array $lemburLintasHariPerTanggal = [],
+        array $lemburPerTanggal,
+        Collection $katalogShift,
+        string $periodeMulaiGlobal,
     ): array {
-        $hasil = [];
         $rawScans = [];
+        $barisKosongRekap = [];
 
         foreach ($items as $item) {
             $rec = $item['record'];
@@ -395,44 +575,42 @@ class AbsensiRekonsiliasiService
 
             if ($rec['tipe'] === 'rekap_harian') {
                 $tgl = (string) $rec['tanggal'];
-                $masuk = isset($rec['jam_masuk']) ? Carbon::parse((string) $rec['jam_masuk']) : null;
-                $pulang = isset($rec['jam_pulang']) ? Carbon::parse((string) $rec['jam_pulang']) : null;
                 /** @var list<string> $scans */
-                $scans = array_values(array_map('strval', (array) ($rec['semua_scan'] ?? [])));
+                $scans = array_values(array_filter(
+                    array_map('strval', (array) ($rec['semua_scan'] ?? [])),
+                    fn (string $v): bool => trim($v) !== '',
+                ));
 
-                if (isset($hasil[$tgl])) {
-                    // Gabungkan jika ada 2 baris rekap harian untuk tanggal yang sama
-                    $masuk = $this->terawal($hasil[$tgl]['jam_masuk'], $masuk);
-                    $pulang = $this->terakhir($hasil[$tgl]['jam_pulang'], $pulang);
-                    $scans = array_values(array_unique(array_merge($hasil[$tgl]['log_scan'], $scans)));
-                    sort($scans);
-                }
-
-                $catatanAgregasi = null;
-                if ($masuk !== null && $pulang !== null) {
-                    $cekGanda = $this->cekScanGandaZonaSama(
-                        $tgl,
-                        $masuk,
-                        $pulang,
-                        $scans,
-                        $jadwalPerTanggal[$tgl] ?? null,
-                    );
-                    if ($cekGanda !== null) {
-                        $masuk = $cekGanda['jam_masuk'];
-                        $pulang = $cekGanda['jam_pulang'];
-                        $catatanAgregasi = $cekGanda['catatan'];
+                if ($scans === []) {
+                    if (isset($rec['jam_masuk']) && $rec['jam_masuk'] !== null) {
+                        $scans[] = (string) $rec['jam_masuk'];
+                    }
+                    if (isset($rec['jam_pulang']) && $rec['jam_pulang'] !== null) {
+                        $scans[] = (string) $rec['jam_pulang'];
                     }
                 }
 
-                $hasil[$tgl] = [
-                    'pin_mesin' => $pin ?? ($hasil[$tgl]['pin_mesin'] ?? null),
-                    'nama_di_mesin' => $nama ?? ($hasil[$tgl]['nama_di_mesin'] ?? null),
-                    'sumber_cocok' => $sumber,
-                    'jam_masuk' => $masuk,
-                    'jam_pulang' => $pulang,
-                    'log_scan' => $scans,
-                    'catatan_agregasi' => $catatanAgregasi,
-                ];
+                $scans = array_values(array_unique($scans));
+
+                if ($scans === []) {
+                    $barisKosongRekap[$tgl] = [
+                        'pin_mesin' => $pin,
+                        'nama_di_mesin' => $nama,
+                        'sumber_cocok' => $sumber,
+                    ];
+
+                    continue;
+                }
+
+                foreach ($scans as $ts) {
+                    $rawScans[] = [
+                        'waktu' => Carbon::parse($ts),
+                        'status_io' => null,
+                        'pin' => $pin,
+                        'nama' => $nama,
+                        'sumber' => $sumber,
+                    ];
+                }
             } else {
                 $rawScans[] = [
                     'waktu' => Carbon::parse((string) $rec['waktu_scan']),
@@ -444,268 +622,255 @@ class AbsensiRekonsiliasiService
             }
         }
 
-        if ($rawScans === []) {
-            return $hasil;
-        }
+        $hasil = $this->penalarSesi->susunSesiHarian(
+            $rawScans,
+            $jadwalPerTanggal,
+            $lemburPerTanggal,
+            $katalogShift,
+            $periodeMulaiGlobal,
+        );
 
-        // Urutkan kronologis; simpan semua scan mentah untuk audit log_scan
-        usort($rawScans, fn (array $a, array $b): int => $a['waktu']->getTimestamp() <=> $b['waktu']->getTimestamp());
-
-        // Deduplikasi double-tap (< 5 menit) namun simpan timestamp mentah yang dibuang
-        $scanBersih = [];
-        $semuaLogPerScan = [];
-        foreach ($rawScans as $scan) {
-            if ($scanBersih !== []) {
-                $indeksTerakhir = array_key_last($scanBersih);
-                $sebelumnya = $scanBersih[$indeksTerakhir];
-                if (abs($scan['waktu']->diffInMinutes($sebelumnya['waktu'])) < self::DOUBLE_TAP_MENIT) {
-                    $semuaLogPerScan[$indeksTerakhir][] = $scan['waktu']->format('Y-m-d H:i:s');
-
-                    continue;
-                }
+        // Pertahankan baris rekap harian yang memang sengaja kosong (tanpa scan)
+        foreach ($barisKosongRekap as $tgl => $meta) {
+            if (! isset($hasil[$tgl])) {
+                $hasil[$tgl] = [
+                    'pin_mesin' => $meta['pin_mesin'],
+                    'nama_di_mesin' => $meta['nama_di_mesin'],
+                    'sumber_cocok' => $meta['sumber_cocok'],
+                    'jam_masuk' => null,
+                    'jam_pulang' => null,
+                    'log_scan' => [],
+                    'catatan_agregasi' => null,
+                    'shift_terdeteksi' => null,
+                ];
             }
-            $scanBersih[] = $scan;
-            $semuaLogPerScan[array_key_last($scanBersih)] = [$scan['waktu']->format('Y-m-d H:i:s')];
-        }
-
-        // Indeks scan per tanggal kalender (untuk heuristik shift malam tanpa jadwal)
-        $scanKalender = [];
-        foreach ($scanBersih as $s) {
-            $scanKalender[$s['waktu']->toDateString()][] = $s['waktu'];
-        }
-
-        // Tetapkan tiap scan ke tanggal kerja (memperhitungkan Shift 3 / Shift Malam lintas hari!)
-        $grupTanggal = [];
-        $logMentahTanggal = [];
-        $pulangLintasHariPadaTanggal = [];
-
-        foreach ($scanBersih as $idx => $scan) {
-            $waktu = $scan['waktu'];
-            $tglScan = $waktu->toDateString();
-            $tglKemarin = $waktu->copy()->subDay()->toDateString();
-            $tglTarget = $tglScan;
-
-            $jadwalKemarin = $jadwalPerTanggal[$tglKemarin] ?? null;
-            $jadwalHariIni = $jadwalPerTanggal[$tglScan] ?? null;
-
-            $shiftLintasHariKemarin = null;
-            if ($jadwalKemarin !== null && $jadwalKemarin->shift !== null && $this->adalahShiftLintasHari($jadwalKemarin->shift)) {
-                $shiftLintasHariKemarin = $jadwalKemarin->shift;
-            } elseif (isset($lemburLintasHariPerTanggal[$tglKemarin])) {
-                $shiftLintasHariKemarin = $lemburLintasHariPerTanggal[$tglKemarin];
-            }
-
-            $hariIniShiftPagi = $jadwalHariIni !== null
-                && $jadwalHariIni->shift !== null
-                && ! $this->adalahShiftLintasHari($jadwalHariIni->shift)
-                && $jadwalHariIni->shift->jam_mulai->format('H:i') < '12:00';
-
-            if ($shiftLintasHariKemarin !== null) {
-                $batasPulang = Carbon::parse($tglScan.' '.$shiftLintasHariKemarin->jamSelesaiPada($tglKemarin))->addHours(4);
-                $sudahAdaMasukKemarin = isset($grupTanggal[$tglKemarin]);
-
-                // Tarik scan pagi H+1 (atau masuk telat lewat tengah malam 00:xx) ke Shift Malam / Lembur Malam kemarin
-                if ($waktu->lessThanOrEqualTo($batasPulang) && ($sudahAdaMasukKemarin || $scan['status_io'] === 'out' || ! $hariIniShiftPagi)) {
-                    $tglTarget = $tglKemarin;
-                    $pulangLintasHariPadaTanggal[$tglScan] = true;
-                }
-            } elseif ($jadwalKemarin === null && $waktu->hour < 11 && isset($grupTanggal[$tglKemarin])) {
-                // Heuristik Shift Malam / Lembur Malam tanpa JadwalShift pada hari kemarin
-                // (mis. lembur hari Minggu masuk 22:30 lalu Senin terjadwal Shift 3 / Shift Siang / tanpa jadwal):
-                // Berlaku bila kemarin memiliki scan masuk malam yang masih terbuka (belum berpasangan).
-                $grupKemarin = $grupTanggal[$tglKemarin];
-                $pertamaKemarin = $grupKemarin[0]['waktu'];
-                $terakhirKemarin = $grupKemarin[array_key_last($grupKemarin)]['waktu'];
-                $rentangKemarinMenit = (int) $pertamaKemarin->diffInMinutes($terakhirKemarin);
-                $kemarinMasihTerbuka = $rentangKemarinMenit < self::MIN_RENTANG_KERJA_MENIT;
-                $jarakMenit = (int) $terakhirKemarin->diffInMinutes($waktu);
-
-                if ($kemarinMasihTerbuka && $jarakMenit >= 240 && $jarakMenit <= 900) {
-                    $adaPulangSiangSore = collect($scanKalender[$tglScan] ?? [])->contains(
-                        fn (Carbon $w): bool => $w->hour >= 13 && $w->hour < 18,
-                    );
-
-                    if ($pertamaKemarin->hour >= 20 && (! $hariIniShiftPagi || ! $adaPulangSiangSore)) {
-                        // Scan masuk malam >= 20:00 (mis. 22:30 lembur Minggu) punya prioritas
-                        // mengklaim scan pulang pagi H+1 (mis. 07:48 Senin), meskipun H+1
-                        // terjadwal Shift 3 (masuk 22:43) atau ada scan masuk sore lagi (18:24).
-                        $tglTarget = $tglKemarin;
-                        $pulangLintasHariPadaTanggal[$tglScan] = true;
-                    } elseif ($pertamaKemarin->hour >= 18 && ! $hariIniShiftPagi && ! $adaPulangSiangSore) {
-                        // Scan masuk awal 18:00–19:59 (mis. 18:24): tarik pulang pagi H+1 bila H+1
-                        // bukan shift pagi dan tidak ada pulang siang/sore (13:00–17:59).
-                        $tglTarget = $tglKemarin;
-                        $pulangLintasHariPadaTanggal[$tglScan] = true;
-                    }
-                }
-            }
-
-            $grupTanggal[$tglTarget][] = $scan;
-            foreach ($semuaLogPerScan[$idx] ?? [] as $ts) {
-                $logMentahTanggal[$tglTarget][] = $ts;
-            }
-        }
-
-        foreach ($grupTanggal as $tgl => $list) {
-            $pertama = $list[0];
-            $semuaLog = array_values(array_unique($logMentahTanggal[$tgl] ?? array_map(fn (array $s): string => $s['waktu']->format('Y-m-d H:i:s'), $list)));
-            sort($semuaLog);
-
-            $jadwal = $jadwalPerTanggal[$tgl] ?? null;
-            $catatanAgregasi = null;
-
-            // Pelindung Shift Malam: bila di awal periode/setelah lembur yang lupa scan masuk
-            // terdapat scan pagi nyasar (mis. 07:48 pulang malam sebelumnya) bercampur dengan
-            // scan malam asli (mis. 22:43 & 07:53 H+1), abaikan scan pagi yang > 6 jam sebelum
-            // jam mulai Shift Malam agar jam masuk tetap 22:43 (log mentah tetap tersimpan).
-            $listAktif = $list;
-            if (count($list) >= 2 && $jadwal !== null && $jadwal->shift !== null && $this->adalahShiftLintasHari($jadwal->shift)) {
-                $batasAwalMasuk = Carbon::parse($tgl.' '.$jadwal->shift->jam_mulai->format('H:i:s'))->subHours(6);
-                $scanSesiIni = array_values(array_filter(
-                    $list,
-                    fn (array $s): bool => $s['waktu']->greaterThanOrEqualTo($batasAwalMasuk),
-                ));
-
-                if ($scanSesiIni !== [] && count($scanSesiIni) < count($list)) {
-                    $listAktif = $scanSesiIni;
-                }
-            }
-
-            $pertamaAktif = $listAktif[0];
-            $terakhirAktif = $listAktif[array_key_last($listAktif)];
-            $shiftKonteks = ($jadwal !== null ? $jadwal->shift : null) ?? ($lemburLintasHariPerTanggal[$tgl] ?? null);
-
-            if (count($listAktif) === 1) {
-                $baruPulangShiftMalam = isset($pulangLintasHariPadaTanggal[$tgl]) || count($listAktif) < count($list);
-                $peran = $this->tentukanPeranScanTunggal($tgl, $pertamaAktif['waktu'], $pertamaAktif['status_io'], $shiftKonteks, $baruPulangShiftMalam);
-                if ($peran === 'out') {
-                    $jamMasuk = null;
-                    $jamPulang = $pertamaAktif['waktu'];
-                } else {
-                    $jamMasuk = $pertamaAktif['waktu'];
-                    $jamPulang = null;
-                }
-            } else {
-                $jamMasuk = $pertamaAktif['waktu'];
-                $jamPulang = $terakhirAktif['waktu'];
-
-                $cekGanda = $this->cekScanGandaZonaSama($tgl, $jamMasuk, $jamPulang, $semuaLog, $jadwal);
-                if ($cekGanda !== null) {
-                    $jamMasuk = $cekGanda['jam_masuk'];
-                    $jamPulang = $cekGanda['jam_pulang'];
-                    $catatanAgregasi = $cekGanda['catatan'];
-                }
-            }
-
-            $hasil[$tgl] = [
-                'pin_mesin' => $pertama['pin'],
-                'nama_di_mesin' => $pertama['nama'],
-                'sumber_cocok' => $pertama['sumber'],
-                'jam_masuk' => $jamMasuk,
-                'jam_pulang' => $jamPulang,
-                'log_scan' => $semuaLog,
-                'catatan_agregasi' => $catatanAgregasi,
-            ];
         }
 
         return $hasil;
     }
 
     /**
-     * Menentukan apakah scan tunggal tanpa pasangan lebih cocok sebagai 'in'
-     * (Masuk) atau 'out' (Pulang) berdasarkan status IO, kedekatan ke jam shift,
-     * atau jam tengah hari bila tanpa jadwal shift.
-     */
-    private function tentukanPeranScanTunggal(
-        string $tanggal,
-        Carbon $waktu,
-        ?string $statusIo,
-        ?Shift $shift,
-        bool $baruPulangShiftMalam = false,
-    ): string {
-        if ($statusIo === 'in' || $statusIo === 'out') {
-            return $statusIo;
-        }
-
-        if ($shift !== null) {
-            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tanggal, $shift);
-            $jarakKeMasuk = abs($waktu->diffInMinutes($mulaiShift));
-            $jarakKePulang = abs($waktu->diffInMinutes($selesaiShift));
-
-            return $jarakKePulang < $jarakKeMasuk ? 'out' : 'in';
-        }
-
-        // Jika pagi hari ini baru saja pulang Shift Malam (mis. 07:42), maka scan sore/malam
-        // berikutnya pada hari yang sama (mis. 18:24) adalah jam MASUK shift berikutnya!
-        if ($baruPulangShiftMalam && $waktu->hour >= 15) {
-            return 'in';
-        }
-
-        // Tanpa jadwal shift: jam 13:00–19:59 cenderung scan pulang shift pagi
-        return ($waktu->hour >= 13 && $waktu->hour < 20) ? 'out' : 'in';
-    }
-
-    /**
-     * Deteksi *double human error* (2x finger masuk + lupa absen pulang, atau
-     * 2x finger pulang + lupa absen masuk):
-     * - Rentang scan pertama..terakhir < 90 menit (selalu dianggap scan ganda), ATAU
-     * - Jika ada JadwalShift: rentang < 150 menit DAN semua scan di sisi yang
-     *   sama terhadap titik tengah shift (sama-sama zona Masuk atau zona Pulang).
+     * Menentukan shift efektif untuk evaluasi & tampilan:
+     * - Jika ada `JadwalShift`: pakai shift jadwal, KECUALI scan aktual secara
+     *   tak terbantahkan cocok dengan shift lain (mis. terjadwal Shift Pagi tapi
+     *   aktual bekerja Shift Malam 22:50 -> 07:35 atau Shift Siang 14:55 -> 23:35).
+     * - Jika tidak ada `JadwalShift`: gunakan shift Lembur atau shift terdeteksi
+     *   otomatis dari katalog untuk tampilan (`shift_id`), tanpa mengenakan penalti
+     *   telat/pulang cepat karena tidak ada jadwal shift reguler resmi.
      *
-     * @param  list<string>  $semuaLog
-     * @return array{jam_masuk: Carbon|null, jam_pulang: Carbon|null, catatan: string}|null
+     * @param  Collection<int, Shift>  $katalogShift
+     * @return array{shift: Shift|null, terapkan_penalti: bool, catatan_shift: string|null}
      */
-    private function cekScanGandaZonaSama(
+    private function tentukanShiftEfektif(
         string $tanggal,
-        Carbon $pertama,
-        Carbon $terakhir,
-        array $semuaLog,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
         ?JadwalShift $jadwal,
-    ): ?array {
-        $rentangMenit = (int) $pertama->diffInMinutes($terakhir);
-        $adalahGanda = $rentangMenit < self::MIN_RENTANG_KERJA_MENIT;
-        $zona = null;
+        ?Shift $lemburShift,
+        ?Shift $shiftTerdeteksi,
+        Collection $katalogShift,
+    ): array {
+        $adaScan = $jamMasuk !== null || $jamPulang !== null;
 
         if ($jadwal !== null && $jadwal->shift !== null) {
-            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tanggal, $jadwal->shift);
-            $setengahMenit = intdiv((int) $mulaiShift->diffInMinutes($selesaiShift), 2);
-            $titikTengah = $mulaiShift->copy()->addMinutes($setengahMenit);
+            $shiftJadwal = $jadwal->shift;
 
-            if ($terakhir->lessThanOrEqualTo($titikTengah)) {
-                $zona = 'in';
-                if ($rentangMenit < self::MAX_RENTANG_ZONA_SAMA_MENIT) {
-                    $adalahGanda = true;
-                }
-            } elseif ($pertama->greaterThanOrEqualTo($titikTengah)) {
-                $zona = 'out';
-                if ($rentangMenit < self::MAX_RENTANG_ZONA_SAMA_MENIT) {
-                    $adalahGanda = true;
-                }
+            if (! $adaScan || $katalogShift->count() < 2) {
+                return [
+                    'shift' => $shiftJadwal,
+                    'terapkan_penalti' => true,
+                    'catatan_shift' => null,
+                ];
             }
-        }
 
-        if (! $adalahGanda) {
-            return null;
-        }
+            $kandidatAktual = $this->deteksiShiftAktualBerbeda(
+                $tanggal,
+                $jamMasuk,
+                $jamPulang,
+                $shiftJadwal,
+                $shiftTerdeteksi,
+                $katalogShift,
+            );
 
-        $zona ??= $this->tentukanPeranScanTunggal($tanggal, $pertama, null, $jadwal?->shift);
-        $jamRingkas = array_map(fn (string $ts): string => Carbon::parse($ts)->format('H:i'), $semuaLog);
-        $labelJam = implode(', ', $jamRingkas);
-        $jumlahScan = max(2, count($jamRingkas));
+            if ($kandidatAktual !== null) {
+                return [
+                    'shift' => $kandidatAktual,
+                    'terapkan_penalti' => true,
+                    'catatan_shift' => "Terdeteksi aktual Shift {$kandidatAktual->nama_shift} (jadwal: Shift {$shiftJadwal->nama_shift})",
+                ];
+            }
 
-        if ($zona === 'out') {
             return [
-                'jam_masuk' => null,
-                'jam_pulang' => $terakhir,
-                'catatan' => "Terdeteksi {$jumlahScan}× scan pulang berdekatan ({$labelJam}) — diduga lupa absen masuk",
+                'shift' => $shiftJadwal,
+                'terapkan_penalti' => true,
+                'catatan_shift' => null,
+            ];
+        }
+
+        // Tanpa JadwalShift reguler (mis. Lembur hari Minggu/Sabtu atau jadwal belum diisi)
+        if ($lemburShift !== null) {
+            return [
+                'shift' => $lemburShift,
+                'terapkan_penalti' => false,
+                'catatan_shift' => null,
+            ];
+        }
+
+        if ($adaScan) {
+            $inferensi = $shiftTerdeteksi ?? $this->cariShiftPalingCocok($tanggal, $jamMasuk, $jamPulang, $katalogShift);
+
+            return [
+                'shift' => $inferensi,
+                'terapkan_penalti' => false,
+                'catatan_shift' => null,
             ];
         }
 
         return [
-            'jam_masuk' => $pertama,
-            'jam_pulang' => null,
-            'catatan' => "Terdeteksi {$jumlahScan}× scan masuk berdekatan ({$labelJam}) — diduga lupa absen pulang",
+            'shift' => null,
+            'terapkan_penalti' => false,
+            'catatan_shift' => null,
         ];
+    }
+
+    /**
+     * Memeriksa apakah scan aktual pada suatu tanggal secara meyakinkan (tidak ambigu)
+     * milik shift lain dibanding `JadwalShift` (mis. tukar shift mendadak yang belum
+     * diperbarui di jadwal). Tidak akan pernah salah mengklasifikasi keterlambatan
+     * biasa, pulang cepat biasa, maupun izin geser jam (05:xx -> 14:30).
+     *
+     * @param  Collection<int, Shift>  $katalogShift
+     */
+    private function deteksiShiftAktualBerbeda(
+        string $tanggal,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
+        Shift $shiftJadwal,
+        ?Shift $shiftTerdeteksi,
+        Collection $katalogShift,
+    ): ?Shift {
+        $terbaik = $shiftTerdeteksi ?? $this->cariShiftPalingCocok($tanggal, $jamMasuk, $jamPulang, $katalogShift);
+
+        if ($terbaik === null || $terbaik->id === $shiftJadwal->id) {
+            return null;
+        }
+
+        [$mulaiJadwal, $selesaiJadwal] = $this->rentangWaktuShift($tanggal, $shiftJadwal);
+        [$mulaiTerbaik, $selesaiTerbaik] = $this->rentangWaktuShift($tanggal, $terbaik);
+
+        // Kasus 1: Pasangan lengkap (Masuk + Pulang)
+        if ($jamMasuk !== null && $jamPulang !== null) {
+            $jarakMasukJadwal = abs($jamMasuk->diffInMinutes($mulaiJadwal));
+            $jarakPulangJadwal = abs($jamPulang->diffInMinutes($selesaiJadwal));
+
+            $lintasHariAktual = $jamPulang->toDateString() > $tanggal;
+            $jadwalShiftPagi = ! $this->adalahShiftLintasHari($shiftJadwal) && $shiftJadwal->jam_mulai->format('H:i') < '12:00';
+
+            $jauhDariJadwal = ($jarakMasukJadwal >= 240 && $jarakPulangJadwal >= 240)
+                || ($lintasHariAktual && $jadwalShiftPagi && $jamMasuk->hour >= 14);
+
+            if (! $jauhDariJadwal) {
+                return null;
+            }
+
+            $errJadwal = $this->hitungSkorDeviasiShift($jamMasuk, $jamPulang, $mulaiJadwal, $selesaiJadwal);
+            $errTerbaik = $this->hitungSkorDeviasiShift($jamMasuk, $jamPulang, $mulaiTerbaik, $selesaiTerbaik);
+            $jarakMasukTerbaik = abs($jamMasuk->diffInMinutes($mulaiTerbaik));
+
+            if ($jarakMasukTerbaik <= 180 && $errTerbaik <= 180.0 && ($errTerbaik * 3.0) < $errJadwal) {
+                return $terbaik;
+            }
+
+            return null;
+        }
+
+        // Kasus 2: Scan tunggal (hanya Masuk ATAU hanya Pulang)
+        $waktu = $jamMasuk ?? $jamPulang;
+        if ($waktu === null) {
+            return null;
+        }
+
+        $jarakMinJadwal = min(
+            abs($waktu->diffInMinutes($mulaiJadwal)),
+            abs($waktu->diffInMinutes($selesaiJadwal)),
+        );
+        $targetTerbaik = $jamMasuk !== null ? $mulaiTerbaik : $selesaiTerbaik;
+        $jarakTerbaik = abs($waktu->diffInMinutes($targetTerbaik));
+
+        $pulangBesokPadaJadwalPagi = $jamPulang !== null
+            && $jamPulang->toDateString() > $tanggal
+            && ! $this->adalahShiftLintasHari($shiftJadwal)
+            && $shiftJadwal->jam_mulai->format('H:i') < '12:00';
+
+        if (($jarakMinJadwal >= 240 || $pulangBesokPadaJadwalPagi) && $jarakTerbaik <= 120) {
+            return $terbaik;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  Collection<int, Shift>  $katalogShift
+     */
+    private function cariShiftPalingCocok(
+        string $tanggal,
+        ?CarbonInterface $jamMasuk,
+        ?CarbonInterface $jamPulang,
+        Collection $katalogShift,
+    ): ?Shift {
+        if ($katalogShift->isEmpty()) {
+            return null;
+        }
+
+        $terbaik = null;
+        $skorTerbaik = INF;
+
+        foreach ($katalogShift as $shift) {
+            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tanggal, $shift);
+
+            if ($jamMasuk !== null && $jamPulang !== null) {
+                $skor = $this->hitungSkorDeviasiShift($jamMasuk, $jamPulang, $mulaiShift, $selesaiShift);
+                if ($skor < $skorTerbaik && $skor <= 240.0) {
+                    $skorTerbaik = $skor;
+                    $terbaik = $shift;
+                }
+            } else {
+                $waktu = $jamMasuk ?? $jamPulang;
+                if ($waktu === null) {
+                    continue;
+                }
+                $target = $jamMasuk !== null ? $mulaiShift : $selesaiShift;
+                $jarak = (float) abs($waktu->diffInMinutes($target));
+                if ($jarak < $skorTerbaik && $jarak <= 180.0) {
+                    $skorTerbaik = $jarak;
+                    $terbaik = $shift;
+                }
+            }
+        }
+
+        return $terbaik;
+    }
+
+    private function hitungSkorDeviasiShift(
+        CarbonInterface $jamMasuk,
+        CarbonInterface $jamPulang,
+        Carbon $mulaiShift,
+        Carbon $selesaiShift,
+    ): float {
+        $earlyIn = $jamMasuk->lessThan($mulaiShift) ? (int) $jamMasuk->diffInMinutes($mulaiShift) : 0;
+        $lateIn = $jamMasuk->greaterThan($mulaiShift) ? (int) $mulaiShift->diffInMinutes($jamMasuk) : 0;
+        $earlyOut = $jamPulang->lessThan($selesaiShift) ? (int) $jamPulang->diffInMinutes($selesaiShift) : 0;
+        $lateOut = $jamPulang->greaterThan($selesaiShift) ? (int) $selesaiShift->diffInMinutes($jamPulang) : 0;
+
+        $skorIn = $earlyIn > 0
+            ? (0.25 * min($earlyIn, 45) + 0.55 * max(0, $earlyIn - 45))
+            : (float) $lateIn;
+
+        $skorOut = $lateOut > 0
+            ? (0.25 * min($lateOut, 300) + 1.25 * max(0, $lateOut - 300))
+            : (float) $earlyOut;
+
+        return $skorIn + $skorOut;
     }
 
     /**
@@ -713,18 +878,11 @@ class AbsensiRekonsiliasiService
      */
     private function rentangWaktuShift(string $tanggal, Shift $shift): array
     {
-        $mulaiShift = Carbon::parse($tanggal.' '.$shift->jam_mulai->format('H:i:s'));
-        $selesaiShift = Carbon::parse($tanggal.' '.$shift->jamSelesaiPada($tanggal).':00');
-
-        if ($this->adalahShiftLintasHari($shift)) {
-            $selesaiShift = $selesaiShift->addDay();
-        }
-
-        return [$mulaiShift, $selesaiShift];
+        return $this->penalarSesi->rentangWaktuShift($tanggal, $shift);
     }
 
     /**
-     * Evaluasi status akhir 1 hari berdasarkan scan, jadwal shift, cuti, dan hari libur.
+     * Evaluasi status akhir 1 hari berdasarkan scan, shift efektif, cuti, dan hari libur.
      *
      * @return array{
      *     durasi_kerja_menit: int|null,
@@ -742,15 +900,15 @@ class AbsensiRekonsiliasiService
         ?CarbonInterface $jamMasuk,
         ?CarbonInterface $jamPulang,
         ?JadwalShift $jadwal,
+        ?Shift $shiftEfektif,
+        bool $terapkanPenaltiShift,
         ?PengajuanCuti $cuti,
         ?HariLibur $libur,
         int $toleransiTerlambatMenit,
         ?string $catatanAgregasi = null,
+        ?string $catatanShift = null,
     ): array {
         $adaScan = $jamMasuk !== null || $jamPulang !== null;
-        $durasiMenit = ($jamMasuk !== null && $jamPulang !== null && $jamPulang->greaterThanOrEqualTo($jamMasuk))
-            ? (int) $jamMasuk->diffInMinutes($jamPulang)
-            : null;
 
         // KASUS A: Tidak ada scan sama sekali
         if (! $adaScan) {
@@ -817,8 +975,6 @@ class AbsensiRekonsiliasiService
         }
 
         // KASUS B: Ada scan (masuk dan/atau pulang)
-        $menitTerlambat = 0;
-        $menitPulangCepat = 0;
         $keteranganBagian = [];
         $konflikCuti = false;
         $pengajuanCutiId = null;
@@ -839,30 +995,23 @@ class AbsensiRekonsiliasiService
             $keteranganBagian[] = 'Hadir di hari libur: '.$libur->keterangan;
         }
 
-        if ($jadwal !== null && $jadwal->shift !== null) {
-            $shift = $jadwal->shift;
-            $mulaiShift = Carbon::parse($tanggal.' '.$shift->jam_mulai->format('H:i:s'));
-            $selesaiShiftStr = $shift->jamSelesaiPada($tanggal);
-            $selesaiShift = Carbon::parse($tanggal.' '.$selesaiShiftStr.':00');
-
-            if ($this->adalahShiftLintasHari($shift)) {
-                $selesaiShift = $selesaiShift->addDay();
-            }
-
-            if ($jamMasuk !== null && $jamMasuk->greaterThan($mulaiShift)) {
-                $selisih = (int) $mulaiShift->diffInMinutes($jamMasuk);
-                if ($selisih > $toleransiTerlambatMenit) {
-                    $menitTerlambat = $selisih;
-                }
-            }
-
-            if ($jamPulang !== null && $jamPulang->lessThan($selesaiShift)) {
-                $menitPulangCepat = (int) $jamPulang->diffInMinutes($selesaiShift);
-            }
+        if ($catatanShift !== null) {
+            $keteranganBagian[] = $catatanShift;
         }
 
-        if ($jamMasuk === null || $jamPulang === null) {
-            $status = StatusAbsensi::ScanTidakLengkap;
+        $evaluasiWaktu = $this->evaluasiWaktuTerhadapShift(
+            $tanggal,
+            $jamMasuk,
+            $jamPulang,
+            $terapkanPenaltiShift ? $shiftEfektif : null,
+            $toleransiTerlambatMenit,
+        );
+
+        if ($evaluasiWaktu['catatan_geser_jam'] !== null) {
+            $keteranganBagian[] = $evaluasiWaktu['catatan_geser_jam'];
+        }
+
+        if ($evaluasiWaktu['status'] === StatusAbsensi::ScanTidakLengkap) {
             if ($catatanAgregasi !== null) {
                 $keteranganBagian[] = $catatanAgregasi;
             } elseif ($jamMasuk === null) {
@@ -870,24 +1019,16 @@ class AbsensiRekonsiliasiService
             } else {
                 $keteranganBagian[] = 'Tidak ada scan pulang';
             }
-        } elseif ($menitTerlambat > 0 && $menitPulangCepat > 0) {
-            $status = StatusAbsensi::TerlambatPulangCepat;
-        } elseif ($menitTerlambat > 0) {
-            $status = StatusAbsensi::Terlambat;
-        } elseif ($menitPulangCepat > 0) {
-            $status = StatusAbsensi::PulangCepat;
-        } else {
-            $status = StatusAbsensi::Hadir;
         }
 
         return [
-            'durasi_kerja_menit' => $durasiMenit,
+            'durasi_kerja_menit' => $evaluasiWaktu['durasi_kerja_menit'],
             'pengajuan_cuti_id' => $pengajuanCutiId,
             'jenis_cuti_nama' => $jenisCutiNama,
             'konflik_cuti' => $konflikCuti,
-            'status' => $status,
-            'menit_terlambat' => $menitTerlambat,
-            'menit_pulang_cepat' => $menitPulangCepat,
+            'status' => $evaluasiWaktu['status'],
+            'menit_terlambat' => $evaluasiWaktu['menit_terlambat'],
+            'menit_pulang_cepat' => $evaluasiWaktu['menit_pulang_cepat'],
             'keterangan' => $keteranganBagian !== [] ? implode(' · ', $keteranganBagian) : null,
         ];
     }
@@ -964,30 +1105,18 @@ class AbsensiRekonsiliasiService
 
     private function adalahShiftLintasHari(Shift $shift): bool
     {
-        return $shift->jam_selesai->format('H:i') < $shift->jam_mulai->format('H:i');
+        return $this->penalarSesi->adalahShiftLintasHari($shift);
     }
 
-    private function terawal(?CarbonInterface $a, ?CarbonInterface $b): ?Carbon
+    private function formatDurasiRingkas(int $menit): string
     {
-        if ($a === null) {
-            return $b ? Carbon::instance($b) : null;
-        }
-        if ($b === null) {
-            return Carbon::instance($a);
+        $jam = intdiv($menit, 60);
+        $sisa = $menit % 60;
+
+        if ($jam === 0) {
+            return "{$sisa} mnt";
         }
 
-        return $a->lessThanOrEqualTo($b) ? Carbon::instance($a) : Carbon::instance($b);
-    }
-
-    private function terakhir(?CarbonInterface $a, ?CarbonInterface $b): ?Carbon
-    {
-        if ($a === null) {
-            return $b ? Carbon::instance($b) : null;
-        }
-        if ($b === null) {
-            return Carbon::instance($a);
-        }
-
-        return $a->greaterThanOrEqualTo($b) ? Carbon::instance($a) : Carbon::instance($b);
+        return sprintf('%dj %02dm', $jam, $sisa);
     }
 }
