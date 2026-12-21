@@ -896,6 +896,68 @@ class AbsensiImportTest extends TestCase
         $this->assertSame(635, $rSiang->durasi_kerja_menit);
     }
 
+    public function test_import_dua_file_beda_bulan_november_lalu_desember_otomatis_menyatukan_shift_3(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00215', 'nama' => 'Eko Shift 3', 'pin_absensi' => '215']);
+
+        // 1. Import file November (berakhir 30 Nov 18:47 tanpa JadwalShift)
+        $fileNov = $this->buatUploadXlsx([
+            ['PIN', 'Nama', 'Tanggal', 'Jam'],
+            ['215', 'Eko Shift 3', '30/11/2026', '18:47:00'],
+        ], 'absensi-november.xlsx');
+
+        $prevNov = $this->actingAs($hrd)->postJson(route('absensi.import.pratinjau'), ['file' => $fileNov])->assertOk();
+        $this->actingAs($hrd)->post(route('absensi.import.simpan'), [
+            'token' => $prevNov->json('token'),
+            'sertakan_alpha_dan_cuti' => false,
+        ])->assertRedirect(route('absensi.index'));
+
+        // 2. Import file Desember (dimulai 01 Des 07:01 s.d. 05 Des 07:32)
+        $fileDes = $this->buatUploadXlsx([
+            ['PIN', 'Nama', 'Tanggal', 'Jam'],
+            ['215', 'Eko Shift 3', '01/12/2026', '07:01:00'],
+            ['215', 'Eko Shift 3', '01/12/2026', '22:36:00'],
+            ['215', 'Eko Shift 3', '02/12/2026', '07:42:00'],
+            ['215', 'Eko Shift 3', '02/12/2026', '18:56:00'],
+            ['215', 'Eko Shift 3', '03/12/2026', '07:08:00'],
+            ['215', 'Eko Shift 3', '03/12/2026', '20:55:00'],
+            ['215', 'Eko Shift 3', '04/12/2026', '07:21:00'],
+            ['215', 'Eko Shift 3', '04/12/2026', '22:45:00'],
+            ['215', 'Eko Shift 3', '05/12/2026', '07:32:00'],
+        ], 'absensi-desember.xlsx');
+
+        $prevDes = $this->actingAs($hrd)->postJson(route('absensi.import.pratinjau'), ['file' => $fileDes])->assertOk();
+        $this->actingAs($hrd)->post(route('absensi.import.simpan'), [
+            'token' => $prevDes->json('token'),
+            'sertakan_alpha_dan_cuti' => false,
+        ])->assertRedirect(route('absensi.index'));
+
+        $rows = Absensi::query()
+            ->where('karyawan_id', $karyawan->id)
+            ->orderBy('tanggal')
+            ->get()
+            ->keyBy(fn (Absensi $a): string => $a->tanggal->toDateString());
+
+        $this->assertCount(5, $rows);
+        $this->assertFalse($rows->has('2026-12-05'));
+
+        // 30 Nov otomatis tergabung 18:47 -> 01 Des 07:01 (+1) Hadir Shift Malam!
+        $this->assertSame('2026-11-30 18:47:00', $rows['2026-11-30']->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-01 07:01:00', $rows['2026-11-30']->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame($shiftMalam->id, $rows['2026-11-30']->shift_id);
+        $this->assertSame(StatusAbsensi::Hadir, $rows['2026-11-30']->status);
+
+        // 04 Des lengkap 22:45 -> 05 Des 07:32 (+1) Hadir
+        $this->assertSame('2026-12-04 22:45:00', $rows['2026-12-04']->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-05 07:32:00', $rows['2026-12-04']->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Hadir, $rows['2026-12-04']->status);
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

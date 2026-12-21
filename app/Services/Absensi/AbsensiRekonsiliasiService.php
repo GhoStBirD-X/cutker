@@ -16,6 +16,7 @@ use App\Models\Shift;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AbsensiRekonsiliasiService
 {
@@ -146,6 +147,11 @@ class AbsensiRekonsiliasiService
             $recordsPerKaryawan[$item['karyawan']->id][] = $item;
         }
 
+        // Muat scan batas antar-sumber (H-1 sebelum awal file & H+1 setelah akhir file)
+        // dari database agar import terpisah beda bulan/file (mis. file Nov berakhir 30 Nov
+        // 18:47 & file Des mulai 01 Des 07:01) otomatis menyatu sebagai satu rangkaian!
+        $scanBatasPerKaryawan = $this->muatScanBatasDariDatabase($karyawanIds, $awalQuery, $akhirQuery);
+
         // Agregasi harian per [karyawan_id][tanggal]
         $harian = [];
         foreach ($recordsPerKaryawan as $karyawanId => $items) {
@@ -155,6 +161,7 @@ class AbsensiRekonsiliasiService
                 $lemburMap[$karyawanId] ?? [],
                 $katalogShift,
                 $periodeMulai,
+                $scanBatasPerKaryawan[$karyawanId] ?? [],
             );
         }
 
@@ -405,12 +412,13 @@ class AbsensiRekonsiliasiService
             return 0;
         }
 
-        return $this->sinkronkanKoleksiAbsensi($absensis, [$karyawanId], $mulai->toDateString(), $selesai->toDateString());
+        return $this->sinkronkanKoleksiAbsensi($absensis, [$karyawanId], $mulai->toDateString(), $selesai->toDateString(), false);
     }
 
     /**
      * Sinkronkan ulang seluruh baris `absensis` dalam rentang tanggal (tombol
-     * "Sinkronkan Ulang Cuti & Shift" di halaman Absensi).
+     * "Sinkronkan Ulang Cuti & Shift" di halaman Absensi), termasuk menalar
+     * ulang seluruh `log_scan` lintas sumber/bulan sebagai satu rangkaian utuh.
      */
     public function sinkronkanRentang(CarbonInterface $mulai, CarbonInterface $selesai, ?int $departemenId = null): int
     {
@@ -427,23 +435,31 @@ class AbsensiRekonsiliasiService
         /** @var list<int> $karyawanIds */
         $karyawanIds = array_values(array_map('intval', $absensis->pluck('karyawan_id')->unique()->all()));
 
-        return $this->sinkronkanKoleksiAbsensi($absensis, $karyawanIds, $mulai->toDateString(), $selesai->toDateString());
+        return $this->sinkronkanKoleksiAbsensi($absensis, $karyawanIds, $mulai->toDateString(), $selesai->toDateString(), true);
     }
 
     /**
      * @param  Collection<int, Absensi>  $absensis
      * @param  list<int>  $karyawanIds
      */
-    private function sinkronkanKoleksiAbsensi(Collection $absensis, array $karyawanIds, string $mulai, string $selesai): int
-    {
+    private function sinkronkanKoleksiAbsensi(
+        Collection $absensis,
+        array $karyawanIds,
+        string $mulai,
+        string $selesai,
+        bool $nalarUlangLintasSumber = false,
+    ): int {
         /** @var Collection<int, Shift> $katalogShift */
         $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
+
+        $mulaiQuery = Carbon::parse($mulai)->subDays(2)->toDateString();
+        $selesaiQuery = Carbon::parse($selesai)->addDays(2)->toDateString();
 
         $jadwalMap = [];
         JadwalShift::query()
             ->with('shift')
             ->whereIn('karyawan_id', $karyawanIds)
-            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->whereBetween('tanggal', [$mulaiQuery, $selesaiQuery])
             ->get()
             ->each(function (JadwalShift $j) use (&$jadwalMap): void {
                 if ($j->karyawan_id !== null) {
@@ -455,7 +471,7 @@ class AbsensiRekonsiliasiService
         Lembur::query()
             ->with('shift')
             ->whereIn('karyawan_id', $karyawanIds)
-            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->whereBetween('tanggal', [$mulaiQuery, $selesaiQuery])
             ->get()
             ->each(function (Lembur $l) use (&$lemburMap): void {
                 if ($l->shift !== null) {
@@ -466,10 +482,29 @@ class AbsensiRekonsiliasiService
                 }
             });
 
-        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($karyawanIds, $mulai, $selesai);
+        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($karyawanIds, $mulaiQuery, $selesaiQuery);
+
+        $diperbarui = 0;
+        $kunciSudahDiprosesLintasSumber = [];
+
+        // Fase 1 (khusus Sinkronkan Ulang rentang): gabungkan seluruh log_scan mentah
+        // lintas file/bulan milik setiap karyawan & nalar ulang sebagai satu rangkaian utuh!
+        if ($nalarUlangLintasSumber) {
+            [$diperbaruiFase1, $kunciSudahDiprosesLintasSumber] = $this->nalarUlangLintasSumberUntukRentang(
+                $karyawanIds,
+                $mulai,
+                $selesai,
+                $katalogShift,
+                $jadwalMap,
+                $lemburMap,
+                $cutiMap,
+                $liburMap,
+            );
+            $diperbarui += $diperbaruiFase1;
+        }
 
         // Muat sesi lengkap di hari-hari sekitar (±4 hari) untuk penalaran orientasi
-        // scan tunggal (mis. 23:36 dikelilingi Shift 2 14:xx–23:35 -> jam_pulang, bukan jam_masuk)
+        // scan tunggal pada baris non-mesin / parsial (mis. 23:36 dikelilingi Shift 2 14:xx–23:35)
         $mulaiKonteks = Carbon::parse($mulai)->subDays(4)->toDateString();
         $selesaiKonteks = Carbon::parse($selesai)->addDays(4)->toDateString();
         $shiftSekitarMap = [];
@@ -489,10 +524,11 @@ class AbsensiRekonsiliasiService
                 }
             });
 
-        $diperbarui = 0;
-
         foreach ($absensis as $absensi) {
             $tgl = $absensi->tanggal->toDateString();
+            if (isset($kunciSudahDiprosesLintasSumber[$absensi->karyawan_id.'|'.$tgl])) {
+                continue;
+            }
             $jadwal = $jadwalMap[$absensi->karyawan_id][$tgl] ?? null;
             $lemburShift = $lemburMap[$absensi->karyawan_id][$tgl] ?? null;
             $cuti = $this->pilihCutiRelevan($cutiMap[$absensi->karyawan_id][$tgl] ?? []);
@@ -717,14 +753,396 @@ class AbsensiRekonsiliasiService
     }
 
     /**
+     * Memuat scan batas (H-1 sebelum awal file & H+1 setelah akhir file) yang sudah
+     * tersimpan di database agar import terpisah beda bulan/sumber (mis. file Nov
+     * berakhir 30 Nov 18:47 dan file Des dimulai 01 Des 07:01) otomatis menyatu!
+     *
+     * @param  list<int>  $karyawanIds
+     * @return array<int, list<array{waktu: Carbon, status_io: null, pin: string|null, nama: string|null, sumber: string}>>
+     */
+    private function muatScanBatasDariDatabase(array $karyawanIds, string $tglSebelum, string $tglSesudah): array
+    {
+        if ($karyawanIds === []) {
+            return [];
+        }
+
+        $scanBatas = [];
+
+        Absensi::query()
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereIn('tanggal', [$tglSebelum, $tglSesudah])
+            ->get(['karyawan_id', 'tanggal', 'pin_mesin', 'nama_di_mesin', 'jam_masuk', 'jam_pulang', 'log_scan'])
+            ->each(function (Absensi $a) use (&$scanBatas, $tglSebelum, $tglSesudah): void {
+                $tgl = $a->tanggal->toDateString();
+                $logs = is_array($a->log_scan) ? array_values(array_filter(array_map('strval', $a->log_scan))) : [];
+                if ($logs === []) {
+                    if ($a->jam_masuk !== null) {
+                        $logs[] = $a->jam_masuk->format('Y-m-d H:i:s');
+                    }
+                    if ($a->jam_pulang !== null) {
+                        $logs[] = $a->jam_pulang->format('Y-m-d H:i:s');
+                    }
+                }
+                if ($logs === []) {
+                    return;
+                }
+
+                $kandidatLogs = [];
+                $tidakLengkap = ($a->jam_masuk === null) !== ($a->jam_pulang === null);
+
+                if ($tgl === $tglSebelum) {
+                    $pulangLintasHari = $a->jam_pulang !== null && $a->jam_pulang->toDateString() > $tglSebelum;
+                    if ($tidakLengkap || $pulangLintasHari) {
+                        $kandidatLogs = $logs;
+                    }
+                } elseif ($tgl === $tglSesudah) {
+                    if ($tidakLengkap) {
+                        $kandidatLogs = $logs;
+                    } else {
+                        // Untuk urutan upload terbalik (upload Nov setelah Des): ambil sisa scan pagi
+                        // (< 13:00) pada tanggal sesudah yang belum dipakai sebagai jam_masuk/jam_pulang
+                        foreach ($logs as $ts) {
+                            $dt = Carbon::parse($ts);
+                            if (
+                                $dt->toDateString() === $tglSesudah
+                                && $dt->hour < 13
+                                && ($a->jam_masuk === null || $dt->lessThan($a->jam_masuk))
+                            ) {
+                                $kandidatLogs[] = $ts;
+                            }
+                        }
+                    }
+                }
+
+                foreach (array_values(array_unique($kandidatLogs)) as $ts) {
+                    $scanBatas[$a->karyawan_id][] = [
+                        'waktu' => Carbon::parse($ts),
+                        'status_io' => null,
+                        'pin' => $a->pin_mesin,
+                        'nama' => $a->nama_di_mesin,
+                        'sumber' => 'batas_db',
+                    ];
+                }
+            });
+
+        return $scanBatas;
+    }
+
+    /**
+     * Menggabungkan seluruh `log_scan` mentah milik baris hasil import mesin (lintas
+     * bulan / lintas file import) dalam rentang [$mulai - 1, $selesai + 1], lalu
+     * menjalankan ulang `PenalarSesiAbsensi` sebagai satu rangkaian utuh per karyawan.
+     * Baris yang diedit manual oleh HRD atau berstatus Sakit manual tidak disentuh.
+     *
+     * @param  list<int>  $karyawanIds
+     * @param  Collection<int, Shift>  $katalogShift
+     * @param  array<int, array<string, JadwalShift>>  $jadwalMap
+     * @param  array<int, array<string, Shift>>  $lemburMap
+     * @param  array<int, array<string, list<PengajuanCuti>>>  $cutiMap
+     * @param  array<string, HariLibur>  $liburMap
+     * @return array{0: int, 1: array<string, bool>}
+     */
+    private function nalarUlangLintasSumberUntukRentang(
+        array $karyawanIds,
+        string $mulai,
+        string $selesai,
+        Collection $katalogShift,
+        array $jadwalMap,
+        array $lemburMap,
+        array $cutiMap,
+        array $liburMap,
+    ): array {
+        if ($karyawanIds === []) {
+            return [0, []];
+        }
+
+        $mulaiBatas = Carbon::parse($mulai)->subDay()->toDateString();
+        $selesaiBatas = Carbon::parse($selesai)->addDay()->toDateString();
+
+        $semuaBaris = Absensi::query()
+            ->with('importAbsensi:id,toleransi_terlambat_menit')
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$mulaiBatas, $selesaiBatas])
+            ->orderBy('tanggal')
+            ->get()
+            ->groupBy('karyawan_id');
+
+        $diperbarui = 0;
+        $kunciDiproses = [];
+
+        DB::transaction(function () use (
+            $semuaBaris,
+            $mulai,
+            $selesai,
+            $katalogShift,
+            $jadwalMap,
+            $lemburMap,
+            $cutiMap,
+            $liburMap,
+            &$diperbarui,
+            &$kunciDiproses,
+        ): void {
+            foreach ($semuaBaris as $karyawanId => $barisKaryawan) {
+                $karyawanId = (int) $karyawanId;
+
+                /** @var array<string, Absensi> $semuaByTgl */
+                $semuaByTgl = [];
+                /** @var array<string, Absensi> $mesinByTgl */
+                $mesinByTgl = [];
+                /** @var array<string, bool> $terproteksiByTgl */
+                $terproteksiByTgl = [];
+
+                foreach ($barisKaryawan as $row) {
+                    $tglRow = $row->tanggal->toDateString();
+                    $semuaByTgl[$tglRow] = $row;
+
+                    $cutiRow = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tglRow] ?? []);
+                    $adalahSakitManual = $row->jam_masuk === null
+                        && $row->jam_pulang === null
+                        && in_array($row->status, [
+                            StatusAbsensi::SakitDenganSurat,
+                            StatusAbsensi::SakitTanpaSurat,
+                        ], true)
+                        && ($cutiRow === null || $cutiRow->status !== StatusPengajuan::Disetujui);
+
+                    if ($adalahSakitManual) {
+                        $terproteksiByTgl[$tglRow] = true;
+
+                        continue;
+                    }
+
+                    if ($this->adalahBarisMesinMurni($row)) {
+                        $mesinByTgl[$tglRow] = $row;
+                    } elseif ($row->jam_masuk !== null || $row->jam_pulang !== null) {
+                        // Baris diedit/diinput manual oleh HRD: proteksi agar tidak ditimpa
+                        $terproteksiByTgl[$tglRow] = true;
+                    }
+                }
+
+                if ($mesinByTgl === []) {
+                    continue;
+                }
+
+                // Gabungkan seluruh timestamp mentah dari semua baris mesin milik karyawan ini
+                $rawScans = [];
+                $metaDefault = null;
+                foreach ($mesinByTgl as $row) {
+                    $metaDefault ??= [
+                        'import_absensi_id' => $row->import_absensi_id,
+                        'pin_mesin' => $row->pin_mesin,
+                        'nama_di_mesin' => $row->nama_di_mesin,
+                        'merek_mesin' => $row->merek_mesin,
+                        'toleransi' => $row->importAbsensi->toleransi_terlambat_menit ?? 0,
+                    ];
+
+                    foreach ((array) $row->log_scan as $ts) {
+                        $tsStr = trim((string) $ts);
+                        if ($tsStr === '') {
+                            continue;
+                        }
+                        $rawScans[] = [
+                            'waktu' => Carbon::parse($tsStr),
+                            'status_io' => null,
+                            'pin' => $row->pin_mesin,
+                            'nama' => $row->nama_di_mesin,
+                            'sumber' => 'sinkron_lintas_sumber',
+                        ];
+                    }
+                }
+
+                if ($rawScans === [] || $metaDefault === null) {
+                    continue;
+                }
+
+                // Deduplikasi timestamp mentah persis yang mungkin muncul ganda di 2 file bulan bersebelahan
+                $uniqRaw = [];
+                foreach ($rawScans as $s) {
+                    $uniqRaw[$s['waktu']->format('Y-m-d H:i:s')] = $s;
+                }
+                $rawScans = array_values($uniqRaw);
+
+                $tanggalMesin = array_keys($mesinByTgl);
+                $periodeAwalMesin = min($tanggalMesin);
+
+                $sesiBaru = $this->penalarSesi->susunSesiHarian(
+                    $rawScans,
+                    $jadwalMap[$karyawanId] ?? [],
+                    $lemburMap[$karyawanId] ?? [],
+                    $katalogShift,
+                    $periodeAwalMesin,
+                );
+
+                // 1. Terapkan setiap sesi hasil penalaran ulang ke DB
+                foreach ($sesiBaru as $tgl => $data) {
+                    if (isset($terproteksiByTgl[$tgl])) {
+                        continue;
+                    }
+
+                    $dalamRentang = $tgl >= $mulai && $tgl <= $selesai;
+                    $sudahAdaDiMesin = isset($mesinByTgl[$tgl]);
+                    if (! $dalamRentang && ! $sudahAdaDiMesin) {
+                        continue;
+                    }
+
+                    $jadwal = $jadwalMap[$karyawanId][$tgl] ?? null;
+                    $lemburShift = $lemburMap[$karyawanId][$tgl] ?? null;
+                    $cuti = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tgl] ?? []);
+                    $libur = $liburMap[$tgl] ?? null;
+                    $existing = $semuaByTgl[$tgl] ?? null;
+                    $toleransi = $existing?->importAbsensi?->toleransi_terlambat_menit ?? $metaDefault['toleransi'];
+
+                    $shiftResolusi = $this->tentukanShiftEfektif(
+                        $tgl,
+                        $data['jam_masuk'],
+                        $data['jam_pulang'],
+                        $jadwal,
+                        $lemburShift,
+                        $data['shift_terdeteksi'] ?? null,
+                        $katalogShift,
+                    );
+
+                    $evaluasi = $this->evaluasiStatusHarian(
+                        $tgl,
+                        $data['jam_masuk'],
+                        $data['jam_pulang'],
+                        $jadwal,
+                        $shiftResolusi['shift'],
+                        $shiftResolusi['terapkan_penalti'],
+                        $cuti,
+                        $libur,
+                        $toleransi,
+                        $data['catatan_agregasi'],
+                        $shiftResolusi['catatan_shift'],
+                    );
+
+                    $atribut = [
+                        'jam_masuk' => $data['jam_masuk'],
+                        'jam_pulang' => $data['jam_pulang'],
+                        'durasi_kerja_menit' => $evaluasi['durasi_kerja_menit'],
+                        'log_scan' => $data['log_scan'],
+                        'jadwal_shift_id' => $jadwal?->id,
+                        'shift_id' => $shiftResolusi['shift']?->id,
+                        'pengajuan_cuti_id' => $evaluasi['pengajuan_cuti_id'],
+                        'konflik_cuti' => $evaluasi['konflik_cuti'],
+                        'status' => $evaluasi['status'],
+                        'menit_terlambat' => $evaluasi['menit_terlambat'],
+                        'menit_pulang_cepat' => $evaluasi['menit_pulang_cepat'],
+                        'keterangan' => $evaluasi['keterangan'],
+                    ];
+
+                    if ($existing !== null) {
+                        $existing->fill($atribut);
+                        if ($existing->isDirty()) {
+                            $existing->save();
+                            $diperbarui++;
+                        }
+                    } else {
+                        Absensi::query()->create(array_merge($atribut, [
+                            'karyawan_id' => $karyawanId,
+                            'import_absensi_id' => $metaDefault['import_absensi_id'],
+                            'tanggal' => $tgl,
+                            'pin_mesin' => $data['pin_mesin'] ?? $metaDefault['pin_mesin'],
+                            'nama_di_mesin' => $data['nama_di_mesin'] ?? $metaDefault['nama_di_mesin'],
+                            'merek_mesin' => $metaDefault['merek_mesin'],
+                        ]));
+                        $diperbarui++;
+                    }
+
+                    $kunciDiproses[$karyawanId.'|'.$tgl] = true;
+                }
+
+                // 2. Bersihkan baris mesin usang (mis. Sab 05 Des SK 07:32 / — yang scan-nya
+                // sudah ditarik menjadi jam_pulang Shift Malam Jum 04 Des!)
+                foreach ($mesinByTgl as $tgl => $rowLama) {
+                    if (isset($sesiBaru[$tgl])) {
+                        continue;
+                    }
+                    if ($tgl < $mulai || $tgl > $selesai) {
+                        continue;
+                    }
+
+                    $jadwal = $jadwalMap[$karyawanId][$tgl] ?? null;
+                    $cuti = $this->pilihCutiRelevan($cutiMap[$karyawanId][$tgl] ?? []);
+                    $libur = $liburMap[$tgl] ?? null;
+                    $punyaCutiAktif = $cuti !== null && in_array($cuti->status, [StatusPengajuan::Disetujui, StatusPengajuan::Pending], true);
+
+                    if ($jadwal === null && ! $punyaCutiAktif) {
+                        $rowLama->delete();
+                        $diperbarui++;
+                    } else {
+                        $evaluasi = $this->evaluasiStatusHarian(
+                            $tgl,
+                            null,
+                            null,
+                            $jadwal,
+                            $jadwal?->shift,
+                            $jadwal !== null,
+                            $cuti,
+                            $libur,
+                            $rowLama->importAbsensi->toleransi_terlambat_menit ?? 0,
+                        );
+
+                        $rowLama->fill([
+                            'jam_masuk' => null,
+                            'jam_pulang' => null,
+                            'durasi_kerja_menit' => null,
+                            'log_scan' => [],
+                            'jadwal_shift_id' => $jadwal?->id,
+                            'shift_id' => $jadwal?->shift_id,
+                            'pengajuan_cuti_id' => $evaluasi['pengajuan_cuti_id'],
+                            'konflik_cuti' => false,
+                            'status' => $evaluasi['status'],
+                            'menit_terlambat' => 0,
+                            'menit_pulang_cepat' => 0,
+                            'keterangan' => $evaluasi['keterangan'],
+                        ]);
+
+                        if ($rowLama->isDirty()) {
+                            $rowLama->save();
+                            $diperbarui++;
+                        }
+                    }
+
+                    $kunciDiproses[$karyawanId.'|'.$tgl] = true;
+                }
+            }
+        });
+
+        return [$diperbarui, $kunciDiproses];
+    }
+
+    /**
+     * Memeriksa apakah baris absensi berasal murni dari import mesin (memiliki
+     * `import_absensi_id` & `log_scan`, serta `jam_masuk`/`jam_pulang` belum
+     * diubah manual oleh HRD ke nilai di luar `log_scan`).
+     */
+    private function adalahBarisMesinMurni(Absensi $absensi): bool
+    {
+        if ($absensi->import_absensi_id === null || ! is_array($absensi->log_scan) || $absensi->log_scan === []) {
+            return false;
+        }
+
+        if ($absensi->jam_masuk !== null && ! in_array($absensi->jam_masuk->format('Y-m-d H:i:s'), $absensi->log_scan, true)) {
+            return false;
+        }
+
+        if ($absensi->jam_pulang !== null && ! in_array($absensi->jam_pulang->format('Y-m-d H:i:s'), $absensi->log_scan, true)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Agregasi seluruh record milik 1 karyawan (Log Scan, Matriks USB, maupun
      * Rekap Harian yang terpecah lintas tengah malam) melalui mesin penalaran
-     * sesi DP 3-shift.
+     * sesi DP 3-shift, termasuk menyambung scan batas dari file/bulan sebelumnya.
      *
      * @param  list<array{record: array<string, mixed>, karyawan: Karyawan, sumber_cocok: string}>  $items
      * @param  array<string, JadwalShift>  $jadwalPerTanggal
      * @param  array<string, Shift>  $lemburPerTanggal
      * @param  Collection<int, Shift>  $katalogShift
+     * @param  list<array{waktu: Carbon, status_io: null, pin: string|null, nama: string|null, sumber: string}>  $scanBatasDb
      * @return array<string, array{
      *     pin_mesin: string|null,
      *     nama_di_mesin: string|null,
@@ -742,15 +1160,19 @@ class AbsensiRekonsiliasiService
         array $lemburPerTanggal,
         Collection $katalogShift,
         string $periodeMulaiGlobal,
+        array $scanBatasDb = [],
     ): array {
         $rawScans = [];
         $barisKosongRekap = [];
+        $timestampDariFile = [];
+        $metaFileDefault = null;
 
         foreach ($items as $item) {
             $rec = $item['record'];
             $sumber = $item['sumber_cocok'];
             $pin = isset($rec['pin']) ? (string) $rec['pin'] : null;
             $nama = isset($rec['nama']) ? (string) $rec['nama'] : null;
+            $metaFileDefault ??= ['pin' => $pin, 'nama' => $nama, 'sumber' => $sumber];
 
             if ($rec['tipe'] === 'rekap_harian') {
                 $tgl = (string) $rec['tanggal'];
@@ -782,8 +1204,10 @@ class AbsensiRekonsiliasiService
                 }
 
                 foreach ($scans as $ts) {
+                    $dt = Carbon::parse($ts);
+                    $timestampDariFile[$dt->format('Y-m-d H:i:s')] = true;
                     $rawScans[] = [
-                        'waktu' => Carbon::parse($ts),
+                        'waktu' => $dt,
                         'status_io' => null,
                         'pin' => $pin,
                         'nama' => $nama,
@@ -791,12 +1215,30 @@ class AbsensiRekonsiliasiService
                     ];
                 }
             } else {
+                $dt = Carbon::parse((string) $rec['waktu_scan']);
+                $timestampDariFile[$dt->format('Y-m-d H:i:s')] = true;
                 $rawScans[] = [
-                    'waktu' => Carbon::parse((string) $rec['waktu_scan']),
+                    'waktu' => $dt,
                     'status_io' => isset($rec['status_io']) ? (string) $rec['status_io'] : null,
                     'pin' => $pin,
                     'nama' => $nama,
                     'sumber' => $sumber,
+                ];
+            }
+        }
+
+        // Gabungkan scan batas DB (H-1 / H+1 dari file bulan sebelah) yang belum ada di file ini
+        $adaScanBatas = false;
+        foreach ($scanBatasDb as $scanBatas) {
+            $kunciTs = $scanBatas['waktu']->format('Y-m-d H:i:s');
+            if (! isset($timestampDariFile[$kunciTs])) {
+                $adaScanBatas = true;
+                $rawScans[] = [
+                    'waktu' => $scanBatas['waktu'],
+                    'status_io' => null,
+                    'pin' => $scanBatas['pin'] ?? ($metaFileDefault['pin'] ?? null),
+                    'nama' => $scanBatas['nama'] ?? ($metaFileDefault['nama'] ?? null),
+                    'sumber' => $metaFileDefault['sumber'] ?? $scanBatas['sumber'],
                 ];
             }
         }
@@ -808,6 +1250,23 @@ class AbsensiRekonsiliasiService
             $katalogShift,
             $periodeMulaiGlobal,
         );
+
+        // Jika scan batas DB tidak berpasangan dengan scan mana pun dari file baru,
+        // jangan ikutkan baris batas yang tidak berubah tersebut ke hasil import file baru.
+        if ($adaScanBatas) {
+            foreach ($hasil as $tgl => $data) {
+                $punyaScanFile = false;
+                foreach ($data['log_scan'] as $ts) {
+                    if (isset($timestampDariFile[$ts])) {
+                        $punyaScanFile = true;
+                        break;
+                    }
+                }
+                if (! $punyaScanFile) {
+                    unset($hasil[$tgl]);
+                }
+            }
+        }
 
         // Pertahankan baris rekap harian yang memang sengaja kosong (tanpa scan)
         foreach ($barisKosongRekap as $tgl => $meta) {

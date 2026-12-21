@@ -255,8 +255,8 @@ class AbsensiController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => $jumlah > 0
-                ? "{$jumlah} baris absensi berhasil disinkronkan ulang dengan data Cuti, Jadwal Shift, dan Hari Libur."
-                : 'Semua baris absensi pada periode ini sudah sinkron dengan data Cuti & Jadwal Shift terbaru.',
+                ? "{$jumlah} baris absensi berhasil disinkronkan & dinalar ulang lintas sumber (Cuti, Jadwal Shift, Hari Libur, & riwayat scan)."
+                : 'Semua baris absensi pada periode ini sudah sinkron dengan data Cuti, Jadwal Shift, & riwayat scan terbaru.',
         ]);
 
         return back();

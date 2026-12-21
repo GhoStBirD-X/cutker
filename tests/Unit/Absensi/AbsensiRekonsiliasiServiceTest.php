@@ -7,6 +7,7 @@ use App\Enums\StatusAbsensi;
 use App\Enums\StatusPengajuan;
 use App\Models\Absensi;
 use App\Models\HariLibur;
+use App\Models\ImportAbsensi;
 use App\Models\JadwalShift;
 use App\Models\JenisCuti;
 use App\Models\Karyawan;
@@ -894,6 +895,132 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame($shiftSiang->id, $rowSalah->shift_id);
         $this->assertSame(StatusAbsensi::ScanTidakLengkap, $rowSalah->status);
         $this->assertSame('Tidak ada scan masuk', $rowSalah->keterangan);
+    }
+
+    public function test_sinkronkan_lintas_sumber_beda_bulan_memperbaiki_shift_3_terpecah_dan_menjaga_edit_manual(): void
+    {
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-0099', 'nama' => 'Operator Shift 3 Beda Bulan']);
+        $karyawanManual = Karyawan::factory()->create(['nip' => 'K-0100', 'nama' => 'Karyawan Edit Manual']);
+
+        $importNov = ImportAbsensi::factory()->create(['nama_file' => 'november.xls']);
+        $importDes = ImportAbsensi::factory()->create(['nama_file' => 'desember.xls']);
+
+        // Kondisi rusak di DB akibat 2 file beda bulan (persis pola screenshot user: 30 Nov – 05 Des):
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importNov->id,
+            'tanggal' => '2026-11-30',
+            'jam_masuk' => null,
+            'jam_pulang' => '2026-11-30 18:47:00',
+            'log_scan' => ['2026-11-30 18:47:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-01',
+            'jam_masuk' => '2026-12-01 07:01:00',
+            'jam_pulang' => '2026-12-01 22:36:00',
+            'log_scan' => ['2026-12-01 07:01:00', '2026-12-01 22:36:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-02',
+            'jam_masuk' => '2026-12-02 07:42:00',
+            'jam_pulang' => '2026-12-02 18:56:00',
+            'log_scan' => ['2026-12-02 07:42:00', '2026-12-02 18:56:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-03',
+            'jam_masuk' => '2026-12-03 07:08:00',
+            'jam_pulang' => '2026-12-03 20:55:00',
+            'log_scan' => ['2026-12-03 07:08:00', '2026-12-03 20:55:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-04',
+            'jam_masuk' => '2026-12-04 07:21:00',
+            'jam_pulang' => '2026-12-04 22:45:00',
+            'log_scan' => ['2026-12-04 07:21:00', '2026-12-04 22:45:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-05',
+            'jam_masuk' => '2026-12-05 07:32:00',
+            'jam_pulang' => null,
+            'log_scan' => ['2026-12-05 07:32:00'],
+            'shift_id' => null,
+            'status' => StatusAbsensi::ScanTidakLengkap,
+        ]);
+
+        // Baris yang sudah dikoreksi manual oleh HRD (jam_pulang tidak berasal dari log_scan)
+        $barisManual = Absensi::factory()->create([
+            'karyawan_id' => $karyawanManual->id,
+            'import_absensi_id' => $importDes->id,
+            'tanggal' => '2026-12-01',
+            'jam_masuk' => '2026-12-01 06:55:00',
+            'jam_pulang' => '2026-12-01 15:30:00',
+            'log_scan' => ['2026-12-01 06:55:00'],
+            'status' => StatusAbsensi::Hadir,
+            'keterangan' => 'Koreksi pulang manual HRD',
+        ]);
+
+        $diperbarui = $this->service->sinkronkanRentang(
+            Carbon::parse('2026-11-21'),
+            Carbon::parse('2026-12-20'),
+        );
+
+        $this->assertGreaterThanOrEqual(6, $diperbarui);
+
+        $rows = Absensi::query()
+            ->where('karyawan_id', $karyawan->id)
+            ->orderBy('tanggal')
+            ->get()
+            ->keyBy(fn (Absensi $a): string => $a->tanggal->toDateString());
+
+        // Sab 05 Des (baris hantu bekas pulang Shift Malam Jum 04 Des) harus hilang!
+        $this->assertFalse($rows->has('2026-12-05'));
+        $this->assertCount(5, $rows);
+
+        $ekspektasi = [
+            '2026-11-30' => ['2026-11-30 18:47:00', '2026-12-01 07:01:00'],
+            '2026-12-01' => ['2026-12-01 22:36:00', '2026-12-02 07:42:00'],
+            '2026-12-02' => ['2026-12-02 18:56:00', '2026-12-03 07:08:00'],
+            '2026-12-03' => ['2026-12-03 20:55:00', '2026-12-04 07:21:00'],
+            '2026-12-04' => ['2026-12-04 22:45:00', '2026-12-05 07:32:00'],
+        ];
+
+        foreach ($ekspektasi as $tgl => [$in, $out]) {
+            $r = $rows[$tgl];
+            $this->assertSame($in, $r->jam_masuk?->format('Y-m-d H:i:s'), "Jam masuk {$tgl}");
+            $this->assertSame($out, $r->jam_pulang?->format('Y-m-d H:i:s'), "Jam pulang {$tgl}");
+            $this->assertSame($shiftMalam->id, $r->shift_id, "Shift {$tgl}");
+            $this->assertSame(StatusAbsensi::Hadir, $r->status, "Status {$tgl}");
+        }
+
+        // Koreksi manual HRD TIDAK boleh hilang!
+        $barisManual->refresh();
+        $this->assertSame('2026-12-01 06:55:00', $barisManual->jam_masuk?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-01 15:30:00', $barisManual->jam_pulang?->format('Y-m-d H:i:s'));
+        $this->assertSame(StatusAbsensi::Hadir, $barisManual->status);
     }
 
     /**
