@@ -48,11 +48,17 @@ export default function MasterHariLibur() {
 
         if (editing) {
             put(HariLiburController.update.url(editing.id), {
-                onSuccess: () => cancelEdit(),
+                onSuccess: () => {
+                    router.flushAll();
+                    cancelEdit();
+                },
             });
         } else {
             post(HariLiburController.store.url(), {
-                onSuccess: () => reset(),
+                onSuccess: () => {
+                    router.flushAll();
+                    reset();
+                },
             });
         }
     };
@@ -66,7 +72,9 @@ export default function MasterHariLibur() {
                 destructive: true,
             })
         ) {
-            router.delete(HariLiburController.destroy.url(hariLibur.id));
+            router.delete(HariLiburController.destroy.url(hariLibur.id), {
+                onSuccess: () => router.flushAll(),
+            });
         }
     };
 
@@ -140,7 +148,7 @@ export default function MasterHariLibur() {
 
                 <form onSubmit={runSearch} className="max-w-sm">
                     <Input
-                        placeholder="Cari keterangan..."
+                        placeholder="Cari keterangan atau tanggal (mis. 2026-12-24)..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                     />

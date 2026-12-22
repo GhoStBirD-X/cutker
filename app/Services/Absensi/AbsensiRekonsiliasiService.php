@@ -1024,10 +1024,64 @@ class AbsensiRekonsiliasiService
         $absensis = Absensi::query()
             ->with('importAbsensi:id,toleransi_terlambat_menit')
             ->where('karyawan_id', $karyawanId)
-            ->whereBetween('tanggal', [$mulai->toDateString(), $selesai->toDateString()])
+            ->whereDate('tanggal', '>=', $mulai->toDateString())
+            ->whereDate('tanggal', '<=', $selesai->toDateString())
             ->get();
 
         return $this->sinkronkanKoleksiAbsensi($absensis, [$karyawanId], $mulai->toDateString(), $selesai->toDateString(), false, true);
+    }
+
+    /**
+     * Sinkronkan secara ringan seluruh pengajuan cuti berstatus Disetujui pada
+     * rentang tanggal tampilan (termasuk tanggal yang belum sampai, mis. tgl 28–29)
+     * agar langsung tampil di tabel & matriks Absensi tanpa harus menunggu import
+     * scan mencapai tanggal tersebut atau klik Sinkronkan manual.
+     */
+    public function sinkronkanCutiDisetujuiPadaRentang(
+        CarbonInterface $mulai,
+        CarbonInterface $selesai,
+        ?int $departemenId = null,
+    ): int {
+        $mulaiStr = $mulai->toDateString();
+        $selesaiStr = $selesai->toDateString();
+
+        $karyawanIdsDariCuti = PengajuanCuti::query()
+            ->where('status', StatusPengajuan::Disetujui)
+            ->whereDate('tanggal_mulai', '<=', $selesaiStr)
+            ->whereDate('tanggal_selesai', '>=', $mulaiStr)
+            ->when($departemenId, fn ($q) => $q->whereHas('karyawan', fn ($k) => $k->where('departemen_id', $departemenId)))
+            ->pluck('karyawan_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($karyawanIdsDariCuti === []) {
+            return 0;
+        }
+
+        $jadwalMap = [];
+        JadwalShift::query()
+            ->whereIn('karyawan_id', $karyawanIdsDariCuti)
+            ->whereDate('tanggal', '>=', $mulaiStr)
+            ->whereDate('tanggal', '<=', $selesaiStr)
+            ->get(['id', 'karyawan_id', 'shift_id', 'tanggal'])
+            ->each(function (JadwalShift $j) use (&$jadwalMap): void {
+                if ($j->karyawan_id !== null) {
+                    $jadwalMap[$j->karyawan_id][$j->tanggal->toDateString()] = $j;
+                }
+            });
+
+        [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($karyawanIdsDariCuti, $mulaiStr, $selesaiStr);
+
+        return $this->buatBarisCutiDisetujuiYangBelumAda(
+            $karyawanIdsDariCuti,
+            $mulaiStr,
+            $selesaiStr,
+            $jadwalMap,
+            $cutiMap,
+            $liburMap,
+        );
     }
 
     /**
@@ -1044,7 +1098,8 @@ class AbsensiRekonsiliasiService
 
         $absensis = Absensi::query()
             ->with('importAbsensi:id,toleransi_terlambat_menit')
-            ->whereBetween('tanggal', [$mulaiStr, $selesaiStr])
+            ->whereDate('tanggal', '>=', $mulaiStr)
+            ->whereDate('tanggal', '<=', $selesaiStr)
             ->when($departemenId, fn ($q) => $q->whereHas('karyawan', fn ($k) => $k->where('departemen_id', $departemenId)))
             ->get();
 
@@ -1304,7 +1359,8 @@ class AbsensiRekonsiliasiService
         $sudahAda = [];
         Absensi::query()
             ->whereIn('karyawan_id', $karyawanIds)
-            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->whereDate('tanggal', '>=', $mulai)
+            ->whereDate('tanggal', '<=', $selesai)
             ->get(['karyawan_id', 'tanggal'])
             ->each(function (Absensi $a) use (&$sudahAda): void {
                 $sudahAda[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = true;
@@ -2755,7 +2811,8 @@ class AbsensiRekonsiliasiService
 
         $liburMap = [];
         HariLibur::query()
-            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->whereDate('tanggal', '>=', $mulai)
+            ->whereDate('tanggal', '<=', $selesai)
             ->get()
             ->each(function (HariLibur $h) use (&$liburMap): void {
                 $liburMap[Carbon::parse($h->tanggal)->toDateString()] = $h;

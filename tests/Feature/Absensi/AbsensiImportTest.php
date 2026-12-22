@@ -1462,6 +1462,66 @@ class AbsensiImportTest extends TestCase
         }
     }
 
+    public function test_cuti_disetujui_pada_tanggal_masa_depan_otomatis_tampil_di_absensi_tanpa_memicu_blank(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-22 09:00:00'));
+
+        $hrd = $this->karyawanUser('hrd');
+        $jenisCuti = JenisCuti::factory()->create(['nama_jenis' => 'Cuti Tahunan']);
+        $kCuti = Karyawan::factory()->create(['nip' => 'K-00501', 'nama' => 'Rina Cuti Akhir Bulan']);
+        $kHadir = Karyawan::factory()->create(['nip' => 'K-00502', 'nama' => 'Tono Hadir Normal']);
+
+        // Cuti disetujui untuk tanggal masa depan (28–29 Des) saat tabel absensis masih kosong
+        $cutiDisetujui = PengajuanCuti::factory()->create([
+            'karyawan_id' => $kCuti->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tanggal_mulai' => '2026-12-28',
+            'tanggal_selesai' => '2026-12-29',
+            'status' => StatusPengajuan::Disetujui,
+        ]);
+
+        // Cuti pending pada 30 Des tidak boleh otomatis dibuat sebagai Cuti
+        PengajuanCuti::factory()->create([
+            'karyawan_id' => $kCuti->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tanggal_mulai' => '2026-12-30',
+            'tanggal_selesai' => '2026-12-30',
+            'status' => StatusPengajuan::Pending,
+        ]);
+
+        // Karyawan hadir punya scan pada seluruh hari kerja 21–22 Des saja (contoh periode 21 Des – 20 Jan)
+        foreach (['2026-12-21', '2026-12-22'] as $tgl) {
+            Absensi::factory()->create([
+                'karyawan_id' => $kHadir->id,
+                'tanggal' => $tgl,
+                'jam_masuk' => "{$tgl} 07:00:00",
+                'jam_pulang' => "{$tgl} 15:30:00",
+                'durasi_kerja_menit' => 510,
+                'status' => StatusAbsensi::Hadir,
+            ]);
+        }
+
+        // Buka halaman Absensi Periode 21 Des – 20 Jan (tanpa klik Sinkronkan manual)
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'periode_21_20',
+                'periode_bulan' => 1,
+                'periode_tahun' => 2027,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('summary.cuti', 2)
+                ->where('matriksAbsensi.0.karyawan_id', $kCuti->id)
+                ->where('matriksAbsensi.0.sel.2026-12-28.status', StatusAbsensi::Cuti->value)
+                ->where('matriksAbsensi.0.sel.2026-12-28.pengajuan_cuti_id', $cutiDisetujui->id)
+                ->where('matriksAbsensi.0.sel.2026-12-29.status', StatusAbsensi::Cuti->value)
+                ->missing('matriksAbsensi.0.sel.2026-12-30')
+                // Kehadiran Tono sampai hari ini (22 Des) tetap 0 hari_kosong (tgl 23–29 masa depan TIDAK dianggap Blank!)
+                ->where('matriksAbsensi.1.karyawan_id', $kHadir->id)
+                ->where('matriksAbsensi.1.hari_kosong', 0)
+            );
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

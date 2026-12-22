@@ -47,6 +47,14 @@ class AbsensiController extends Controller
         $departemenTerkunciId = $this->departemenTerkunciUntuk($user);
         $filters = $this->filters($request, $departemenTerkunciId);
 
+        if ($filters['dari'] !== null && $filters['sampai'] !== null) {
+            $rekonsiliasi->sinkronkanCutiDisetujuiPadaRentang(
+                Carbon::parse($filters['dari']),
+                Carbon::parse($filters['sampai']),
+                $filters['departemen_id'],
+            );
+        }
+
         $potensiOtMap = $this->hitungPotensiOtBaseQuery($filters, $rekonsiliasi);
         $potensiOtIds = array_keys(array_filter($potensiOtMap, fn (array $info): bool => $info['potensi_ot']));
 
@@ -338,6 +346,14 @@ class AbsensiController extends Controller
         $user = $request->user();
         $filters = $this->filters($request, $this->departemenTerkunciUntuk($user));
 
+        if ($filters['dari'] !== null && $filters['sampai'] !== null) {
+            $rekonsiliasi->sinkronkanCutiDisetujuiPadaRentang(
+                Carbon::parse($filters['dari']),
+                Carbon::parse($filters['sampai']),
+                $filters['departemen_id'],
+            );
+        }
+
         $potensiOtMap = $this->hitungPotensiOtBaseQuery($filters, $rekonsiliasi);
         $potensiOtIds = array_keys(array_filter($potensiOtMap, fn (array $info): bool => $info['potensi_ot']));
 
@@ -568,7 +584,8 @@ class AbsensiController extends Controller
         $maxTanggal = (string) $rows->max(fn (Absensi $a): string => $a->tanggal->toDateString());
 
         $liburSet = HariLibur::query()
-            ->whereBetween('tanggal', [$minTanggal, $maxTanggal])
+            ->whereDate('tanggal', '>=', $minTanggal)
+            ->whereDate('tanggal', '<=', $maxTanggal)
             ->pluck('tanggal')
             ->map(fn (mixed $t): string => Carbon::parse((string) $t)->toDateString())
             ->flip();
@@ -791,7 +808,8 @@ class AbsensiController extends Controller
             $akhir = Carbon::parse($sampaiStr);
             if ($awal->diffInDays($akhir) <= 45) {
                 $liburSet = HariLibur::query()
-                    ->whereBetween('tanggal', [$dariStr, $sampaiStr])
+                    ->whereDate('tanggal', '>=', $dariStr)
+                    ->whereDate('tanggal', '<=', $sampaiStr)
                     ->pluck('tanggal')
                     ->map(fn (mixed $t): string => Carbon::parse((string) $t)->toDateString())
                     ->flip();
@@ -819,9 +837,12 @@ class AbsensiController extends Controller
 
         // Daftar tanggal hari kerja (bukan Sabtu/Minggu & bukan HariLibur) yang sudah
         // berjalan pada periode ini — dipakai mendeteksi blank space (hari kerja kosong).
+        // Hanya pakai tanggal maksimum dari baris yang punya scan agar cuti pada tanggal
+        // masa depan (mis. tgl 28–29) tidak memicu status Blank bagi karyawan lain!
         $hariIniStr = today()->toDateString();
-        $tanggalTerakhirData = $rows->isNotEmpty()
-            ? (string) $rows->max(fn (Absensi $a): string => $a->tanggal->toDateString())
+        $barisDenganScan = $rows->filter(fn (Absensi $a): bool => $a->jam_masuk !== null || $a->jam_pulang !== null);
+        $tanggalTerakhirData = $barisDenganScan->isNotEmpty()
+            ? (string) $barisDenganScan->max(fn (Absensi $a): string => $a->tanggal->toDateString())
             : '';
         $batasCekKosong = $sampaiStr !== null && $sampaiStr <= $hariIniStr
             ? $sampaiStr
