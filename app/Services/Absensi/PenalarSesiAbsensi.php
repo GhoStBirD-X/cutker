@@ -35,8 +35,8 @@ class PenalarSesiAbsensi
     /** Durasi maksimum 1 sesi kerja (18 jam — mengakomodasi double shift / lembur panjang). */
     private const MAX_DURASI_SESI_MENIT = 1080;
 
-    /** Batas kedatangan paling awal sebelum jam mulai shift (5 jam, mis. OT awal Shift 3 mulai 18:00, tidak tumpang tindih dengan pulang sore Shift 1 jam 15:30–17:59). */
-    private const MAX_EARLY_IN_MENIT = 300;
+    /** Batas kedatangan paling awal sebelum jam mulai shift (6 jam, mis. OT awal Shift 3 mulai 17:00; dilindungi penalti khusus bagi karyawan Shift Pagi). */
+    private const MAX_EARLY_IN_MENIT = 360;
 
     /** Batas kepulangan paling akhir setelah jam selesai shift (9,5 jam — OT panjang / double shift). */
     private const MAX_LATE_OUT_MENIT = 570;
@@ -583,10 +583,10 @@ class PenalarSesiAbsensi
             return null;
         }
 
-        // Biaya masuk awal (0-45m sangat normal, 45-150m izin masuk cepat / OT awal, >150m OT awal berat)
+        // Biaya masuk awal (0-45m sangat normal, 45-300m izin masuk cepat / OT awal Shift 3, >300m OT awal ekstra s.d. 6 jam)
         $biayaEarlyIn = 0.20 * min($earlyIn, 45)
-            + 0.45 * min(max(0, $earlyIn - 45), 105)
-            + 0.85 * max(0, $earlyIn - 150);
+            + 0.30 * min(max(0, $earlyIn - 45), 255)
+            + 0.60 * max(0, $earlyIn - 300);
 
         // Biaya terlambat
         $biayaLateIn = $lateIn <= 180
@@ -757,7 +757,7 @@ class PenalarSesiAbsensi
             && ((int) ($curSesi['early_in_menit'] ?? 0)) >= 150;
 
         if ($selisihHari <= 2 && $prevShiftPagi && $curMalamTanpaJadwalMasukSore) {
-            $biaya += 750.0;
+            $biaya += 900.0;
         }
 
         return $biaya;

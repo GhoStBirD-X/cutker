@@ -1,17 +1,17 @@
 # Graph Report - cutker  (2026-12-22)
 
 ## Corpus Check
-- 592 files · ~247,425 words
+- 592 files · ~247,744 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 32 file(s) not represented in the graph (top: (none) 19, .stub 6, .example 1)
 
 ## Summary
-- 4620 nodes · 12501 edges · 252 communities (107 shown, 145 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 282 edges (avg confidence: 0.86)
+- 4621 nodes · 12503 edges · 258 communities (108 shown, 150 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 283 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7a2eaf08`
+- Built from commit: `78d4741e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -23,21 +23,21 @@
 - calendar.tsx
 - Illuminate\Database\Eloquent\Builder
 - SaldoCuti
-- app-sidebar.tsx
+- @inertiajs/react
 - Illuminate\Database\Eloquent\Relations\BelongsTo
 - SaldoCutiManagementTest
 - cn
-- SaldoCutiController
+- react
 - domain.ts
 - lembur.ts
 - PenampunganCutiTest
 - RoleSeeder
 - StatusCutiMassal
 - Illuminate\Console\Command
-- App\Http\Controllers\Absensi\ImportAbsensiController
+- AbsensiImportService
 - package.json
 - SaldoCutiService
-- Button
+- lucide-react
 - nav-main.tsx
 - dependencies
 - Karyawan
@@ -55,7 +55,7 @@
 - dropdown-menu.tsx
 - StatusPengajuan
 - use-appearance.tsx
-- Departemen
+- HasPerPage
 - ApprovalController.php
 - AbsensiImportService.php
 - components.json
@@ -80,14 +80,14 @@
 - app-sidebar-layout.tsx
 - TipeKaryawan
 - Illuminate\Support\Collection
-- @inertiajs/react
+- JenisCuti
 - config
 - Illuminate\Database\Eloquent\Factories\Factory
 - scripts
 - User
-- Input
+- Button
 - Illuminate\Http\Request
-- ResetDataKaryawanRequest
+- App\Http\Controllers\Absensi\ImportAbsensiController
 - psr-4
 - laravel
 - Illuminate\Support\Str
@@ -96,7 +96,7 @@
 - KaryawanManagementTest
 - PengajuanCutiWhatsAppTest
 - PeriodeCutiService
-- use-theme.tsx
+- AbsensiImportService.php
 - .rekonsiliasi
 - KaryawanFactory
 - PengajuanCuti
@@ -104,23 +104,22 @@
 - Auth
 - sidebar.tsx
 - 2026_12_03_092048_alter_jam_lembur_precision_on_jadwal_shifts_table.php
-- useIsMobile
+- StatusKaryawan
 - KompensasiCutiFactory
 - AbsensiExcelReader.php
 - AbsensiRekonsiliasiService.php
 - KaryawanImportTest
 - kompensasi/index.tsx
-- DepartemenFactory
 - AbsensiController
 - SaldoCutiTest
 - 2026_09_14_021108_add_mendadak_ke_pengajuan_cutis_table.php
 - MerekMesinAbsensi
-- ImportAbsensiFactory.php
+- toggle-group.tsx
 - updates
 - 2026_12_03_080337_create_template_jadwal_shifts_table.php
 - Tests\TestCase
 - 2026_08_28_150009_add_alasan_cuti_id_to_pengajuan_cutis_table.php
-- JenisCuti
+- App\Services\SaldoCutiService
 - Config
 - General
 - laravel-boost
@@ -141,7 +140,7 @@
 - vite.config.ts
 - 0001_01_01_000001_create_cache_table.php
 - LaporanCutiTest
-- AlasanCuti
+- UserManagementTest
 - 2026_10_06_180701_add_tinjauan_siklus_ke_konfirmasi_kontrak_cutis_table.php
 - PosKerjaManagementTest
 - TemplateJadwalShiftTest
@@ -149,7 +148,7 @@
 - PenalarSesiAbsensi
 - Illuminate\Support\Carbon
 - 2026_08_28_154730_add_jam_lembur_and_catatan_lembur_to_jadwal_shifts_table.php
-- PengajuanCutiDiteruskan
+- TemplatePesanWhatsappService
 - ResetDataKaryawanTest
 - 2026_12_03_092050_add_simbol_to_karyawans_table.php
 - AuthenticationTest
@@ -169,7 +168,7 @@
 - 2026_09_15_063408_make_approver_id_nullable_ke_approvals_table.php
 - 2026_08_28_150006_alter_kuota_default_and_add_masa_kerja_minimal_bulan_to_jenis_cutis_table.php
 - environment
-- FortifyServiceProvider
+- KirimAntrianWhatsappTest
 - build
 - evolution-api
 - 2026_09_05_172002_add_khusus_gender_ke_jenis_cutis_table.php
@@ -203,22 +202,22 @@
 - .baca
 - master/saldo-cuti.tsx
 - ProfileUpdateTest
-- App\Models\HariLibur
+- HariLiburController.php
 - IzinLemburTest
 - master/saldo-cuti.tsx
 - 2026_08_28_150007_alter_kuota_and_sisa_nullable_on_saldo_cutis_table.php
 - 2026_09_05_172009_add_jumlah_hari_kalender_ke_pengajuan_cutis_table.php
 - 2026_09_10_173105_alter_terpakai_dan_sisa_signed_on_saldo_cutis_table.php
 - AntrianWhatsappManagementTest
-- PosKerja
+- HariLiburManagementTest
 - 2026_08_27_141751_create_jenis_cutis_table.php
-- StatusPengajuanCutiWhatsAppTest
+- StatusApproval
 - auth.ts
 - 2026_09_05_172005_create_riwayat_saldo_cutis_table.php
 - KirimUlangWhatsappDitolakTest
 - SaldoCutiStoreMassalRequest.php
 - 2026_12_09_060842_add_peserta_ojt_to_jadwal_shifts_and_templates.php
-- sonner.tsx
+- SuratCutiPdfTest
 - Illuminate\Http\RedirectResponse
 - InputCutiKaryawanTest
 - PengajuanCutiExport
@@ -239,11 +238,17 @@
 - .sinkronkan
 - placeholder-pattern.tsx
 - StorePesertaOjtRequest
-- UpdateTemplatePesanWhatsappRequest
-- TwoFactorAuthenticationRequest
-- RiwayatSaldoCutiFactory.php
-- SaldoCutiFactory.php
-- ShiftFactory
+- SecurityTest
+- SaldoCutiUpdateMassalRequest
+- App\Http\Requests\WhatsApp\UpdateAntrianWhatsappRequest
+- StoreCutiMassalRequest
+- ApproveIzinLemburRequest
+- ProfileAvatarRequest
+- HariLiburRequest
+- PosKerjaRequest
+- HariLiburFactory.php
+- concurrently@^10.0.3
+- @radix-ui/react-dropdown-menu
 
 ## God Nodes (most connected - your core abstractions)
 1. `cn()` - 201 edges
@@ -258,137 +263,133 @@
 10. `lucide-react` - 78 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Arsitektur Singkat` --references--> `ApprovalService`  [INFERRED]
+  README.md → app/Services/ApprovalService.php
 - `Arsitektur Singkat` --references--> `StatusKaryawan`  [INFERRED]
   README.md → app/Enums/StatusKaryawan.php
+- `Arsitektur Singkat` --references--> `HariLiburService`  [INFERRED]
+  README.md → app/Services/HariLiburService.php
 - `Arsitektur Singkat` --references--> `SaldoCutiService`  [INFERRED]
   README.md → app/Services/SaldoCutiService.php
-- `Arsitektur Singkat` --references--> `PengajuanCutiDiteruskan`  [INFERRED]
-  README.md → app/Notifications/PengajuanCutiDiteruskan.php
-- `Notifikasi cuti sengaja tidak ShouldQueue` --references--> `PengajuanCutiDitolak`  [INFERRED]
-  .ai/rules/notifications.md → app/Notifications/PengajuanCutiDitolak.php
-- `Arsitektur Singkat` --references--> `PengajuanCutiDitolak`  [INFERRED]
-  README.md → app/Notifications/PengajuanCutiDitolak.php
+- `Arsitektur Singkat` --references--> `PengajuanCutiDiajukan`  [INFERRED]
+  README.md → app/Notifications/PengajuanCutiDiajukan.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (252 total, 145 thin omitted)
+## Communities (258 total, 150 thin omitted)
 
 ### Community 0 - "Closure"
-Cohesion: 0.06
-Nodes (19): EnsureKaryawanLinked, HandleAppearance, ApproveIzinLemburRequest, {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}(), StoreIzinLemburRequest (+11 more)
+Cohesion: 0.07
+Nodes (18): EnsureKaryawanLinked, HandleAppearance, {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}(), StoreIzinLemburRequest, {closure#1}() (+10 more)
 
 ### Community 1 - "Inertia\Testing\AssertableInertia"
-Cohesion: 0.07
-Nodes (34): StatusApproval, Dibatalkan, Disetujui, Ditolak, Pending, {closure#1}(), {closure#2}(), {closure#3}() (+26 more)
+Cohesion: 0.08
+Nodes (30): RoleSeeder, {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#2}() (+22 more)
 
 ### Community 3 - "use-matriks-drag.ts"
 Cohesion: 0.33
 Nodes (8): cariDropCellKey(), cariScrollContainerVertikal(), clamp(), hitungKecepatan(), MatriksDragItem, Options, ScrollDirection, useMatriksDrag()
 
 ### Community 4 - "calendar.tsx"
-Cohesion: 0.05
-Nodes (100): AbsensiEditDialog(), AbsensiImportDialog(), FIELD_PETA_KOLOM, formatDurasi(), formatJamRingkas(), getXsrfToken(), KaryawanOption, LABEL_SUMBER_COCOK (+92 more)
+Cohesion: 0.06
+Nodes (94): AbsensiEditDialog(), KaryawanOption, normalisasiJamInput(), OpsiItem, ConfirmDialogHost(), konfirmasi(), KonfirmasiState, listeners (+86 more)
 
 ### Community 5 - "Illuminate\Database\Eloquent\Builder"
 Cohesion: 0.05
 Nodes (43): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#19}(), {closure#20}() (+35 more)
 
 ### Community 6 - "SaldoCuti"
-Cohesion: 0.08
-Nodes (13): {closure#1}(), {closure#2}(), {closure#3}(), SesuaikanCutiTahunanAwalSiklus, {closure#1}(), {closure#2}(), TinjauSiklusKontrak, {closure#1}() (+5 more)
+Cohesion: 0.11
+Nodes (8): {closure#2}(), {closure#1}(), RiwayatSaldoCuti, SaldoCuti, {closure#2}(), {closure#3}(), {closure#5}(), {closure#1}()
 
-### Community 7 - "app-sidebar.tsx"
-Cohesion: 0.06
-Nodes (13): buildNavGroups(), footerNavItems, NavGroup, TemplatePesanWhatsappItem, AntrianWhatsappRow, buildQueryParams(), EMPTY_FORM, FilterForm (+5 more)
+### Community 7 - "@inertiajs/react"
+Cohesion: 0.03
+Nodes (49): @inertiajs/react, AppLogoFull(), buildNavGroups(), footerNavItems, NavGroup, Globe(), MARKERS, warnaTema() (+41 more)
 
 ### Community 8 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
 Cohesion: 0.05
-Nodes (12): StatusIzinLembur, Disetujui, Ditolak, Pending, IzinLemburController, IzinLembur, Lembur, PemetaanAbsensiKaryawan (+4 more)
+Nodes (10): StatusIzinLembur, Disetujui, Ditolak, Pending, IzinLembur, Lembur, PemetaanAbsensiKaryawan, TemplateJadwalShiftItem (+2 more)
 
 ### Community 10 - "cn"
-Cohesion: 0.05
-Nodes (88): class-variance-authority, AlertError(), AppearanceToggleTab(), RiwayatApprovalList(), ICONS, SaldoCutiInline(), SaldoCutiInlineProps, SaldoCutiMeter() (+80 more)
+Cohesion: 0.06
+Nodes (65): AlertError(), KonfirmasiOptions, ICONS, SaldoCutiInline(), SaldoCutiInlineProps, SaldoCutiMeter(), SaldoCutiMeterProps, StatusBadge() (+57 more)
 
-### Community 11 - "SaldoCutiController"
-Cohesion: 0.14
-Nodes (3): SaldoCutiController, SaldoCutiAksiMassalRequest, SaldoCutiImportRequest
+### Community 11 - "react"
+Cohesion: 0.07
+Nodes (31): react, PratinjauHariCutiProps, CLASSES, LABELS, renderPratinjau(), TemplateCard(), TemplatePesanWhatsappItem, TemplatePesanWhatsappPanel() (+23 more)
 
 ### Community 12 - "domain.ts"
 Cohesion: 0.05
-Nodes (40): Absensi, AbsensiPratinjau, AbsensiPratinjauSampel, AbsensiPratinjauUnmatched, AppNotification, Approval, BarisMatriksAbsensi, CutiMassalDilewati (+32 more)
+Nodes (39): Absensi, AbsensiPratinjau, AbsensiPratinjauSampel, AbsensiPratinjauUnmatched, AppNotification, Approval, BarisMatriksAbsensi, CutiMassalDilewati (+31 more)
 
 ### Community 13 - "lembur.ts"
 Cohesion: 0.10
-Nodes (46): formatInputNumber(), InputMode, LemburStepper(), Props, round3(), LemburTulPreview(), Props, adaLemburJadwal() (+38 more)
+Nodes (45): formatInputNumber(), InputMode, LemburStepper(), Props, round3(), LemburTulPreview(), Props, adaLemburJadwal() (+37 more)
 
 ### Community 15 - "RoleSeeder"
-Cohesion: 0.06
-Nodes (15): StatusKaryawan, Aktif, Nonaktif, StatusKompensasiCuti, Diproses, MenungguDiproses, StatusKonfirmasiKontrak, DiangkatTetap (+7 more)
+Cohesion: 0.07
+Nodes (12): StatusKompensasiCuti, Diproses, MenungguDiproses, StatusKonfirmasiKontrak, DiangkatTetap, Diperpanjang, Menunggu, TidakDiperpanjang (+4 more)
 
 ### Community 16 - "StatusCutiMassal"
 Cohesion: 0.18
 Nodes (4): StatusCutiMassal, Aktif, Dibatalkan, CutiMassalFactory
 
 ### Community 17 - "Illuminate\Console\Command"
-Cohesion: 0.18
-Nodes (7): HariLiburSync, KirimAntrianWhatsapp, KirimUlangWhatsappDitolak, LaporanPerangkatLogin, ProsesSiklusCutiTahunan, ResetSaldoCutiTahunan, HariLiburService
-
-### Community 18 - "App\Http\Controllers\Absensi\ImportAbsensiController"
-Cohesion: 0.11
-Nodes (6): ImportAbsensiController, PratinjauAbsensiRequest, SimpanImportAbsensiRequest, UlangPratinjauAbsensiRequest, AbsensiImportService, {closure#3}()
+Cohesion: 0.12
+Nodes (11): HariLiburSync, KirimAntrianWhatsapp, KirimUlangWhatsappDitolak, LaporanPerangkatLogin, ResetSaldoCutiTahunan, {closure#1}(), {closure#2}(), {closure#3}() (+3 more)
 
 ### Community 19 - "package.json"
-Cohesion: 0.13
-Nodes (15): optionalDependencies, @laravel/multiplex@^0.4.1, lightningcss-linux-x64-gnu@^1.29.1, lightningcss-win32-x64-msvc@^1.29.1, @rollup/rollup-linux-x64-gnu@4.9.5, @rollup/rollup-win32-x64-msvc@4.9.5, @tailwindcss/oxide-linux-x64-gnu@^4.0.1, @tailwindcss/oxide-win32-x64-msvc@^4.0.1 (+7 more)
+Cohesion: 0.10
+Nodes (24): @radix-ui/react-dialog@^1.1.6, tw-animate-css@^1.4.0, @types/react-dom@^19.2.0, optionalDependencies, @laravel/multiplex@^0.4.1, lightningcss-linux-x64-gnu@^1.29.1, lightningcss-win32-x64-msvc@^1.29.1, @rollup/rollup-linux-x64-gnu@4.9.5 (+16 more)
 
 ### Community 20 - "SaldoCutiService"
-Cohesion: 0.09
-Nodes (6): Periode ke-1 cuti tipe periode = masa kerja minimal, kuota harus 0, Services Services, KaryawanController, KaryawanImportRequest, KaryawanRequest, SaldoCutiService
+Cohesion: 0.06
+Nodes (11): Periode ke-1 cuti tipe periode = masa kerja minimal, kuota harus 0, Services Services, SaldoCutiController, KaryawanRequest, SaldoCutiAksiMassalRequest, SaldoCutiRequest, HariLiburService, {closure#4}() (+3 more)
 
-### Community 21 - "Button"
-Cohesion: 0.05
-Nodes (58): input-otp, @laravel/passkeys, react, DeleteUser(), Heading(), EmptyState(), ManagePasskeys(), Props (+50 more)
+### Community 21 - "lucide-react"
+Cohesion: 0.07
+Nodes (31): input-otp, lucide-react, Heading(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor(), Props (+23 more)
 
 ### Community 22 - "nav-main.tsx"
-Cohesion: 0.20
-Nodes (17): NavFooter(), NavMain(), SidebarGroup(), SidebarGroupContent(), SidebarGroupLabel(), SidebarMenu(), SidebarMenuItem(), SidebarMenuSub() (+9 more)
+Cohesion: 0.18
+Nodes (23): AppSidebar(), NavFooter(), NavMain(), NavUser(), SidebarContent(), SidebarGroup(), SidebarGroupContent(), SidebarGroupLabel() (+15 more)
 
 ### Community 23 - "dependencies"
 Cohesion: 0.05
-Nodes (56): dependencies, class-variance-authority@^0.7.1, clsx@^2.1.1, cobe@^2.0.1, concurrently@^10.0.3, @inertiajs/react@^3.0.0, input-otp@^1.4.2, @laravel/passkeys@^0.2.0 (+48 more)
+Nodes (39): dependencies, clsx@^2.1.1, cobe@^2.0.1, @inertiajs/react@^3.0.0, input-otp@^1.4.2, @laravel/passkeys@^0.2.0, lucide-react@^0.475.0, @radix-ui/react-avatar@^1.1.3 (+31 more)
 
 ### Community 24 - "Karyawan"
-Cohesion: 0.08
-Nodes (5): SaldoCutiRequest, Karyawan, CutiBesarKhususKaryawanTetap, SesuaiGenderJenisCuti, {closure#8}()
+Cohesion: 0.09
+Nodes (6): DataFormPengajuanCuti, {closure#2}(), {closure#4}(), Karyawan, RiwayatSaldoCutiFactory, SaldoCutiFactory
 
 ### Community 25 - "CLAUDE.md"
 Cohesion: 0.06
 Nodes (33): APIs & Eloquent Resources, Application Structure & Architecture, Artisan, Conventions, Deployment, Do Things the Laravel Way, Documentation Files, Foundational Context (+25 more)
 
 ### Community 26 - "AbsensiRekonsiliasiService"
-Cohesion: 0.18
+Cohesion: 0.17
 Nodes (7): {closure#1}(), PengajuanCutiObserver, AbsensiRekonsiliasiService, {closure#12}(), {closure#30}(), {closure#38}(), {closure#3}()
 
 ### Community 27 - "TestCase"
-Cohesion: 0.04
-Nodes (17): CatatRiwayatLoginTest, {closure#1}(), PasswordConfirmationTest, {closure#1}(), PasswordResetTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest (+9 more)
+Cohesion: 0.05
+Nodes (15): CatatRiwayatLoginTest, {closure#1}(), PasswordConfirmationTest, {closure#1}(), PasswordResetTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest (+7 more)
 
 ### Community 28 - ".url"
-Cohesion: 0.11
-Nodes (8): Notifications, Notifikasi cuti sengaja tidak ShouldQueue, WhatsAppChannel, PengajuanCutiDiajukan, PengajuanCutiDisetujui, AntrianWhatsappService, {closure#3}(), Arsitektur Singkat
+Cohesion: 0.16
+Nodes (4): WhatsAppChannel, PengajuanCutiDiteruskan, AntrianWhatsappService, Arsitektur Singkat
 
 ### Community 29 - "CutiMassalService.php"
-Cohesion: 0.05
-Nodes (10): Hari libur nasional tidak auto-populate on fresh install, Kontrak pertama (K1) dapat bonus kuota, bukan minus, dari Cuti Massal, CutiMassalSudahDibatalkanException, CutiMassalController, CutiMassal, {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
+Cohesion: 0.06
+Nodes (12): Hari libur nasional tidak auto-populate on fresh install, Kontrak pertama (K1) dapat bonus kuota, bukan minus, dari Cuti Massal, CutiMassalSudahDibatalkanException, CutiMassalController, CutiMassal, {closure#1}(), {closure#3}(), {closure#4}() (+4 more)
 
 ### Community 31 - "SaldoCutiTest.php"
 Cohesion: 0.08
 Nodes (8): AlasanCutiSeeder, DatabaseSeeder, DepartemenSeeder, JabatanSeeder, JenisCutiSeeder, KaryawanSeeder, PosKerjaSeeder, ShiftSeeder
 
 ### Community 32 - "InteractsWithKaryawan"
-Cohesion: 0.05
-Nodes (5): InteractsWithKaryawan, EnsureKaryawanLinkedTest, AlasanCutiManagementTest, JenisCutiManagementTest, UserManagementTest
+Cohesion: 0.08
+Nodes (4): InteractsWithKaryawan, EnsureKaryawanLinkedTest, AlasanCutiManagementTest, JenisCutiManagementTest
 
 ### Community 35 - "Illuminate\Database\Schema\Blueprint"
 Cohesion: 0.07
@@ -396,27 +397,27 @@ Nodes (23): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure
 
 ### Community 36 - "dropdown-menu.tsx"
 Cohesion: 0.13
-Nodes (22): NavUser(), NotificationBell(), PageProps, OPTIONS, ThemeToggle(), DropdownMenu(), DropdownMenuCheckboxItem(), DropdownMenuContent() (+14 more)
+Nodes (22): AppSidebarHeader(), NotificationBell(), PageProps, OPTIONS, ThemeToggle(), DropdownMenu(), DropdownMenuCheckboxItem(), DropdownMenuContent() (+14 more)
 
 ### Community 37 - "StatusPengajuan"
-Cohesion: 0.17
-Nodes (9): StatusPengajuan, Dibatalkan, Disetujui, Ditampung, Ditolak, Pending, {closure#10}(), {closure#8}() (+1 more)
+Cohesion: 0.16
+Nodes (10): ProsesSiklusCutiTahunan, StatusPengajuan, Dibatalkan, Disetujui, Ditampung, Ditolak, Pending, {closure#10}() (+2 more)
 
 ### Community 38 - "use-appearance.tsx"
-Cohesion: 0.21
-Nodes (18): Appearance, applyTheme(), getServerSystemPrefersDark(), getStoredAppearance(), getSystemPrefersDark(), handleSystemThemeChange(), initializeTheme(), isDarkMode() (+10 more)
+Cohesion: 0.08
+Nodes (38): sonner@^2.0.0, sonner, withApp(), AppearanceToggleTab(), ThemeColorPicker(), THEMES, Toaster(), TooltipProvider() (+30 more)
 
-### Community 39 - "Departemen"
-Cohesion: 0.12
-Nodes (6): DepartemenController, JabatanController, DepartemenRequest, JabatanRequest, Departemen, Jabatan
+### Community 39 - "HasPerPage"
+Cohesion: 0.04
+Nodes (16): HasPerPage, AlasanCutiController, DepartemenController, JabatanController, {closure#3}(), KaryawanController, ShiftController, AlasanCutiRequest (+8 more)
 
 ### Community 40 - "ApprovalController.php"
-Cohesion: 0.09
-Nodes (4): ApprovalController, Approval, {closure#1}(), {closure#5}()
+Cohesion: 0.10
+Nodes (6): ApprovalController, Approval, {closure#1}(), {closure#4}(), {closure#5}(), {closure#5}()
 
 ### Community 41 - "AbsensiImportService.php"
-Cohesion: 0.05
-Nodes (21): {closure#1}(), {closure#16}(), {closure#17}(), {closure#2}(), {closure#29}(), {closure#30}(), {closure#33}(), {closure#35}() (+13 more)
+Cohesion: 0.08
+Nodes (18): {closure#16}(), {closure#17}(), {closure#2}(), {closure#29}(), {closure#30}(), {closure#33}(), {closure#34}(), {closure#35}() (+10 more)
 
 ### Community 42 - "components.json"
 Cohesion: 0.11
@@ -424,11 +425,11 @@ Nodes (17): aliases, components, hooks, lib, ui, utils, iconLibrary, rsc (+9 mor
 
 ### Community 43 - "Illuminate\Foundation\Testing\RefreshDatabase"
 Cohesion: 0.03
-Nodes (12): {closure#3}(), AntrianWhatsapp, {closure#1}(), RiwayatLogin, {closure#4}(), {closure#5}(), {closure#10}(), LaporanPerangkatLoginTest (+4 more)
+Nodes (10): {closure#3}(), HariLibur, PosKerja, RiwayatLogin, TemplateJadwalShift, {closure#4}(), {closure#5}(), LaporanPerangkatLoginTest (+2 more)
 
 ### Community 44 - "Illuminate\Notifications\Notification"
-Cohesion: 0.12
-Nodes (4): TemplatePesanWhatsappController, PengajuanCutiDibatalkan, PengajuanCutiDitolak, TemplatePesanWhatsappService
+Cohesion: 0.09
+Nodes (7): Notifications, Notifikasi cuti sengaja tidak ShouldQueue, PengajuanCutiDiajukan, PengajuanCutiDibatalkan, PengajuanCutiDisetujui, PengajuanCutiDitolak, {closure#3}()
 
 ### Community 45 - "breadcrumbs.tsx"
 Cohesion: 0.44
@@ -455,16 +456,16 @@ Cohesion: 0.15
 Nodes (13): scripts, ci:check, dev, lint, lint:check, post-autoload-dump, post-create-project-cmd, post-root-package-install (+5 more)
 
 ### Community 52 - "AntrianWhatsappController.php"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (8): StatusAntrianWhatsapp, Gagal, Pending, Terkirim, AntrianWhatsappController, {closure#1}(), {closure#7}(), {closure#8}()
 
 ### Community 53 - "Laporan/SaldoCutiController.php"
 Cohesion: 0.11
-Nodes (11): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#2}() (+3 more)
+Nodes (9): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#6}() (+1 more)
 
 ### Community 54 - "PerangkatLogin"
-Cohesion: 0.07
-Nodes (13): {closure#1}(), PerangkatLogin, Android, Ios, Komputer, {closure#5}(), SaldoSeverity, {closure#1}() (+5 more)
+Cohesion: 0.08
+Nodes (11): {closure#1}(), PerangkatLogin, Android, Ios, Komputer, {closure#5}(), SaldoSeverity, HasPerPageTest (+3 more)
 
 ### Community 55 - "composer.json"
 Cohesion: 0.17
@@ -473,6 +474,10 @@ Nodes (11): autoload-dev, psr-4, description, keywords, license, minimum-stabili
 ### Community 56 - "require"
 Cohesion: 0.17
 Nodes (12): require, barryvdh/laravel-dompdf, fakerphp/faker, inertiajs/inertia-laravel, laravel/chisel, laravel/fortify, laravel/framework, laravel/tinker (+4 more)
+
+### Community 57 - "SaldoCutiTest.php"
+Cohesion: 0.08
+Nodes (4): JenisKelamin, LakiLaki, Perempuan, {closure#12}()
 
 ### Community 58 - "with"
 Cohesion: 0.10
@@ -487,28 +492,28 @@ Cohesion: 0.11
 Nodes (7): CreateNewUser, ResetUserPassword, PasswordValidationRules, ProfileValidationRules, PasswordUpdateRequest, ProfileDeleteRequest, ProfileUpdateRequest
 
 ### Community 61 - "app-sidebar-layout.tsx"
-Cohesion: 0.23
-Nodes (12): AppContent(), Props, AppShell(), Props, AppSidebarHeader(), SidebarInset(), SidebarProvider(), AppHeaderLayout() (+4 more)
+Cohesion: 0.20
+Nodes (13): AppContent(), Props, AppShell(), Props, SidebarInset(), SidebarProvider(), AppHeaderLayout(), AppSidebarLayout() (+5 more)
 
 ### Community 62 - "TipeKaryawan"
-Cohesion: 0.14
-Nodes (5): TipeKaryawan, Kontrak, Tetap, TinjauSiklusKontrakTest, PeriodeCutiSiklusTest
+Cohesion: 0.20
+Nodes (4): TipeKaryawan, Kontrak, Tetap, PeriodeCutiSiklusTest
 
 ### Community 64 - "Illuminate\Support\Collection"
 Cohesion: 0.15
 Nodes (7): KaryawanImport, {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), SaldoCutiImport
 
-### Community 65 - "@inertiajs/react"
+### Community 65 - "JenisCuti"
 Cohesion: 0.13
-Nodes (15): @inertiajs/react, withApp(), AppLogoFull(), Globe(), MARKERS, warnaTema(), TooltipProvider(), AuthSimpleLayout() (+7 more)
+Nodes (7): JenisCuti, {closure#3}(), {closure#7}(), {closure#3}(), {closure#4}(), SesuaikanCutiTahunanAwalSiklusTest, TinjauSiklusKontrakTest
 
 ### Community 66 - "config"
 Cohesion: 0.22
 Nodes (9): pestphp/pest-plugin, php-http/discovery, config, allow-plugins, optimize-autoloader, platform, preferred-install, sort-packages (+1 more)
 
 ### Community 67 - "Illuminate\Database\Eloquent\Factories\Factory"
-Cohesion: 0.12
-Nodes (7): AlasanCutiFactory, ApprovalFactory, HariLiburFactory, JabatanFactory, JenisCutiFactory, PosKerjaFactory, RiwayatLoginFactory
+Cohesion: 0.10
+Nodes (9): AlasanCutiFactory, ApprovalFactory, DepartemenFactory, ImportAbsensiFactory, JabatanFactory, JenisCutiFactory, PosKerjaFactory, RiwayatLoginFactory (+1 more)
 
 ### Community 68 - "scripts"
 Cohesion: 0.22
@@ -518,13 +523,17 @@ Nodes (9): scripts, build, build:ssr, dev, format, format:check, lint, lint:chec
 Cohesion: 0.08
 Nodes (6): {closure#1}(), User, ApprovalPolicy, JadwalShiftPolicy, PengajuanCutiPolicy, {closure#6}()
 
-### Community 70 - "Input"
-Cohesion: 0.06
-Nodes (75): KonfirmasiOptions, InputError(), MasterNav(), Pagination(), PaginationProps, PILIHAN_PER_HALAMAN, terjemahkanLabel(), PasskeyRegistration() (+67 more)
+### Community 70 - "Button"
+Cohesion: 0.09
+Nodes (48): InputError(), MasterNav(), Pagination(), PasskeyRegistration(), Props, PasskeyVerify(), Props, PasswordInput() (+40 more)
 
 ### Community 71 - "Illuminate\Http\Request"
-Cohesion: 0.03
-Nodes (26): SaldoCutiTidakCukupException, {closure#1}(), DataFormPengajuanCuti, HasPerPage, Controller, InputCutiKaryawanController, KompensasiCutiController, PengajuanCutiController (+18 more)
+Cohesion: 0.05
+Nodes (14): SaldoCutiTidakCukupException, InputCutiKaryawanController, KompensasiCutiController, PengajuanCutiController, LaporanCutiController, {closure#2}(), PosKerjaController, CatatRiwayatLogin (+6 more)
+
+### Community 72 - "App\Http\Controllers\Absensi\ImportAbsensiController"
+Cohesion: 0.11
+Nodes (5): {closure#1}(), PratinjauAbsensiRequest, SimpanImportAbsensiRequest, UlangPratinjauAbsensiRequest, ImportAbsensi
 
 ### Community 74 - "psr-4"
 Cohesion: 0.40
@@ -536,15 +545,15 @@ Nodes (5): extra, laravel, post-create-project, dont-discover, installer
 
 ### Community 78 - "Illuminate\Foundation\Http\FormRequest"
 Cohesion: 0.04
-Nodes (15): PindahKepingAbsensiRequest, TempelSelAbsensiRequest, StoreCutiMassalRequest, TambahKaryawanBaruCutiMassalRequest, UpdateJadwalShiftRequest, UpdateLemburEntryRequest, UpdateLemburRequest, UpdatePesertaOjtRequest (+7 more)
+Nodes (13): AksiPuzzleAbsensiRequest, TempelSelAbsensiRequest, TambahKaryawanBaruCutiMassalRequest, UpdateJadwalShiftRequest, UpdateLemburEntryRequest, UpdateLemburRequest, UpdatePesertaOjtRequest, UpdatePosKerjaRequest (+5 more)
 
 ### Community 82 - "PeriodeCutiService"
-Cohesion: 0.09
-Nodes (13): KeputusanKontrakTidakBisaDibatalkanException, PengajuanDitampungBelumBisaDiajukanException, {closure#1}(), {closure#2}(), {closure#5}(), KonfirmasiKontrakController, KonfirmasiKontrakCuti, {closure#1}() (+5 more)
+Cohesion: 0.10
+Nodes (12): KeputusanKontrakTidakBisaDibatalkanException, PengajuanDitampungBelumBisaDiajukanException, {closure#1}(), {closure#2}(), {closure#5}(), KonfirmasiKontrakController, KonfirmasiKontrakCuti, {closure#1}() (+4 more)
 
-### Community 83 - "use-theme.tsx"
-Cohesion: 0.18
-Nodes (13): ThemeColorPicker(), THEMES, applyTheme(), ColorTheme, getStoredTheme(), initializeTheme(), listeners, notify() (+5 more)
+### Community 83 - "AbsensiImportService.php"
+Cohesion: 0.12
+Nodes (4): {closure#1}(), {closure#3}(), {closure#6}(), {closure#9}()
 
 ### Community 86 - "PengajuanCuti"
 Cohesion: 0.10
@@ -555,24 +564,28 @@ Cohesion: 0.40
 Nodes (5): Auth, InertiaConfig, @inertiajs/core, InputHTMLAttributes, react
 
 ### Community 89 - "sidebar.tsx"
-Cohesion: 0.16
-Nodes (20): AppSidebar(), Sheet(), SheetContent(), SheetDescription(), SheetFooter(), SheetHeader(), SheetOverlay(), SheetPortal() (+12 more)
+Cohesion: 0.13
+Nodes (22): Sheet(), SheetContent(), SheetDescription(), SheetFooter(), SheetHeader(), SheetOverlay(), SheetPortal(), SheetTitle() (+14 more)
 
-### Community 91 - "useIsMobile"
-Cohesion: 0.70
-Nodes (4): getServerSnapshot(), isSmallerThanBreakpoint(), mediaQueryListener(), useIsMobile()
+### Community 91 - "StatusKaryawan"
+Cohesion: 0.12
+Nodes (4): StatusKaryawan, Aktif, Nonaktif, ResetSaldoCutiTahunanTest
 
 ### Community 94 - "AbsensiRekonsiliasiService.php"
 Cohesion: 0.06
 Nodes (8): {closure#19}(), {closure#26}(), {closure#27}(), {closure#35}(), {closure#4}(), {closure#40}(), {closure#41}(), {closure#7}()
 
 ### Community 96 - "kompensasi/index.tsx"
-Cohesion: 0.25
-Nodes (7): Filters, formatRupiah(), Karyawan(), KompensasiCutiIndex(), PageProps, Periode(), rateValid()
+Cohesion: 0.13
+Nodes (21): RiwayatApprovalList(), SHORT_LEVEL_LABELS, shortLevelLabel(), stepTooltip(), TahapApprovalProgress(), APPROVAL_LEVEL_LABELS, approvalLevelLabel(), approverDisplayName() (+13 more)
 
 ### Community 101 - "MerekMesinAbsensi"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (13): FormatLaporanAbsensi, LogScan, MatriksUsb, RekapHarian, MerekMesinAbsensi, Fingerspot, Hikvision, Lainnya (+5 more)
+
+### Community 102 - "toggle-group.tsx"
+Cohesion: 0.21
+Nodes (11): class-variance-authority@^0.7.1, @radix-ui/react-toggle@^1.1.2, @radix-ui/react-toggle-group@^1.1.2, class-variance-authority, @radix-ui/react-toggle, @radix-ui/react-toggle-group, ToggleGroup(), ToggleGroupContext (+3 more)
 
 ### Community 103 - "updates"
 Cohesion: 0.17
@@ -582,9 +595,9 @@ Nodes (11): default-days, patterns, github-actions, interval, updates, cooldown,
 Cohesion: 0.24
 Nodes (3): {closure#1}(), PencocokKaryawanService, PencocokKaryawanServiceTest
 
-### Community 107 - "JenisCuti"
-Cohesion: 0.07
-Nodes (19): AksiMassalSaldoCuti, Hapus, KurangiKuota, SetKuota, TambahKuota, JenisKelamin, LakiLaki, Perempuan (+11 more)
+### Community 107 - "App\Services\SaldoCutiService"
+Cohesion: 0.13
+Nodes (9): AksiMassalSaldoCuti, Hapus, KurangiKuota, SetKuota, TambahKuota, {closure#2}(), {closure#11}(), {closure#7}() (+1 more)
 
 ### Community 112 - "Artisan Command"
 Cohesion: 0.08
@@ -595,8 +608,12 @@ Cohesion: 0.13
 Nodes (12): approvals.approver_id nullable — kolam kosong tidak boleh crash, HRD/Manager mengajukan cuti sendiri skip level di bawah wewenangnya, Services, Reset Semua Data Karyawan — khusus admin, hapus permanen, ApprovalSudahDiprosesException, {closure#1}(), ApprovalService, {closure#1}() (+4 more)
 
 ### Community 130 - "StatusAbsensi"
-Cohesion: 0.14
-Nodes (12): {closure#1}(), StatusAbsensi, Alpha, Cuti, Hadir, Libur, PulangCepat, SakitDenganSurat (+4 more)
+Cohesion: 0.12
+Nodes (13): {closure#1}(), StatusAbsensi, Alpha, Cuti, Hadir, Libur, PulangCepat, SakitDenganSurat (+5 more)
+
+### Community 134 - "KaryawanRequest.php"
+Cohesion: 0.09
+Nodes (4): AppServiceProvider, {closure#1}(), {closure#3}(), FortifyServiceProvider
 
 ### Community 136 - "Illuminate\Support\Facades\Schema"
 Cohesion: 0.10
@@ -605,10 +622,6 @@ Nodes (5): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#
 ### Community 141 - "vite.config.ts"
 Cohesion: 0.15
 Nodes (12): @inertiajs/vite@^3.0.0, laravel-vite-plugin@^3.0.0, @tailwindcss/vite@^4.1.11, vite@^8.0.0, @vitejs/plugin-react@^5.2.0, @laravel/vite-plugin-wayfinder@^0.1.3, @inertiajs/vite, laravel-vite-plugin (+4 more)
-
-### Community 144 - "AlasanCuti"
-Cohesion: 0.24
-Nodes (3): AlasanCutiController, AlasanCutiRequest, AlasanCuti
 
 ### Community 158 - "scheduler"
 Cohesion: 0.25
@@ -619,8 +632,8 @@ Cohesion: 0.08
 Nodes (6): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}()
 
 ### Community 162 - "Illuminate\Contracts\Validation\ValidationRule"
-Cohesion: 0.12
-Nodes (6): StoreInputCutiKaryawanRequest, StorePengajuanCutiRequest, CutiBesarSetelahCutiTahunanHabis, MasaKerjaMencukupi, SesuaiDurasiAlasanCuti, TidakOverlapPengajuanCuti
+Cohesion: 0.08
+Nodes (8): StoreInputCutiKaryawanRequest, StorePengajuanCutiRequest, CutiBesarKhususKaryawanTetap, CutiBesarSetelahCutiTahunanHabis, MasaKerjaMencukupi, SesuaiDurasiAlasanCuti, SesuaiGenderJenisCuti, TidakOverlapPengajuanCuti
 
 ### Community 163 - "evolution-db"
 Cohesion: 0.25
@@ -647,16 +660,12 @@ Cohesion: 0.40
 Nodes (5): volumes, database, evolution_db, evolution_instances, storage
 
 ### Community 189 - "Illuminate\Validation\Rule"
-Cohesion: 0.07
-Nodes (5): AksiPuzzleAbsensiRequest, StoreAbsensiRequest, UpdateAbsensiRequest, StoreTemplateJadwalShiftRequest, JenisCutiRequest
-
-### Community 190 - "App\Http\Controllers\JadwalShift\TemplateJadwalShiftController"
-Cohesion: 0.10
-Nodes (3): {closure#8}(), TemplateJadwalShiftController, TemplateJadwalShift
+Cohesion: 0.06
+Nodes (6): PindahKepingAbsensiRequest, StoreAbsensiRequest, UpdateAbsensiRequest, StoreTemplateJadwalShiftRequest, JenisCutiRequest, ResetDataKaryawanRequest
 
 ### Community 191 - "absensi/index.tsx"
-Cohesion: 0.05
-Nodes (42): lucide-react, EditableAbsensi, KaryawanOption, normalisasiJamInput(), OpsiItem, hitungRentangPeriode(), NAMA_BULAN, PeriodeSelector() (+34 more)
+Cohesion: 0.04
+Nodes (51): EditableAbsensi, AbsensiImportDialog(), FIELD_PETA_KOLOM, formatDurasi(), formatJamRingkas(), getXsrfToken(), KaryawanOption, LABEL_SUMBER_COCOK (+43 more)
 
 ### Community 193 - "app"
 Cohesion: 0.50
@@ -667,60 +676,60 @@ Cohesion: 0.29
 Nodes (4): Akun login otomatis dibuat sekalian dengan karyawan, Imports, {closure#3}(), PetaRoleJabatan
 
 ### Community 203 - "LemburService"
-Cohesion: 0.09
-Nodes (6): DashboardController, {closure#1}(), LemburController, Shift, LemburService, LemburServiceTest
+Cohesion: 0.10
+Nodes (5): DashboardController, IzinLemburController, {closure#22}(), LemburService, LemburServiceTest
 
 ### Community 207 - "master/saldo-cuti.tsx"
-Cohesion: 0.12
-Nodes (25): AppHeader(), mainNavItems, Props, rightNavItems, AppLogo(), AppLogoIcon(), NavigationMenu(), NavigationMenuContent() (+17 more)
+Cohesion: 0.10
+Nodes (27): AppHeader(), mainNavItems, Props, rightNavItems, AppLogo(), AppLogoIcon(), Avatar(), AvatarFallback() (+19 more)
 
-### Community 209 - "App\Models\HariLibur"
-Cohesion: 0.09
-Nodes (6): SumberHariLibur, Nasional, Perusahaan, HariLiburController, HariLibur, HariLiburManagementTest
+### Community 209 - "HariLiburController.php"
+Cohesion: 0.16
+Nodes (4): SumberHariLibur, Nasional, Perusahaan, HariLiburController
 
 ### Community 211 - "master/saldo-cuti.tsx"
-Cohesion: 0.09
-Nodes (27): AksiMassalOption, BarisPratinjau, NilaiSaldo, Props, SaldoCutiFilters, tampil(), ImportPratinjau, KOLOM (+19 more)
+Cohesion: 0.11
+Nodes (21): AksiMassalOption, BarisPratinjau, NilaiSaldo, Props, SaldoCutiFilters, tampil(), ImportPratinjau, KOLOM (+13 more)
+
+### Community 218 - "StatusApproval"
+Cohesion: 0.18
+Nodes (8): StatusApproval, Dibatalkan, Disetujui, Ditolak, Pending, {closure#1}(), {closure#2}(), StatusPengajuanCutiWhatsAppTest
 
 ### Community 219 - "auth.ts"
 Cohesion: 0.29
-Nodes (6): JenisKelamin, Passkey, Role, TipeKaryawan, TwoFactorSecretKey, TwoFactorSetupData
+Nodes (6): JenisKelamin, Role, TipeKaryawan, TwoFactorSecretKey, TwoFactorSetupData, User
 
 ### Community 224 - "2026_12_09_060842_add_peserta_ojt_to_jadwal_shifts_and_templates.php"
 Cohesion: 0.29
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 
-### Community 225 - "sonner.tsx"
-Cohesion: 0.43
-Nodes (5): sonner@^2.0.0, sonner, Toaster(), useFlashToast(), FlashToast
-
 ### Community 226 - "Illuminate\Http\RedirectResponse"
-Cohesion: 0.04
-Nodes (12): {closure#10}(), {closure#11}(), {closure#18}(), {closure#9}(), JadwalShiftController, PesertaOjtController, {closure#9}(), ProfileController (+4 more)
+Cohesion: 0.03
+Nodes (19): Controller, {closure#10}(), {closure#11}(), {closure#18}(), {closure#9}(), JadwalShiftController, {closure#1}(), LemburController (+11 more)
 
 ### Community 229 - "PengajuanCutiWhatsAppTest.php"
-Cohesion: 0.14
-Nodes (11): {closure#1}(), {closure#2}(), {closure#3}(), KirimAntrianWhatsappTest, {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}() (+3 more)
+Cohesion: 0.22
+Nodes (9): AntrianWhatsapp, {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}() (+1 more)
 
 ## Knowledge Gaps
 - **57 isolated node(s):** `Dibatalkan`, `Disetujui`, `Ditolak`, `Pending`, `LogScan` (+52 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1741 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **145 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1742 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **150 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Karyawan` connect `Karyawan` to `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Builder`, `KaryawanRequest.php`, `SaldoCuti`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `SaldoCutiController`, `PenampunganCutiTest`, `RoleSeeder`, `StatusCutiMassal`, `SaldoCutiService`, `Database\Factories\PengajuanCutiFactory`, `ResetDataKaryawanTest`, `TestCase`, `CutiMassalService.php`, `SaldoCutiTest.php`, `Illuminate\Contracts\Validation\ValidationRule`, `StatusPengajuan`, `Departemen`, `AbsensiImportService.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `CutiMassalTest`, `Laporan/SaldoCutiController.php`, `PerangkatLogin`, `SaldoCutiTest.php`, `TipeKaryawan`, `Illuminate\Database\Eloquent\Factories\Factory`, `User`, `Illuminate\Http\Request`, `ResetDataKaryawanRequest`, `LemburService`, `LaporanCutiController.php`, `KaryawanManagementTest`, `PeriodeCutiService`, `KaryawanFactory`, `PengajuanCuti`, `Illuminate\Http\RedirectResponse`, `PengajuanCutiWhatsAppTest.php`, `Tests\TestCase`, `JenisCuti`, `RiwayatSaldoCutiFactory.php`, `SaldoCutiFactory.php`, `ApprovalService`?**
-  _High betweenness centrality (0.061) - this node is a cross-community bridge._
+- **Why does `Karyawan` connect `Karyawan` to `Inertia\Testing\AssertableInertia`, `StatusAbsensi`, `Illuminate\Database\Eloquent\Builder`, `KaryawanRequest.php`, `SaldoCuti`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `PenampunganCutiTest`, `RoleSeeder`, `StatusCutiMassal`, `Illuminate\Console\Command`, `SaldoCutiService`, `Database\Factories\PengajuanCutiFactory`, `ResetDataKaryawanTest`, `CutiMassalService.php`, `SaldoCutiTest.php`, `Illuminate\Contracts\Validation\ValidationRule`, `StatusPengajuan`, `HasPerPage`, `Illuminate\Foundation\Testing\RefreshDatabase`, `CutiMassalTest`, `Laporan/SaldoCutiController.php`, `SaldoCutiTest.php`, `TipeKaryawan`, `JenisCuti`, `Illuminate\Database\Eloquent\Factories\Factory`, `User`, `Illuminate\Http\Request`, `LemburService`, `LaporanCutiController.php`, `KaryawanManagementTest`, `PeriodeCutiService`, `PengajuanCuti`, `StatusKaryawan`, `Illuminate\Http\RedirectResponse`, `PengajuanCutiWhatsAppTest.php`, `Tests\TestCase`, `App\Services\SaldoCutiService`, `ApprovalService`?**
+  _High betweenness centrality (0.038) - this node is a cross-community bridge._
 - **What connects `Dibatalkan`, `Disetujui`, `Ditolak` to the rest of the system?**
   _57 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Closure` be split into smaller, more focused modules?**
-  _Cohesion score 0.06342494714587738 - nodes in this community are weakly interconnected._
-- **Why does `JenisCuti` connect `JenisCuti` to `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Builder`, `SaldoCuti`, `SaldoCutiController`, `PenampunganCutiTest`, `RoleSeeder`, `StatusCutiMassal`, `SaldoCutiService`, `Database\Factories\PengajuanCutiFactory`, `Karyawan`, `TestCase`, `CutiMassalService.php`, `SaldoCutiTest.php`, `InteractsWithKaryawan`, `Illuminate\Contracts\Validation\ValidationRule`, `StatusPengajuan`, `Departemen`, `Illuminate\Foundation\Testing\RefreshDatabase`, `Laporan/SaldoCutiController.php`, `PerangkatLogin`, `SaldoCutiTest.php`, `Illuminate\Validation\Rule`, `TipeKaryawan`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Http\Request`, `PeriodeCutiService`, `PengajuanCuti`, `SaldoCutiStoreMassalRequest.php`, `Illuminate\Http\RedirectResponse`, `PengajuanCutiWhatsAppTest.php`, `RiwayatSaldoCutiFactory.php`, `SaldoCutiFactory.php`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+  _Cohesion score 0.07179487179487179 - nodes in this community are weakly interconnected._
+- **Why does `TestCase` connect `TestCase` to `PengajuanCutiFormTest`, `Inertia\Testing\AssertableInertia`, `SaldoCuti`, `SecurityPenetrationTest`, `SaldoCutiManagementTest`, `EmailVerificationTest`, `PenampunganCutiTest`, `RoleSeeder`, `UserManagementTest`, `Illuminate\Console\Command`, `ResetDataKaryawanTest`, `AuthenticationTest`, `InteractsWithKaryawan`, `SaldoCutiMassalTest`, `Approval`, `KompensasiCutiTest`, `HasPerPage`, `Illuminate\Foundation\Testing\RefreshDatabase`, `KirimAntrianWhatsappTest`, `KonfirmasiKontrakTest`, `CutiMassalTest`, `SaldoCutiTest.php`, `TipeKaryawan`, `JenisCuti`, `User`, `KaryawanManagementTest`, `PengajuanCutiWhatsAppTest`, `PeriodeCutiService`, `ProfileUpdateTest`, `PengajuanCuti`, `StatusApproval`, `StatusKaryawan`, `KirimUlangWhatsappDitolakTest`, `Illuminate\Http\RedirectResponse`, `InputCutiKaryawanTest`, `SaldoCutiTest`, `PengajuanCutiWhatsAppTest.php`, `SecurityTest`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `Inertia\Testing\AssertableInertia` be split into smaller, more focused modules?**
-  _Cohesion score 0.06666666666666667 - nodes in this community are weakly interconnected._
-- **Why does `TestCase` connect `TestCase` to `PengajuanCutiFormTest`, `Inertia\Testing\AssertableInertia`, `SaldoCuti`, `SecurityPenetrationTest`, `SaldoCutiManagementTest`, `EmailVerificationTest`, `PenampunganCutiTest`, `RoleSeeder`, `ResetDataKaryawanTest`, `AuthenticationTest`, `InteractsWithKaryawan`, `SaldoCutiMassalTest`, `Approval`, `KompensasiCutiTest`, `Departemen`, `Illuminate\Foundation\Testing\RefreshDatabase`, `KonfirmasiKontrakTest`, `CutiMassalTest`, `PerangkatLogin`, `SaldoCutiTest.php`, `TipeKaryawan`, `User`, `Illuminate\Http\Request`, `KaryawanManagementTest`, `PengajuanCutiWhatsAppTest`, `ProfileUpdateTest`, `PengajuanCuti`, `StatusPengajuanCutiWhatsAppTest`, `KirimUlangWhatsappDitolakTest`, `Illuminate\Http\RedirectResponse`, `InputCutiKaryawanTest`, `SaldoCutiTest`, `PengajuanCutiWhatsAppTest.php`, `JenisCuti`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _Cohesion score 0.07665505226480836 - nodes in this community are weakly interconnected._
+- **Why does `SaldoCuti` connect `SaldoCuti` to `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `PenampunganCutiTest`, `RoleSeeder`, `Illuminate\Console\Command`, `SaldoCutiService`, `Karyawan`, `CutiMassalService.php`, `Illuminate\Contracts\Validation\ValidationRule`, `StatusPengajuan`, `HasPerPage`, `Illuminate\Foundation\Testing\RefreshDatabase`, `SaldoCutiMasterExport`, `Laporan/SaldoCutiController.php`, `SaldoCutiTest.php`, `TipeKaryawan`, `Illuminate\Support\Collection`, `JenisCuti`, `PeriodeCutiService`, `PengajuanCuti`, `StatusApproval`, `StatusKaryawan`, `Illuminate\Http\RedirectResponse`, `PengajuanCutiWhatsAppTest.php`, `App\Services\SaldoCutiService`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `JenisCuti` be split into smaller, more focused modules?**
   _Cohesion score 0.06386554621848739 - nodes in this community are weakly interconnected._

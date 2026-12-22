@@ -1360,6 +1360,69 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         }
     }
 
+    public function test_shift_3_ot_awal_penuh_termasuk_masuk_1725_pulang_0616_diapit_ot_sabtu_pagi(): void
+    {
+        $shiftPagi = Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30', 'jam_selesai_jumat' => '16:30']);
+        Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        $shiftMalam = Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-521', 'nama' => 'Operator Shift 3 OT 1725']);
+
+        // Kasus persis screenshot user:
+        // Sab 05 Des: OT Pagi 06:48 – 15:50
+        // Min 06 Des: Shift 3 OT awal 18:22 -> Sen 07 Des 07:03
+        // Sen 07 Des: Shift 3 OT awal 18:37 -> Sel 08 Des 07:12
+        // Sel 08 Des: Shift 3 OT awal 18:37 -> Rab 09 Des 07:02
+        // Rab 09 Des: Shift 3 OT awal 18:41 -> Kam 10 Des 07:10
+        // Kam 10 Des: Shift 3 OT awal 17:25 -> Jum 11 Des 06:16 (masuk awal 5j 35m!)
+        // Sab 12 Des: OT Pagi 06:47 – 15:40
+        $matched = [
+            $this->scan($karyawan, '2026-12-05 06:48:00'),
+            $this->scan($karyawan, '2026-12-05 15:50:00'),
+            $this->scan($karyawan, '2026-12-06 18:22:00'),
+            $this->scan($karyawan, '2026-12-07 07:03:00'),
+            $this->scan($karyawan, '2026-12-07 18:37:00'),
+            $this->scan($karyawan, '2026-12-08 07:12:00'),
+            $this->scan($karyawan, '2026-12-08 18:37:00'),
+            $this->scan($karyawan, '2026-12-09 07:02:00'),
+            $this->scan($karyawan, '2026-12-09 18:41:00'),
+            $this->scan($karyawan, '2026-12-10 07:10:00'),
+            $this->scan($karyawan, '2026-12-10 17:25:00'),
+            $this->scan($karyawan, '2026-12-11 06:16:00'),
+            $this->scan($karyawan, '2026-12-12 06:47:00'),
+            $this->scan($karyawan, '2026-12-12 15:40:00'),
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byTgl = collect($hasil['rows'])->keyBy('tanggal');
+
+        // Jumat 11 Des tidak boleh muncul sebagai SK 06:16 / —
+        $this->assertFalse($byTgl->has('2026-12-11'));
+        $this->assertCount(7, $byTgl);
+
+        // Kedua Sabtu tetap Shift Pagi Hadir
+        $this->assertSame($shiftPagi->id, $byTgl['2026-12-05']['shift_id']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $byTgl['2026-12-05']['status']);
+        $this->assertSame($shiftPagi->id, $byTgl['2026-12-12']['shift_id']);
+        $this->assertSame(StatusAbsensi::Hadir->value, $byTgl['2026-12-12']['status']);
+
+        // Min 06 Des s.d. Kam 10 Des: seluruhnya Shift Malam (+1) Hadir termasuk 17:25 -> 06:16!
+        $pasanganShift3 = [
+            '2026-12-06' => ['2026-12-06 18:22:00', '2026-12-07 07:03:00'],
+            '2026-12-07' => ['2026-12-07 18:37:00', '2026-12-08 07:12:00'],
+            '2026-12-08' => ['2026-12-08 18:37:00', '2026-12-09 07:02:00'],
+            '2026-12-09' => ['2026-12-09 18:41:00', '2026-12-10 07:10:00'],
+            '2026-12-10' => ['2026-12-10 17:25:00', '2026-12-11 06:16:00'],
+        ];
+
+        foreach ($pasanganShift3 as $tgl => [$masuk, $pulang]) {
+            $this->assertSame($shiftMalam->id, $byTgl[$tgl]['shift_id'], "Tanggal {$tgl} harus Shift Malam");
+            $this->assertSame($masuk, $byTgl[$tgl]['jam_masuk'], "Jam masuk {$tgl}");
+            $this->assertSame($pulang, $byTgl[$tgl]['jam_pulang'], "Jam pulang {$tgl}");
+            $this->assertSame(StatusAbsensi::Hadir->value, $byTgl[$tgl]['status'], "Status {$tgl} harus Hadir");
+        }
+    }
+
     /**
      * @return array{karyawan: Karyawan, sumber_cocok: string, record: array<string, mixed>}
      */
