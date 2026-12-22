@@ -491,6 +491,9 @@ class AbsensiController extends Controller
         } else {
             $dari = $request->string('dari')->toString() ?: null;
             $sampai = $request->string('sampai')->toString() ?: null;
+            if ($dari !== null && $sampai !== null && $dari > $sampai) {
+                [$dari, $sampai] = [$sampai, $dari];
+            }
         }
 
         return [
@@ -806,7 +809,7 @@ class AbsensiController extends Controller
         if ($dariStr !== null && $sampaiStr !== null) {
             $awal = Carbon::parse($dariStr);
             $akhir = Carbon::parse($sampaiStr);
-            if ($awal->diffInDays($akhir) <= 45) {
+            if ($awal->lessThanOrEqualTo($akhir) && $awal->diffInDays($akhir) <= 366) {
                 $liburSet = HariLibur::query()
                     ->whereDate('tanggal', '>=', $dariStr)
                     ->whereDate('tanggal', '<=', $sampaiStr)

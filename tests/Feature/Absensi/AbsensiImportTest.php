@@ -1522,6 +1522,54 @@ class AbsensiImportTest extends TestCase
             );
     }
 
+    public function test_mode_kustom_lebih_dari_45_hari_tetap_menampilkan_kolom_tanggal_matriks(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00601', 'nama' => 'Sari Kustom']);
+
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-11-05',
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-20',
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        // Rentang kustom 61 hari (01 Nov – 31 Des 2026) harus tetap memuat seluruh 61 kolom tanggal di Matriks
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'custom',
+                'dari' => '2026-11-01',
+                'sampai' => '2026-12-31',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.mode_periode', 'custom')
+                ->has('daftarTanggal', 61)
+                ->where('daftarTanggal.0.tanggal', '2026-11-01')
+                ->where('daftarTanggal.60.tanggal', '2026-12-31')
+                ->where('matriksAbsensi.0.sel.2026-11-05.status', StatusAbsensi::Hadir->value)
+                ->where('matriksAbsensi.0.sel.2026-12-20.status', StatusAbsensi::Hadir->value)
+            );
+
+        // Jika tanggal terbalik (dari > sampai), backend otomatis menukar agar tetap tampil valid
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'custom',
+                'dari' => '2026-12-20',
+                'sampai' => '2026-11-05',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.dari', '2026-11-05')
+                ->where('filters.sampai', '2026-12-20')
+                ->has('daftarTanggal', 46)
+            );
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

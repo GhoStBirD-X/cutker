@@ -1404,7 +1404,11 @@ export default function AbsensiIndex() {
         } else {
             setForm(nextForm);
 
-            if (nextPeriode.dari && nextPeriode.sampai) {
+            if (
+                nextPeriode.dari &&
+                nextPeriode.sampai &&
+                nextPeriode.dari <= nextPeriode.sampai
+            ) {
                 applyFilters(nextForm);
             }
         }
@@ -2795,6 +2799,22 @@ export default function AbsensiIndex() {
                                         )}
                                     </div>
                                 )}
+                                {daftarTanggal.length === 0 &&
+                                    matriksAbsensi.length > 0 && (
+                                        <div className="flex items-center gap-2 border-b bg-amber-50/90 px-3.5 py-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-200">
+                                            <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                            <span>
+                                                Kolom tanggal harian tidak
+                                                ditampilkan karena rentang
+                                                kustom melebihi 366 hari (hanya
+                                                ringkasan per karyawan).
+                                                Perkecil rentang tanggal atau
+                                                buka tab{' '}
+                                                <strong>Harian</strong> untuk
+                                                melihat rincian per tanggal.
+                                            </span>
+                                        </div>
+                                    )}
                                 <div
                                     className={cn(
                                         'max-h-[68vh] overflow-auto',
@@ -2833,7 +2853,8 @@ export default function AbsensiIndex() {
                                                             <div className="text-xs font-semibold">
                                                                 {col.angka}
                                                             </div>
-                                                            {col.angka ===
+                                                            {colIdx === 0 ||
+                                                            col.angka ===
                                                                 '01' ||
                                                             col.angka ===
                                                                 '21' ? (

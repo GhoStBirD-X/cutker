@@ -5,6 +5,7 @@ namespace App\Services\Absensi;
 use App\Enums\MerekMesinAbsensi;
 use App\Enums\StatusAbsensi;
 use App\Models\Absensi;
+use App\Models\HariLibur;
 use App\Models\ImportAbsensi;
 use App\Models\Karyawan;
 use App\Models\PemetaanAbsensiKaryawan;
@@ -401,12 +402,15 @@ class AbsensiImportService
                 ? ($shiftsById->get((int) $shiftId) ?? $existing->shift)
                 : null;
             $adaJadwal = ($row['jadwal_shift_id'] ?? $existing->jadwal_shift_id) !== null;
+            $tglRowStr = (string) $row['tanggal'];
+            $adalahHariKerjaBiasa = ! Carbon::parse($tglRowStr)->isWeekend()
+                && ! HariLibur::query()->whereDate('tanggal', $tglRowStr)->exists();
 
             $evaluasi = $this->rekonsiliasi->evaluasiWaktuTerhadapShift(
-                (string) $row['tanggal'],
+                $tglRowStr,
                 $existing->jam_masuk,
                 $pulangBaru,
-                $adaJadwal ? $shift : null,
+                ($adaJadwal || $adalahHariKerjaBiasa) ? $shift : null,
                 $toleransi,
             );
 

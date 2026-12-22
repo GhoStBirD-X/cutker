@@ -276,6 +276,7 @@ class AbsensiRekonsiliasiService
                     $lemburShift,
                     $data['shift_terdeteksi'] ?? null,
                     $katalogShift,
+                    $libur,
                 );
 
                 $evaluasi = $this->evaluasiStatusHarian(
@@ -963,6 +964,7 @@ class AbsensiRekonsiliasiService
             $lemburShift,
             null,
             $katalogShift,
+            $libur,
         );
 
         $toleransi = $targetRow?->importAbsensi?->toleransi_terlambat_menit
@@ -1288,6 +1290,7 @@ class AbsensiRekonsiliasiService
                 $lemburShift,
                 $shiftDariKonteksSekitar,
                 $katalogShift,
+                $libur,
             );
 
             $evaluasi = $this->evaluasiStatusHarian(
@@ -2087,6 +2090,7 @@ class AbsensiRekonsiliasiService
                         $lemburShift,
                         $data['shift_terdeteksi'] ?? null,
                         $katalogShift,
+                        $libur,
                     );
 
                     $evaluasi = $this->evaluasiStatusHarian(
@@ -2380,9 +2384,13 @@ class AbsensiRekonsiliasiService
      * - Jika ada `JadwalShift`: pakai shift jadwal, KECUALI scan aktual secara
      *   tak terbantahkan cocok dengan shift lain (mis. terjadwal Shift Pagi tapi
      *   aktual bekerja Shift Malam 22:50 -> 07:35 atau Shift Siang 14:55 -> 23:35).
-     * - Jika tidak ada `JadwalShift`: gunakan shift Lembur atau shift terdeteksi
-     *   otomatis dari katalog untuk tampilan (`shift_id`), tanpa mengenakan penalti
-     *   telat/pulang cepat karena tidak ada jadwal shift reguler resmi.
+     * - Jika tidak ada `JadwalShift` reguler:
+     *   - Pada akhir pekan (Sabtu/Minggu), Hari Libur, atau penugasan `Lembur` saja:
+     *     tampilkan shift terdeteksi/lembur tanpa mengenakan penalti telat/pulang cepat.
+     *   - Pada hari kerja biasa (Senin–Jumat bukan Hari Libur) saat shift aktual
+     *     terdeteksi jelas dari katalog master shift: tetap hitung keterlambatan &
+     *     pulang cepat terhadap shift acuan tersebut agar keterlambatan (mis. masuk
+     *     15:03 pada Shift Siang 15:00–23:30) tidak terlewat meski jadwal shift belum diisi.
      *
      * @param  Collection<int, Shift>  $katalogShift
      * @return array{shift: Shift|null, terapkan_penalti: bool, catatan_shift: string|null}
@@ -2395,6 +2403,7 @@ class AbsensiRekonsiliasiService
         ?Shift $lemburShift,
         ?Shift $shiftTerdeteksi,
         Collection $katalogShift,
+        ?HariLibur $libur = null,
     ): array {
         $adaScan = $jamMasuk !== null || $jamPulang !== null;
 
@@ -2444,10 +2453,11 @@ class AbsensiRekonsiliasiService
 
         if ($adaScan) {
             $inferensi = $shiftTerdeteksi ?? $this->cariShiftPalingCocok($tanggal, $jamMasuk, $jamPulang, $katalogShift);
+            $adalahHariKerjaBiasa = $libur === null && ! Carbon::parse($tanggal)->isWeekend();
 
             return [
                 'shift' => $inferensi,
-                'terapkan_penalti' => false,
+                'terapkan_penalti' => $inferensi !== null && $adalahHariKerjaBiasa,
                 'catatan_shift' => null,
             ];
         }

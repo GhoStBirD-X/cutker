@@ -1262,6 +1262,44 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame(510, $hasilSabtu['menit_potensi_ot']);
     }
 
+    public function test_keterlambatan_tetap_dihitung_pada_hari_kerja_tanpa_jadwal_shift_namun_tidak_di_akhir_pekan_atau_libur(): void
+    {
+        Shift::factory()->create(['nama_shift' => 'Pagi', 'jam_mulai' => '07:00', 'jam_selesai' => '15:30', 'jam_selesai_jumat' => '16:30']);
+        $shiftSiang = Shift::factory()->create(['nama_shift' => 'Siang', 'jam_mulai' => '15:00', 'jam_selesai' => '23:30']);
+        Shift::factory()->create(['nama_shift' => 'Malam', 'jam_mulai' => '23:00', 'jam_selesai' => '07:30']);
+
+        HariLibur::factory()->create(['tanggal' => '2026-11-30', 'keterangan' => 'Libur Khusus']);
+
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-513', 'nama' => 'Muhammad Affan']);
+
+        // Kasus persis user: Jumat 27 Nov 2026 TANPA JadwalShift, masuk 15:03 -> pulang 23:32 (Shift Siang 15:00–23:30)
+        // Bandingkan dengan Sabtu 28 Nov (akhir pekan) & Senin 30 Nov (HariLibur) yang sama-sama 15:03–23:32
+        $matched = [
+            $this->scan($karyawan, '2026-11-27 15:03:00'),
+            $this->scan($karyawan, '2026-11-27 23:32:00'),
+            $this->scan($karyawan, '2026-11-28 15:03:00'),
+            $this->scan($karyawan, '2026-11-28 23:32:00'),
+            $this->scan($karyawan, '2026-11-30 15:03:00'),
+            $this->scan($karyawan, '2026-11-30 23:32:00'),
+        ];
+
+        $hasil = $this->service->rekonsiliasi($matched, MerekMesinAbsensi::Fingerspot, 0, false);
+        $byTgl = collect($hasil['rows'])->keyBy('tanggal');
+
+        // Jumat 27 Nov (hari kerja biasa): terdeteksi Shift Siang & terlambat 3 menit!
+        $this->assertSame($shiftSiang->id, $byTgl['2026-11-27']['shift_id']);
+        $this->assertSame(StatusAbsensi::Terlambat->value, $byTgl['2026-11-27']['status']);
+        $this->assertSame(3, $byTgl['2026-11-27']['menit_terlambat']);
+        $this->assertSame(0, $byTgl['2026-11-27']['menit_pulang_cepat']);
+
+        // Sabtu 28 Nov (akhir pekan) & Senin 30 Nov (HariLibur) tanpa jadwal: tidak dikenai penalti telat
+        $this->assertSame(StatusAbsensi::Hadir->value, $byTgl['2026-11-28']['status']);
+        $this->assertSame(0, $byTgl['2026-11-28']['menit_terlambat']);
+
+        $this->assertSame(StatusAbsensi::Hadir->value, $byTgl['2026-11-30']['status']);
+        $this->assertSame(0, $byTgl['2026-11-30']['menit_terlambat']);
+    }
+
     /**
      * @return array{karyawan: Karyawan, sumber_cocok: string, record: array<string, mixed>}
      */
