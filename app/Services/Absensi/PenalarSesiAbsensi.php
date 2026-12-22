@@ -710,6 +710,23 @@ class PenalarSesiAbsensi
             return 0.0;
         }
 
+        // Sabtu (6) dan Ahad/Minggu (7) tidak boleh dijadikan sumber referensi shift
+        // karena lembur akhir pekan kerap memakai shift berbeda dari minggu kerjanya;
+        // kontinuitas & proteksi referensi shift hanya berlaku pada lingkup Senin–Jum'at.
+        $prevAdalahAkhirPekan = $this->adalahAkhirPekan($prevTgl);
+        $curAdalahAkhirPekan = $this->adalahAkhirPekan($curTgl);
+
+        if ($prevAdalahAkhirPekan || $curAdalahAkhirPekan) {
+            if ($selisihHari === 1) {
+                $jedaIstirahatMenit = intdiv((int) $curSesi['mulai_shift_ts'] - (int) $prevSesi['selesai_shift_ts'], 60);
+                if ($jedaIstirahatMenit < 240) {
+                    return 140.0;
+                }
+            }
+
+            return 0.0;
+        }
+
         if ($curSesi['shift_key'] === $prevSesi['shift_key']) {
             return $selisihHari <= 4 ? self::SAME_SHIFT_CONTINUITY_BONUS : -35.0;
         }
@@ -729,9 +746,9 @@ class PenalarSesiAbsensi
             }
         }
 
-        // Lindungi karyawan Shift Pagi / Office dari penggabungan palsu "pulang sore lupa masuk
-        // (18:xx) + masuk pagi besoknya lupa pulang (07:xx)" menjadi 1 hari Shift Malam fiktif
-        // tanpa jadwal/lembur Shift Malam.
+        // Lindungi karyawan Shift Pagi / Office (Senin–Jum'at) dari penggabungan palsu
+        // "pulang sore lupa masuk (18:xx) + masuk pagi besoknya lupa pulang (07:xx)"
+        // menjadi 1 hari Shift Malam fiktif tanpa jadwal/lembur Shift Malam.
         $prevShiftPagi = empty($prevSesi['shift_def']['lintas_hari'])
             && ((string) ($prevSesi['shift_def']['jam_mulai'] ?? '00:00')) < '12:00';
         $curMalamTanpaJadwalMasukSore = ! empty($curSesi['shift_def']['lintas_hari'])
@@ -744,6 +761,11 @@ class PenalarSesiAbsensi
         }
 
         return $biaya;
+    }
+
+    private function adalahAkhirPekan(string $tanggal): bool
+    {
+        return ((int) date('N', (int) strtotime($tanggal))) >= 6;
     }
 
     /**

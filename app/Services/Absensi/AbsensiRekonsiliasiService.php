@@ -1193,19 +1193,23 @@ class AbsensiRekonsiliasiService
             $diperbarui += $diperbaruiFase1;
         }
 
-        // Muat sesi lengkap di hari-hari sekitar (±4 hari) untuk penalaran orientasi
-        // scan tunggal pada baris non-mesin / parsial (mis. 23:36 dikelilingi Shift 2 14:xx–23:35)
+        // Muat sesi lengkap di hari kerja sekitar (±4 hari, hanya Senin–Jum'at — Sabtu &
+        // Ahad tidak dijadikan referensi shift karena OT akhir pekan sering beda shift).
         $mulaiKonteks = Carbon::parse($mulai)->subDays(4)->toDateString();
         $selesaiKonteks = Carbon::parse($selesai)->addDays(4)->toDateString();
         $shiftSekitarMap = [];
         Absensi::query()
             ->with('shift')
             ->whereIn('karyawan_id', $karyawanIds)
-            ->whereBetween('tanggal', [$mulaiKonteks, $selesaiKonteks])
+            ->whereDate('tanggal', '>=', $mulaiKonteks)
+            ->whereDate('tanggal', '<=', $selesaiKonteks)
             ->whereNotNull('jam_masuk')
             ->whereNotNull('jam_pulang')
             ->get(['id', 'karyawan_id', 'tanggal', 'jam_masuk', 'jam_pulang', 'shift_id'])
             ->each(function (Absensi $a) use (&$shiftSekitarMap, $katalogShift): void {
+                if ($a->tanggal->isWeekend()) {
+                    return;
+                }
                 $tglRow = $a->tanggal->toDateString();
                 $shiftCocok = $this->cariShiftPalingCocok($tglRow, $a->jam_masuk, $a->jam_pulang, $katalogShift)
                     ?? $a->shift;
@@ -1732,11 +1736,11 @@ class AbsensiRekonsiliasiService
             ];
         }
 
-        // Hitung shift dominan pada hari-hari sekitar (±4 hari), berbobot kedekatan hari
+        // Hitung shift dominan pada hari kerja sekitar (±4 hari, khusus Senin–Jum'at)
         $skorSekitar = [];
         $tglTs = (int) strtotime($tanggal);
         foreach ($shiftSekitarPerTanggal as $tglLain => $shiftLain) {
-            if ($tglLain === $tanggal) {
+            if ($tglLain === $tanggal || ((int) date('N', (int) strtotime($tglLain))) >= 6) {
                 continue;
             }
             $jarakHari = abs((int) round(((int) strtotime($tglLain) - $tglTs) / 86400));
