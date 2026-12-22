@@ -1291,6 +1291,177 @@ class AbsensiImportTest extends TestCase
         $this->assertSame($shiftPagi->id > 0, true);
     }
 
+    public function test_sinkronkan_cuti_baru_disetujui_tanpa_baris_absensi_dan_filter_potensi_ot(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $shiftPagi = Shift::factory()->create([
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+        ]);
+        $jenisCuti = JenisCuti::factory()->create(['nama_jenis' => 'Cuti Tahunan']);
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-00310', 'nama' => 'Dina Cuti OT']);
+
+        // Karyawan hanya punya scan pada 01 Des (pulang OT +2j 05m) & 02 Des (normal); tgl 03 Des kosong total (cuti)
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-01',
+            'shift_id' => $shiftPagi->id,
+            'jam_masuk' => '2026-12-01 06:55:00',
+            'jam_pulang' => '2026-12-01 17:35:00',
+            'durasi_kerja_menit' => 640,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+        Absensi::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-02',
+            'shift_id' => $shiftPagi->id,
+            'jam_masuk' => '2026-12-02 06:55:00',
+            'jam_pulang' => '2026-12-02 15:35:00',
+            'durasi_kerja_menit' => 520,
+            'status' => StatusAbsensi::Hadir,
+        ]);
+
+        // Pengajuan cuti baru disetujui pada 03 Des (tanpa baris absensi & tanpa JadwalShift pada 03 Des)
+        $cuti = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tanggal_mulai' => '2026-12-03',
+            'tanggal_selesai' => '2026-12-03',
+            'status' => StatusPengajuan::Disetujui,
+        ]);
+
+        // Observer otomatis menciptakan baris Cuti pada 03 Des!
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'status' => StatusAbsensi::Cuti->value,
+            'pengajuan_cuti_id' => $cuti->id,
+        ]);
+
+        // Hapus lalu uji tombol Sinkronkan Cuti/Shift juga menciptakan kembali baris Cuti yang hilang
+        Absensi::query()->where('karyawan_id', $karyawan->id)->whereDate('tanggal', '2026-12-03')->delete();
+        $this->actingAs($hrd)->post(route('absensi.sinkronkan'), [
+            'dari' => '2026-12-01',
+            'sampai' => '2026-12-31',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('absensis', [
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'status' => StatusAbsensi::Cuti->value,
+            'pengajuan_cuti_id' => $cuti->id,
+        ]);
+
+        // Halaman absensi memuat info potensi_ot & quick filter ?potensi_ot=1 hanya menampilkan 01 Des
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'bulanan',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('summary.cuti', 1)
+                ->where('summary.potensi_ot', 1)
+                ->where('matriksAbsensi.0.potensi_ot', 1)
+                ->where('matriksAbsensi.0.sel.2026-12-01.potensi_ot', true)
+                ->where('matriksAbsensi.0.sel.2026-12-02.potensi_ot', false)
+                ->where('matriksAbsensi.0.sel.2026-12-03.status', StatusAbsensi::Cuti->value)
+            );
+
+        $this->actingAs($hrd)
+            ->get(route('absensi.index', [
+                'mode_periode' => 'bulanan',
+                'periode_bulan' => 12,
+                'periode_tahun' => 2026,
+                'potensi_ot' => 1,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.potensi_ot', true)
+                ->has('absensis.data', 1)
+                ->where('absensis.data.0.tanggal', '2026-12-01')
+                ->where('absensis.data.0.potensi_ot', true)
+            );
+    }
+
+    public function test_copy_paste_sel_hanya_mengisi_sel_kosong_dan_mempertahankan_lintas_hari(): void
+    {
+        $hrd = $this->karyawanUser('hrd');
+        $manager = $this->karyawanUser('manager');
+        $shiftMalam = Shift::factory()->create([
+            'nama_shift' => 'Malam',
+            'jam_mulai' => '23:00',
+            'jam_selesai' => '07:30',
+        ]);
+
+        $k1 = Karyawan::factory()->create(['nip' => 'K-00401', 'nama' => 'Andi Sumber']);
+        $k2 = Karyawan::factory()->create(['nip' => 'K-00402', 'nama' => 'Beni Tujuan']);
+
+        // Sumber: Shift Malam lintas hari (+1) pada 01 Des
+        $sumber = Absensi::factory()->create([
+            'karyawan_id' => $k1->id,
+            'tanggal' => '2026-12-01',
+            'shift_id' => $shiftMalam->id,
+            'jam_masuk' => '2026-12-01 22:55:00',
+            'jam_pulang' => '2026-12-02 07:35:00',
+            'durasi_kerja_menit' => 520,
+            'status' => StatusAbsensi::Hadir,
+            'keterangan' => 'Shift malam normal',
+        ]);
+
+        // Target yang SUDAH TERISI pada 02 Des (tidak boleh tertimpa!)
+        $terisi = Absensi::factory()->create([
+            'karyawan_id' => $k1->id,
+            'tanggal' => '2026-12-02',
+            'jam_masuk' => null,
+            'jam_pulang' => null,
+            'status' => StatusAbsensi::SakitDenganSurat,
+            'keterangan' => 'Surat dokter asli',
+        ]);
+
+        // Manager dilarang menempel sel
+        $this->actingAs($manager)
+            ->post(route('absensi.tempel-sel'), [
+                'items' => [
+                    ['sumber_id' => $sumber->id, 'karyawan_id' => $k1->id, 'tanggal' => '2026-12-03'],
+                ],
+            ])
+            ->assertForbidden();
+
+        // HRD paste ke: 02 Des (sudah terisi -> dilewati), 03 Des k1 (kosong -> diisi), 03 Des k2 (kosong -> diisi)
+        $this->actingAs($hrd)
+            ->post(route('absensi.tempel-sel'), [
+                'items' => [
+                    ['sumber_id' => $sumber->id, 'karyawan_id' => $k1->id, 'tanggal' => '2026-12-02'],
+                    ['sumber_id' => $sumber->id, 'karyawan_id' => $k1->id, 'tanggal' => '2026-12-03'],
+                    ['sumber_id' => $sumber->id, 'karyawan_id' => $k2->id, 'tanggal' => '2026-12-03'],
+                ],
+            ])
+            ->assertRedirect();
+
+        // Baris 02 Des yang sudah terisi TIDAK berubah
+        $terisi->refresh();
+        $this->assertSame(StatusAbsensi::SakitDenganSurat, $terisi->status);
+        $this->assertSame('Surat dokter asli', $terisi->keterangan);
+
+        // Baris 03 Des k1 & k2 terisi dengan tanggal disesuaikan & lintas hari (+1 -> 04 Des 07:35) + terkunci manual
+        foreach ([$k1, $k2] as $kTarget) {
+            $hasil = Absensi::query()
+                ->where('karyawan_id', $kTarget->id)
+                ->whereDate('tanggal', '2026-12-03')
+                ->firstOrFail();
+
+            $this->assertSame('2026-12-03 22:55:00', $hasil->jam_masuk?->format('Y-m-d H:i:s'));
+            $this->assertSame('2026-12-04 07:35:00', $hasil->jam_pulang?->format('Y-m-d H:i:s'));
+            $this->assertSame($shiftMalam->id, $hasil->shift_id);
+            $this->assertSame(StatusAbsensi::Hadir, $hasil->status);
+            $this->assertSame('Shift malam normal', $hasil->keterangan);
+            $this->assertTrue($hasil->terkunci_manual);
+        }
+    }
+
     /**
      * @param  list<list<mixed>>  $rows
      */

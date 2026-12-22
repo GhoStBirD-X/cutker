@@ -11,12 +11,15 @@ use App\Http\Requests\Absensi\AksiPuzzleAbsensiRequest;
 use App\Http\Requests\Absensi\PindahKepingAbsensiRequest;
 use App\Http\Requests\Absensi\SinkronkanAbsensiRequest;
 use App\Http\Requests\Absensi\StoreAbsensiRequest;
+use App\Http\Requests\Absensi\TempelSelAbsensiRequest;
 use App\Http\Requests\Absensi\UpdateAbsensiRequest;
 use App\Models\Absensi;
 use App\Models\Departemen;
 use App\Models\HariLibur;
 use App\Models\ImportAbsensi;
+use App\Models\JadwalShift;
 use App\Models\Karyawan;
+use App\Models\Lembur;
 use App\Models\PemetaanAbsensiKaryawan;
 use App\Models\Shift;
 use App\Models\User;
@@ -36,7 +39,7 @@ class AbsensiController extends Controller
 {
     use HasPerPage;
 
-    public function index(Request $request): Response
+    public function index(Request $request, AbsensiRekonsiliasiService $rekonsiliasi): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -44,7 +47,10 @@ class AbsensiController extends Controller
         $departemenTerkunciId = $this->departemenTerkunciUntuk($user);
         $filters = $this->filters($request, $departemenTerkunciId);
 
-        $absensis = $this->filteredQuery($filters)
+        $potensiOtMap = $this->hitungPotensiOtBaseQuery($filters, $rekonsiliasi);
+        $potensiOtIds = array_keys(array_filter($potensiOtMap, fn (array $info): bool => $info['potensi_ot']));
+
+        $absensis = $this->filteredQuery($filters, $potensiOtIds)
             ->with([
                 'karyawan.departemen:id,nama_departemen',
                 'shift:id,nama_shift,jam_mulai,jam_selesai,jam_selesai_jumat',
@@ -56,6 +62,21 @@ class AbsensiController extends Controller
             ->orderBy(Karyawan::query()->select('nip')->whereColumn('karyawans.id', 'absensis.karyawan_id'))
             ->paginate($this->resolvePerPage($request, 25))
             ->withQueryString();
+
+        $absensis->getCollection()->each(function (Absensi $row) use ($potensiOtMap): void {
+            $ot = $potensiOtMap[$row->id] ?? [
+                'potensi_ot' => false,
+                'menit_potensi_ot' => 0,
+                'tipe_potensi_ot' => null,
+                'keterangan_ot' => null,
+                'jam_lembur_terjadwal' => 0.0,
+            ];
+            $row->setAttribute('potensi_ot', $ot['potensi_ot']);
+            $row->setAttribute('menit_potensi_ot', $ot['menit_potensi_ot']);
+            $row->setAttribute('tipe_potensi_ot', $ot['tipe_potensi_ot']);
+            $row->setAttribute('keterangan_ot', $ot['keterangan_ot']);
+            $row->setAttribute('jam_lembur_terjadwal', $ot['jam_lembur_terjadwal']);
+        });
 
         $departemens = Departemen::query()
             ->when($departemenTerkunciId, fn (Builder $q) => $q->whereKey($departemenTerkunciId))
@@ -86,13 +107,13 @@ class AbsensiController extends Controller
                 ->get()
             : collect();
 
-        [$daftarTanggal, $matriksAbsensi] = $this->bangunMatriksPeriode($filters);
+        [$daftarTanggal, $matriksAbsensi] = $this->bangunMatriksPeriode($filters, $potensiOtMap, $potensiOtIds);
 
         $insentifBerlaku = $filters['mode_periode'] === 'periode_21_20';
 
         return Inertia::render('absensi/index', [
             'absensis' => $absensis,
-            'summary' => $this->ringkasanStatus($filters),
+            'summary' => $this->ringkasanStatus($filters, count($potensiOtIds)),
             'daftarTanggal' => $daftarTanggal,
             'matriksAbsensi' => $matriksAbsensi,
             'insentifBerlaku' => $insentifBerlaku,
@@ -210,6 +231,35 @@ class AbsensiController extends Controller
         return back();
     }
 
+    public function tempelSel(
+        TempelSelAbsensiRequest $request,
+        AbsensiRekonsiliasiService $rekonsiliasi,
+    ): RedirectResponse {
+        /** @var list<array{sumber_id: int, karyawan_id: int, tanggal: string}> $items */
+        $items = $request->validated('items');
+        $hasil = $rekonsiliasi->tempelSelKosong($items);
+
+        if ($hasil['disimpan'] === 0) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Tidak ada sel kosong yang diisi (semua sel tujuan sudah terisi).',
+            ]);
+
+            return back();
+        }
+
+        $pesan = $hasil['dilewati'] > 0
+            ? "{$hasil['disimpan']} sel kosong berhasil diisi dari salinan & dikunci ({$hasil['dilewati']} sel sudah terisi dilewati)."
+            : "{$hasil['disimpan']} sel kosong berhasil diisi dari salinan & dikunci.";
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $pesan,
+        ]);
+
+        return back();
+    }
+
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -282,24 +332,27 @@ class AbsensiController extends Controller
         return back();
     }
 
-    public function exportExcel(Request $request): BinaryFileResponse
+    public function exportExcel(Request $request, AbsensiRekonsiliasiService $rekonsiliasi): BinaryFileResponse
     {
         /** @var User $user */
         $user = $request->user();
         $filters = $this->filters($request, $this->departemenTerkunciUntuk($user));
 
-        $query = $this->filteredQuery($filters)
+        $potensiOtMap = $this->hitungPotensiOtBaseQuery($filters, $rekonsiliasi);
+        $potensiOtIds = array_keys(array_filter($potensiOtMap, fn (array $info): bool => $info['potensi_ot']));
+
+        $query = $this->filteredQuery($filters, $potensiOtIds)
             ->with(['karyawan.departemen', 'shift'])
             ->orderByDesc('tanggal')
             ->orderByRaw('LENGTH((SELECT nip FROM karyawans WHERE karyawans.id = absensis.karyawan_id))')
             ->orderBy(Karyawan::query()->select('nip')->whereColumn('karyawans.id', 'absensis.karyawan_id'));
 
-        [, $rekapKaryawan] = $this->bangunMatriksPeriode($filters);
+        [, $rekapKaryawan] = $this->bangunMatriksPeriode($filters, $potensiOtMap, $potensiOtIds);
         $insentifBerlaku = $filters['mode_periode'] === 'periode_21_20';
 
         $nama = 'absensi-karyawan-'.now()->format('Y-m-d').'.xlsx';
 
-        return Excel::download(new AbsensiExport($query, $rekapKaryawan, $insentifBerlaku), $nama);
+        return Excel::download(new AbsensiExport($query, $rekapKaryawan, $insentifBerlaku, $potensiOtMap), $nama);
     }
 
     public function sinkronkan(SinkronkanAbsensiRequest $request, AbsensiRekonsiliasiService $rekonsiliasi): RedirectResponse
@@ -350,6 +403,7 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     potensi_ot: bool,
      *     kategori_insentif: string|null,
      *     mode_periode: string,
      *     periode_bulan: int,
@@ -430,6 +484,7 @@ class AbsensiController extends Controller
             'status' => $status,
             'merek_mesin' => $merek,
             'konflik_cuti' => $request->boolean('konflik_cuti'),
+            'potensi_ot' => $request->boolean('potensi_ot'),
             'kategori_insentif' => $kategoriInsentif,
             'mode_periode' => $modePeriode,
             'periode_bulan' => $periodeBulan,
@@ -475,6 +530,91 @@ class AbsensiController extends Controller
     }
 
     /**
+     * Menghitung informasi potensi OT untuk seluruh baris absensi pada baseQuery
+     * secara batch (tanpa N+1 query).
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<int, array{
+     *     potensi_ot: bool,
+     *     menit_potensi_ot: int,
+     *     tipe_potensi_ot: string|null,
+     *     keterangan_ot: string|null,
+     *     jam_lembur_terjadwal: float
+     * }>
+     */
+    private function hitungPotensiOtBaseQuery(array $filters, AbsensiRekonsiliasiService $rekonsiliasi): array
+    {
+        $rows = $this->baseQuery($filters)
+            ->with('shift:id,nama_shift,jam_mulai,jam_selesai,jam_selesai_jumat')
+            ->get([
+                'id',
+                'karyawan_id',
+                'tanggal',
+                'jam_masuk',
+                'jam_pulang',
+                'durasi_kerja_menit',
+                'shift_id',
+                'status',
+                'menit_terlambat',
+                'menit_pulang_cepat',
+            ]);
+
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $karyawanIds = $rows->pluck('karyawan_id')->unique()->values()->all();
+        $minTanggal = (string) $rows->min(fn (Absensi $a): string => $a->tanggal->toDateString());
+        $maxTanggal = (string) $rows->max(fn (Absensi $a): string => $a->tanggal->toDateString());
+
+        $liburSet = HariLibur::query()
+            ->whereBetween('tanggal', [$minTanggal, $maxTanggal])
+            ->pluck('tanggal')
+            ->map(fn (mixed $t): string => Carbon::parse((string) $t)->toDateString())
+            ->flip();
+
+        $lemburJamMap = [];
+        Lembur::query()
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$minTanggal, $maxTanggal])
+            ->get(['karyawan_id', 'tanggal', 'jam_lembur'])
+            ->each(function (Lembur $l) use (&$lemburJamMap): void {
+                $kunci = $l->karyawan_id.'|'.$l->tanggal->toDateString();
+                $lemburJamMap[$kunci] = ($lemburJamMap[$kunci] ?? 0.0) + (float) $l->jam_lembur;
+            });
+
+        JadwalShift::query()
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$minTanggal, $maxTanggal])
+            ->whereNotNull('jam_lembur')
+            ->where('jam_lembur', '>', 0)
+            ->get(['karyawan_id', 'tanggal', 'jam_lembur'])
+            ->each(function (JadwalShift $j) use (&$lemburJamMap): void {
+                if ($j->karyawan_id === null) {
+                    return;
+                }
+                $kunci = $j->karyawan_id.'|'.$j->tanggal->toDateString();
+                $lemburJamMap[$kunci] = ($lemburJamMap[$kunci] ?? 0.0) + (float) $j->jam_lembur;
+            });
+
+        $hasil = [];
+        foreach ($rows as $row) {
+            /** @var Absensi $row */
+            $tgl = $row->tanggal->toDateString();
+            $kunci = $row->karyawan_id.'|'.$tgl;
+            $hasil[$row->id] = $rekonsiliasi->deteksiPotensiOt(
+                $row,
+                $row->shift,
+                $row->tanggal->isWeekend(),
+                $liburSet->has($tgl),
+                $lemburJamMap[$kunci] ?? 0.0,
+            );
+        }
+
+        return $hasil;
+    }
+
+    /**
      * @param  array{
      *     search: string,
      *     departemen_id: int|null,
@@ -482,6 +622,7 @@ class AbsensiController extends Controller
      *     status: string|null,
      *     merek_mesin: string|null,
      *     konflik_cuti: bool,
+     *     potensi_ot: bool,
      *     kategori_insentif: string|null,
      *     mode_periode: string,
      *     periode_bulan: int,
@@ -489,9 +630,10 @@ class AbsensiController extends Controller
      *     dari: string|null,
      *     sampai: string|null
      * }  $filters
+     * @param  list<int>  $potensiOtIds
      * @return Builder<Absensi>
      */
-    private function filteredQuery(array $filters): Builder
+    private function filteredQuery(array $filters, array $potensiOtIds = []): Builder
     {
         $batasTelat = Absensi::BATAS_TELAT_RINGAN_MENIT;
         $batasPulangCepat = Absensi::BATAS_PULANG_CEPAT_RINGAN_MENIT;
@@ -499,6 +641,7 @@ class AbsensiController extends Controller
         return $this->baseQuery($filters)
             ->when($filters['status'] !== null, fn (Builder $q) => $q->where('status', $filters['status']))
             ->when($filters['konflik_cuti'], fn (Builder $q) => $q->where('konflik_cuti', true))
+            ->when($filters['potensi_ot'], fn (Builder $q) => $q->whereIn('id', $potensiOtIds !== [] ? $potensiOtIds : [0]))
             ->when($filters['kategori_insentif'] === 'terlambat_lt_15', fn (Builder $q) => $q->where('menit_terlambat', '>', 0)->where('menit_terlambat', '<', $batasTelat))
             ->when($filters['kategori_insentif'] === 'terlambat_gte_15', fn (Builder $q) => $q->where('menit_terlambat', '>=', $batasTelat))
             ->when($filters['kategori_insentif'] === 'pulang_cepat_lt_4_jam', fn (Builder $q) => $q->where('menit_pulang_cepat', '>', 0)->where('menit_pulang_cepat', '<', $batasPulangCepat))
@@ -533,13 +676,14 @@ class AbsensiController extends Controller
      *     libur: int,
      *     alpha: int,
      *     konflik_cuti: int,
+     *     potensi_ot: int,
      *     terlambat_lt_15: int,
      *     terlambat_gte_15: int,
      *     pulang_cepat_lt_4_jam: int,
      *     pulang_cepat_gte_4_jam: int
      * }
      */
-    private function ringkasanStatus(array $filters): array
+    private function ringkasanStatus(array $filters, int $jumlahPotensiOt = 0): array
     {
         $base = $this->baseQuery($filters);
         $batasTelat = Absensi::BATAS_TELAT_RINGAN_MENIT;
@@ -575,6 +719,7 @@ class AbsensiController extends Controller
             'libur' => (int) ($counts[StatusAbsensi::Libur->value] ?? 0),
             'alpha' => (int) ($counts[StatusAbsensi::Alpha->value] ?? 0),
             'konflik_cuti' => $konflik,
+            'potensi_ot' => $jumlahPotensiOt,
             'terlambat_lt_15' => (int) ($insentif?->getAttribute('terlambat_lt_15') ?? 0),
             'terlambat_gte_15' => (int) ($insentif?->getAttribute('terlambat_gte_15') ?? 0),
             'pulang_cepat_lt_4_jam' => (int) ($insentif?->getAttribute('pulang_cepat_lt_4_jam') ?? 0),
@@ -605,9 +750,18 @@ class AbsensiController extends Controller
      *     1: list<array<string, mixed>>
      * }
      */
-    private function bangunMatriksPeriode(array $filters): array
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array<int, array{potensi_ot: bool, menit_potensi_ot: int, tipe_potensi_ot: string|null, keterangan_ot: string|null, jam_lembur_terjadwal: float}>  $potensiOtMap
+     * @param  list<int>  $potensiOtIds
+     * @return array{
+     *     0: list<array{tanggal: string, angka: string, hari: string, bulan_singkat: string, is_weekend: bool, is_libur: bool}>,
+     *     1: list<array<string, mixed>>
+     * }
+     */
+    private function bangunMatriksPeriode(array $filters, array $potensiOtMap = [], array $potensiOtIds = []): array
     {
-        $rows = $this->filteredQuery($filters)
+        $rows = $this->filteredQuery($filters, $potensiOtIds)
             ->with([
                 'karyawan.departemen:id,nama_departemen',
                 'shift:id,nama_shift,jam_mulai,jam_selesai,jam_selesai_jumat',
@@ -681,9 +835,9 @@ class AbsensiController extends Controller
             ),
         ));
 
-        // Jika filter status/konflik/insentif aktif, cek keberadaan catatan harian dari
+        // Jika filter status/konflik/insentif/OT aktif, cek keberadaan catatan harian dari
         // baseQuery (tanpa filter status) agar hari kerja yang Hadir tidak dianggap blank.
-        $adaFilterParsial = $filters['status'] !== null || $filters['konflik_cuti'] || $filters['kategori_insentif'] !== null;
+        $adaFilterParsial = $filters['status'] !== null || $filters['konflik_cuti'] || $filters['potensi_ot'] || $filters['kategori_insentif'] !== null;
         $tanggalTerisiPerKaryawan = [];
         if ($adaFilterParsial && $rows->isNotEmpty()) {
             $this->baseQuery($filters)
@@ -696,7 +850,7 @@ class AbsensiController extends Controller
 
         $matriks = array_values($rows
             ->groupBy('karyawan_id')
-            ->map(function (Collection $grup) use ($insentifBerlaku, $hariKerjaWajib, $adaFilterParsial, $tanggalTerisiPerKaryawan): ?array {
+            ->map(function (Collection $grup) use ($insentifBerlaku, $hariKerjaWajib, $adaFilterParsial, $tanggalTerisiPerKaryawan, $potensiOtMap): ?array {
                 /** @var Absensi|null $pertama */
                 $pertama = $grup->first();
                 if (! $pertama || ! $pertama->karyawan) {
@@ -705,10 +859,24 @@ class AbsensiController extends Controller
 
                 $k = $pertama->karyawan;
                 $sel = [];
+                $jumlahPotensiOt = 0;
+                $totalMenitPotensiOt = 0;
 
                 foreach ($grup as $a) {
                     /** @var Absensi $a */
                     $tglRow = $a->tanggal->toDateString();
+                    $infoOt = $potensiOtMap[$a->id] ?? [
+                        'potensi_ot' => false,
+                        'menit_potensi_ot' => 0,
+                        'tipe_potensi_ot' => null,
+                        'keterangan_ot' => null,
+                        'jam_lembur_terjadwal' => 0.0,
+                    ];
+                    if ($infoOt['potensi_ot']) {
+                        $jumlahPotensiOt++;
+                        $totalMenitPotensiOt += (int) $infoOt['menit_potensi_ot'];
+                    }
+
                     $sel[$tglRow] = [
                         'id' => $a->id,
                         'karyawan_id' => $a->karyawan_id,
@@ -731,6 +899,11 @@ class AbsensiController extends Controller
                         'keterangan' => $a->keterangan,
                         'pengajuan_cuti_id' => $a->pengajuan_cuti_id,
                         'jenis_cuti_nama' => $a->pengajuanCuti?->jenisCuti?->nama_jenis,
+                        'potensi_ot' => $infoOt['potensi_ot'],
+                        'menit_potensi_ot' => $infoOt['menit_potensi_ot'],
+                        'tipe_potensi_ot' => $infoOt['tipe_potensi_ot'],
+                        'keterangan_ot' => $infoOt['keterangan_ot'],
+                        'jam_lembur_terjadwal' => $infoOt['jam_lembur_terjadwal'],
                     ];
                 }
 
@@ -804,6 +977,8 @@ class AbsensiController extends Controller
                     'alpha' => $alpha,
                     'hari_kosong' => $hariKosong,
                     'konflik_cuti' => $grup->where('konflik_cuti', true)->count(),
+                    'potensi_ot' => $jumlahPotensiOt,
+                    'total_menit_potensi_ot' => $totalMenitPotensiOt,
                     'total_menit_terlambat' => (int) $grup->sum('menit_terlambat'),
                     'total_menit_pulang_cepat' => (int) $grup->sum('menit_pulang_cepat'),
                     'total_menit_kerja' => (int) $grup->sum('durasi_kerja_menit'),

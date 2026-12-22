@@ -3,6 +3,9 @@ import {
     AlertTriangle,
     Award,
     Check,
+    ClipboardCopy,
+    ClipboardPaste,
+    Clock,
     Copy,
     Download,
     Fingerprint,
@@ -77,6 +80,7 @@ type Summary = {
     libur: number;
     alpha: number;
     konflik_cuti: number;
+    potensi_ot: number;
     terlambat_lt_15: number;
     terlambat_gte_15: number;
     pulang_cepat_lt_4_jam: number;
@@ -90,6 +94,7 @@ type Filters = {
     status: string | null;
     merek_mesin: string | null;
     konflik_cuti: boolean;
+    potensi_ot: boolean;
     kategori_insentif: KategoriInsentifAbsensi | null;
     mode_periode: ModePeriode;
     periode_bulan: number;
@@ -105,6 +110,7 @@ type FilterForm = {
     status: string;
     merek_mesin: string;
     konflik_cuti: boolean;
+    potensi_ot: boolean;
     kategori_insentif: '' | KategoriInsentifAbsensi;
     mode_periode: ModePeriode;
     periode_bulan: number;
@@ -302,6 +308,10 @@ function buatTooltipSel(
         bagian.push('⚠ Konflik: tercatat scan pada tanggal cuti disetujui');
     }
 
+    if (sel.potensi_ot && sel.keterangan_ot) {
+        bagian.push(`⚡ Berkemungkinan OT: ${sel.keterangan_ot}`);
+    }
+
     if (sel.terkunci_manual) {
         bagian.push('🔒 Terkunci manual (tidak berubah saat sinkronisasi ulang)');
     }
@@ -391,6 +401,7 @@ function buatTsvDariPilihan(
         const [rStr, cStr] = kunci.split(':');
         const r = Number(rStr);
         const c = Number(cStr);
+
         if (
             !Number.isNaN(r) &&
             !Number.isNaN(c) &&
@@ -436,11 +447,15 @@ function buatTsvDariPilihan(
                 if (!selTerpilih.has(`${r}:${c}`)) {
                     return '';
                 }
+
                 const sel = baris.sel[daftarTanggal[c].tanggal];
+
                 if (!sel) {
                     return '';
                 }
+
                 const adaJam = Boolean(sel.jam_masuk || sel.jam_pulang);
+
                 if (!adaJam) {
                     return KODE_STATUS[sel.status] ?? sel.status;
                 }
@@ -454,7 +469,9 @@ function buatTsvDariPilihan(
                 if (!selTerpilih.has(`${r}:${c}`)) {
                     return '';
                 }
+
                 const sel = baris.sel[daftarTanggal[c].tanggal];
+
                 if (!sel) {
                     return '';
                 }
@@ -481,6 +498,7 @@ function buatTsvDariPilihan(
             if (!selTerpilih.has(`${r}:${c}`)) {
                 return '';
             }
+
             const col = daftarTanggal[c];
 
             return formatNilaiSelSalin(baris.sel[col.tanggal], format);
@@ -570,6 +588,27 @@ export default function AbsensiIndex() {
     const [formatSalin, setFormatSalin] = useState<FormatSalinMatriks>('jam');
     const [sertakanHeaderSalin, setSertakanHeaderSalin] = useState(true);
     const [baruDisalin, setBaruDisalin] = useState(false);
+
+    // State Papan Klip Internal: Copy sel terisi -> Paste ke sel kosong di matriks
+    type ItemPapanKlipSel = {
+        dr: number;
+        dc: number;
+        sumber_id: number;
+        status: StatusAbsensi;
+        jam_masuk: string | null;
+        jam_pulang: string | null;
+        lintas_hari: boolean;
+    };
+    type PapanKlipSel = {
+        kunciAsal: Set<string>;
+        jumlahBaris: number;
+        jumlahKolom: number;
+        items: ItemPapanKlipSel[];
+    };
+    const [papanKlipSel, setPapanKlipSel] = useState<PapanKlipSel | null>(
+        null,
+    );
+    const [sedangTempel, setSedangTempel] = useState(false);
 
     // State Mode Susun Puzzle (pisah Masuk & Pulang + seret / klik pindah antar kolom)
     type SlotKeping = 'masuk' | 'pulang';
@@ -704,19 +743,241 @@ export default function AbsensiIndex() {
     const ringkasanPilihan = useMemo(() => {
         const barisSet = new Set<number>();
         const kolomSet = new Set<number>();
+        let jumlahTerisi = 0;
+        let jumlahKosong = 0;
 
         for (const kunci of selTerpilih) {
             const [rStr, cStr] = kunci.split(':');
-            barisSet.add(Number(rStr));
-            kolomSet.add(Number(cStr));
+            const r = Number(rStr);
+            const c = Number(cStr);
+            barisSet.add(r);
+            kolomSet.add(c);
+            const baris = matriksAbsensi[r];
+            const col = daftarTanggal[c];
+
+            if (baris && col) {
+                if (baris.sel[col.tanggal]) {
+                    jumlahTerisi++;
+                } else {
+                    jumlahKosong++;
+                }
+            }
         }
 
         return {
             jumlahSel: selTerpilih.size,
             jumlahKaryawan: barisSet.size,
             jumlahHari: kolomSet.size,
+            jumlahTerisi,
+            jumlahKosong,
         };
-    }, [selTerpilih]);
+    }, [selTerpilih, matriksAbsensi, daftarTanggal]);
+
+    const buatPapanKlipDariPilihan = useCallback((): PapanKlipSel | null => {
+        if (selTerpilih.size === 0) {
+            return null;
+        }
+
+        const coords: { r: number; c: number; sel: SelAbsensiMatriks }[] = [];
+
+        for (const kunci of selTerpilih) {
+            const [rStr, cStr] = kunci.split(':');
+            const r = Number(rStr);
+            const c = Number(cStr);
+            const baris = matriksAbsensi[r];
+            const col = daftarTanggal[c];
+
+            if (!baris || !col) {
+                continue;
+            }
+
+            const sel = baris.sel[col.tanggal];
+
+            if (sel) {
+                coords.push({ r, c, sel });
+            }
+        }
+
+        if (coords.length === 0) {
+            return null;
+        }
+
+        const minR = Math.min(...coords.map((item) => item.r));
+        const maxR = Math.max(...coords.map((item) => item.r));
+        const minC = Math.min(...coords.map((item) => item.c));
+        const maxC = Math.max(...coords.map((item) => item.c));
+
+        return {
+            kunciAsal: new Set(coords.map((item) => `${item.r}:${item.c}`)),
+            jumlahBaris: maxR - minR + 1,
+            jumlahKolom: maxC - minC + 1,
+            items: coords.map((item) => ({
+                dr: item.r - minR,
+                dc: item.c - minC,
+                sumber_id: item.sel.id,
+                status: item.sel.status,
+                jam_masuk: item.sel.jam_masuk,
+                jam_pulang: item.sel.jam_pulang,
+                lintas_hari: item.sel.lintas_hari,
+            })),
+        };
+    }, [selTerpilih, matriksAbsensi, daftarTanggal]);
+
+    const salinSelUntukPaste = useCallback(() => {
+        if (!bisaKelola) {
+            return;
+        }
+
+        const hasil = buatPapanKlipDariPilihan();
+
+        if (!hasil) {
+            toast.error(
+                'Pilih minimal 1 sel yang sudah terisi untuk di-copy.',
+            );
+
+            return;
+        }
+
+        setPapanKlipSel(hasil);
+        setSelTerpilih(new Set());
+        setJangkarPilih(null);
+        setSeretState(null);
+
+        if (hasil.items.length === 1) {
+            const satu = hasil.items[0];
+            const kode = KODE_STATUS[satu.status] ?? satu.status;
+            const labelJam =
+                satu.jam_masuk || satu.jam_pulang
+                    ? ` (${satu.jam_masuk ?? '—'}–${satu.jam_pulang ?? '—'})`
+                    : '';
+            toast.success(
+                `Sel ${kode}${labelJam} berhasil di-copy. Pilih sel kosong (·) lalu klik Paste atau tekan Ctrl+V.`,
+            );
+        } else {
+            toast.success(
+                `${hasil.items.length} sel berhasil di-copy. Pilih sel tujuan yang kosong (·) lalu klik Paste atau tekan Ctrl+V.`,
+            );
+        }
+    }, [bisaKelola, buatPapanKlipDariPilihan]);
+
+    const rencanaTempel = useMemo(() => {
+        if (!papanKlipSel || selTerpilih.size === 0) {
+            return {
+                siapTempel: [] as {
+                    sumber_id: number;
+                    karyawan_id: number;
+                    tanggal: string;
+                }[],
+                jumlahDilewati: 0,
+            };
+        }
+
+        const siapTempel: {
+            sumber_id: number;
+            karyawan_id: number;
+            tanggal: string;
+        }[] = [];
+        const kunciTargetDipakai = new Set<string>();
+        let jumlahDilewati = 0;
+
+        const targetCoords: { r: number; c: number }[] = [];
+
+        for (const kunci of selTerpilih) {
+            const [rStr, cStr] = kunci.split(':');
+            const r = Number(rStr);
+            const c = Number(cStr);
+
+            if (
+                !Number.isNaN(r) &&
+                !Number.isNaN(c) &&
+                r >= 0 &&
+                r < matriksAbsensi.length &&
+                c >= 0 &&
+                c < daftarTanggal.length
+            ) {
+                targetCoords.push({ r, c });
+            }
+        }
+
+        if (targetCoords.length === 0) {
+            return { siapTempel, jumlahDilewati };
+        }
+
+        const cobaTambah = (r: number, c: number, sumberId: number) => {
+            if (
+                r < 0 ||
+                r >= matriksAbsensi.length ||
+                c < 0 ||
+                c >= daftarTanggal.length
+            ) {
+                return;
+            }
+
+            const baris = matriksAbsensi[r];
+            const col = daftarTanggal[c];
+            const kunci = `${baris.karyawan_id}|${col.tanggal}`;
+
+            if (kunciTargetDipakai.has(kunci)) {
+                return;
+            }
+
+            if (baris.sel[col.tanggal]) {
+                jumlahDilewati++;
+
+                return;
+            }
+
+            kunciTargetDipakai.add(kunci);
+            siapTempel.push({
+                sumber_id: sumberId,
+                karyawan_id: baris.karyawan_id,
+                tanggal: col.tanggal,
+            });
+        };
+
+        // Kasus 1: 1 sel di-copy -> tempel ke seluruh sel kosong yang sedang dipilih
+        if (papanKlipSel.items.length === 1) {
+            const sumberId = papanKlipSel.items[0].sumber_id;
+
+            for (const { r, c } of targetCoords) {
+                cobaTambah(r, c, sumberId);
+            }
+
+            return { siapTempel, jumlahDilewati };
+        }
+
+        // Kasus 2: Banyak sel di-copy + 1 sel jangkar dipilih -> tempel sesuai pola (dr, dc)
+        if (targetCoords.length === 1) {
+            const { r: anchorR, c: anchorC } = targetCoords[0];
+
+            for (const item of papanKlipSel.items) {
+                cobaTambah(anchorR + item.dr, anchorC + item.dc, item.sumber_id);
+            }
+
+            return { siapTempel, jumlahDilewati };
+        }
+
+        // Kasus 3: Banyak sel di-copy + area target dipilih -> petakan berulang terhadap bounding box
+        const minR = Math.min(...targetCoords.map((t) => t.r));
+        const minC = Math.min(...targetCoords.map((t) => t.c));
+        const petaSumber = new Map<string, number>();
+
+        for (const item of papanKlipSel.items) {
+            petaSumber.set(`${item.dr}:${item.dc}`, item.sumber_id);
+        }
+
+        for (const { r, c } of targetCoords) {
+            const dr = (r - minR) % papanKlipSel.jumlahBaris;
+            const dc = (c - minC) % papanKlipSel.jumlahKolom;
+            const sumberId = petaSumber.get(`${dr}:${dc}`);
+
+            if (sumberId !== undefined) {
+                cobaTambah(r, c, sumberId);
+            }
+        }
+
+        return { siapTempel, jumlahDilewati };
+    }, [papanKlipSel, selTerpilih, matriksAbsensi, daftarTanggal]);
 
     const bersihkanPilihan = useCallback(() => {
         setSelTerpilih(new Set());
@@ -726,12 +987,50 @@ export default function AbsensiIndex() {
 
     const keluarModePilih = useCallback(() => {
         setModePilih(false);
+        setPapanKlipSel(null);
         bersihkanPilihan();
     }, [bersihkanPilihan]);
+
+    const tempelSelSekarang = useCallback(() => {
+        if (!bisaKelola || !papanKlipSel || sedangTempel) {
+            return;
+        }
+
+        if (rencanaTempel.siapTempel.length === 0) {
+            toast.error(
+                rencanaTempel.jumlahDilewati > 0
+                    ? 'Semua sel tujuan yang dipilih sudah terisi. Pilih sel kosong (·) untuk paste.'
+                    : 'Pilih minimal 1 sel kosong (·) terlebih dahulu untuk menempelkan salinan.',
+            );
+
+            return;
+        }
+
+        setSedangTempel(true);
+        router.post(
+            AbsensiController.tempelSel.url(),
+            { items: rencanaTempel.siapTempel },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    bersihkanPilihan();
+                },
+                onFinish: () => {
+                    setSedangTempel(false);
+                },
+            },
+        );
+    }, [bisaKelola, papanKlipSel, sedangTempel, rencanaTempel, bersihkanPilihan]);
 
     const salinPilihanSekarang = useCallback(async () => {
         if (selTerpilih.size === 0) {
             return;
+        }
+
+        const papanInternal = bisaKelola ? buatPapanKlipDariPilihan() : null;
+
+        if (papanInternal) {
+            setPapanKlipSel(papanInternal);
         }
 
         const tsv = buatTsvDariPilihan(
@@ -743,17 +1042,26 @@ export default function AbsensiIndex() {
         );
 
         const ok = await salinKeClipboard(tsv);
+
         if (ok) {
             setBaruDisalin(true);
             toast.success(
-                `${selTerpilih.size} sel absensi tersalin — siap paste (Ctrl+V) ke Excel / Spreadsheet.`,
+                papanInternal
+                    ? `${selTerpilih.size} sel tersalin — siap paste (Ctrl+V) ke Excel maupun ke sel kosong di tabel ini.`
+                    : `${selTerpilih.size} sel absensi tersalin — siap paste (Ctrl+V) ke Excel / Spreadsheet.`,
             );
             window.setTimeout(() => setBaruDisalin(false), 2000);
+        } else if (papanInternal) {
+            toast.success(
+                `${papanInternal.items.length} sel tersalin — pilih sel kosong lalu tekan Ctrl+V / Paste.`,
+            );
         } else {
             toast.error('Gagal menyalin ke clipboard browser.');
         }
     }, [
         selTerpilih,
+        bisaKelola,
+        buatPapanKlipDariPilihan,
         matriksAbsensi,
         daftarTanggal,
         formatSalin,
@@ -794,12 +1102,19 @@ export default function AbsensiIndex() {
                     e.preventDefault();
                     void salinPilihanSekarang();
                 }
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+                if (bisaKelola && papanKlipSel && selTerpilih.size > 0) {
+                    e.preventDefault();
+                    tempelSelSekarang();
+                }
             } else if (e.key === 'Escape') {
                 if (kepingAktif) {
                     setKepingAktif(null);
                     setTargetHoverPuzzle(null);
                 } else if (modePuzzle) {
                     keluarModePuzzle();
+                } else if (papanKlipSel && selTerpilih.size === 0) {
+                    setPapanKlipSel(null);
                 } else {
                     keluarModePilih();
                 }
@@ -814,7 +1129,10 @@ export default function AbsensiIndex() {
         selTerpilih.size,
         modePuzzle,
         kepingAktif,
+        bisaKelola,
+        papanKlipSel,
         salinPilihanSekarang,
+        tempelSelSekarang,
         keluarModePilih,
         keluarModePuzzle,
     ]);
@@ -883,6 +1201,7 @@ export default function AbsensiIndex() {
             } else {
                 basis.add(kunci);
             }
+
             setSelTerpilih(basis);
             setJangkarPilih({ r, c });
             setSeretState({ r, c, basis });
@@ -900,6 +1219,7 @@ export default function AbsensiIndex() {
         }
 
         const awal = new Set(selTerpilih);
+
         if (awal.has(kunci)) {
             awal.delete(kunci);
             setSelTerpilih(awal);
@@ -929,6 +1249,7 @@ export default function AbsensiIndex() {
         }
 
         let semuaTerpilih = daftarTanggal.length > 0;
+
         for (let c = 0; c < daftarTanggal.length; c++) {
             if (!selTerpilih.has(`${r}:${c}`)) {
                 semuaTerpilih = false;
@@ -937,6 +1258,7 @@ export default function AbsensiIndex() {
         }
 
         const next = new Set(selTerpilih);
+
         for (let c = 0; c < daftarTanggal.length; c++) {
             if (semuaTerpilih) {
                 next.delete(`${r}:${c}`);
@@ -944,6 +1266,7 @@ export default function AbsensiIndex() {
                 next.add(`${r}:${c}`);
             }
         }
+
         setSelTerpilih(next);
     };
 
@@ -953,6 +1276,7 @@ export default function AbsensiIndex() {
         }
 
         let semuaTerpilih = matriksAbsensi.length > 0;
+
         for (let r = 0; r < matriksAbsensi.length; r++) {
             if (!selTerpilih.has(`${r}:${c}`)) {
                 semuaTerpilih = false;
@@ -961,6 +1285,7 @@ export default function AbsensiIndex() {
         }
 
         const next = new Set(selTerpilih);
+
         for (let r = 0; r < matriksAbsensi.length; r++) {
             if (semuaTerpilih) {
                 next.delete(`${r}:${c}`);
@@ -968,6 +1293,7 @@ export default function AbsensiIndex() {
                 next.add(`${r}:${c}`);
             }
         }
+
         setSelTerpilih(next);
     };
 
@@ -992,6 +1318,7 @@ export default function AbsensiIndex() {
         status: filters.status ?? '',
         merek_mesin: filters.merek_mesin ?? '',
         konflik_cuti: filters.konflik_cuti ?? false,
+        potensi_ot: filters.potensi_ot ?? false,
         kategori_insentif: filters.kategori_insentif ?? '',
         mode_periode: filters.mode_periode ?? 'bulanan',
         periode_bulan: filters.periode_bulan,
@@ -1040,6 +1367,10 @@ export default function AbsensiIndex() {
 
         if (f.konflik_cuti) {
             params.konflik_cuti = '1';
+        }
+
+        if (f.potensi_ot) {
+            params.potensi_ot = '1';
         }
 
         if (f.kategori_insentif) {
@@ -1098,6 +1429,7 @@ export default function AbsensiIndex() {
             status: '',
             merek_mesin: '',
             konflik_cuti: false,
+            potensi_ot: false,
             kategori_insentif: '',
             mode_periode: 'bulanan',
             periode_bulan: bulan,
@@ -1112,6 +1444,7 @@ export default function AbsensiIndex() {
             ...form,
             status: form.status === status ? '' : status,
             konflik_cuti: false,
+            potensi_ot: false,
             kategori_insentif: '',
         });
     };
@@ -1120,8 +1453,19 @@ export default function AbsensiIndex() {
         applyFilters({
             ...form,
             status: '',
+            potensi_ot: false,
             kategori_insentif: '',
             konflik_cuti: !form.konflik_cuti,
+        });
+    };
+
+    const toggleQuickPotensiOt = () => {
+        applyFilters({
+            ...form,
+            status: '',
+            konflik_cuti: false,
+            kategori_insentif: '',
+            potensi_ot: !form.potensi_ot,
         });
     };
 
@@ -1130,6 +1474,7 @@ export default function AbsensiIndex() {
             ...form,
             status: '',
             konflik_cuti: false,
+            potensi_ot: false,
             kategori_insentif:
                 form.kategori_insentif === kategori ? '' : kategori,
         });
@@ -1198,6 +1543,8 @@ export default function AbsensiIndex() {
             terkunci_manual: row.terkunci_manual ?? false,
             keterangan: row.keterangan,
             log_scan: row.log_scan,
+            potensi_ot: row.potensi_ot,
+            keterangan_ot: row.keterangan_ot,
         });
     };
 
@@ -1226,6 +1573,8 @@ export default function AbsensiIndex() {
             terkunci_manual: sel.terkunci_manual ?? false,
             keterangan: sel.keterangan,
             log_scan: sel.log_scan,
+            potensi_ot: sel.potensi_ot,
+            keterangan_ot: sel.keterangan_ot,
         });
     };
 
@@ -1319,6 +1668,7 @@ export default function AbsensiIndex() {
         form.status !== '' ||
         form.merek_mesin !== '' ||
         form.konflik_cuti ||
+        form.potensi_ot ||
         form.kategori_insentif !== '';
 
     const totalRekapInsentif = matriksAbsensi.reduce(
@@ -1630,6 +1980,7 @@ export default function AbsensiIndex() {
                                             ...form,
                                             status: '',
                                             konflik_cuti: false,
+                                            potensi_ot: false,
                                             kategori_insentif: '',
                                         })
                                     }
@@ -1637,6 +1988,7 @@ export default function AbsensiIndex() {
                                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
                                         !form.status &&
                                             !form.konflik_cuti &&
+                                            !form.potensi_ot &&
                                             !form.kategori_insentif
                                             ? 'border-primary bg-primary text-primary-foreground'
                                             : 'bg-muted/40 text-muted-foreground hover:bg-muted',
@@ -1803,6 +2155,26 @@ export default function AbsensiIndex() {
                                         <span>Konflik Cuti</span>
                                         <span className="font-semibold">
                                             {summary.konflik_cuti}
+                                        </span>
+                                    </button>
+                                )}
+
+                                {summary.potensi_ot > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={toggleQuickPotensiOt}
+                                        title="Filter baris yang berkemungkinan Lembur (OT): hadir di akhir pekan/libur, pulang ≥ 45m lebih lama, atau masuk awal ≥ 45m dengan kelebihan durasi"
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition-colors',
+                                            form.potensi_ot
+                                                ? 'border-violet-600 bg-violet-600 text-white'
+                                                : 'border-violet-300 bg-violet-100 text-violet-900 hover:bg-violet-200 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-200',
+                                        )}
+                                    >
+                                        <Clock className="size-3" />
+                                        <span>Potensi OT</span>
+                                        <span className="font-semibold">
+                                            {summary.potensi_ot}
                                         </span>
                                     </button>
                                 )}
@@ -2089,147 +2461,338 @@ export default function AbsensiIndex() {
                                 )}
 
                                 {(modePilih || selTerpilih.size > 0) && (
-                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-blue-50/80 px-3.5 py-2 text-xs dark:bg-blue-950/35">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <Badge
-                                                variant="secondary"
-                                                className="bg-blue-600 text-white hover:bg-blue-600"
-                                            >
-                                                {ringkasanPilihan.jumlahSel} sel
-                                            </Badge>
-                                            {ringkasanPilihan.jumlahSel > 0 ? (
-                                                <span className="text-blue-950 dark:text-blue-100">
-                                                    <strong>
-                                                        {
-                                                            ringkasanPilihan.jumlahKaryawan
-                                                        }{' '}
-                                                        karyawan
-                                                    </strong>{' '}
-                                                    &times;{' '}
-                                                    <strong>
-                                                        {
-                                                            ringkasanPilihan.jumlahHari
-                                                        }{' '}
-                                                        hari
-                                                    </strong>{' '}
-                                                    terpilih
-                                                </span>
-                                            ) : (
-                                                <span className="text-blue-900/80 dark:text-blue-200/80">
-                                                    Klik atau seret sel (atau
-                                                    klik Nama / Tanggal) untuk
-                                                    memilih area, lalu tekan{' '}
-                                                    <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
-                                                        Ctrl+C
-                                                    </kbd>
-                                                </span>
-                                            )}
-                                        </div>
+                                    <div className="space-y-2 border-b bg-blue-50/80 px-3.5 py-2 text-xs dark:bg-blue-950/35">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="bg-blue-600 text-white hover:bg-blue-600"
+                                                >
+                                                    {ringkasanPilihan.jumlahSel}{' '}
+                                                    sel
+                                                </Badge>
+                                                {ringkasanPilihan.jumlahSel >
+                                                0 ? (
+                                                    <span className="text-blue-950 dark:text-blue-100">
+                                                        <strong>
+                                                            {
+                                                                ringkasanPilihan.jumlahKaryawan
+                                                            }{' '}
+                                                            karyawan
+                                                        </strong>{' '}
+                                                        &times;{' '}
+                                                        <strong>
+                                                            {
+                                                                ringkasanPilihan.jumlahHari
+                                                            }{' '}
+                                                            hari
+                                                        </strong>{' '}
+                                                        terpilih
+                                                        {bisaKelola && (
+                                                            <span className="ml-1 opacity-75">
+                                                                (
+                                                                {
+                                                                    ringkasanPilihan.jumlahTerisi
+                                                                }{' '}
+                                                                terisi,{' '}
+                                                                {
+                                                                    ringkasanPilihan.jumlahKosong
+                                                                }{' '}
+                                                                kosong)
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                ) : papanKlipSel ? (
+                                                    <span className="text-emerald-950 dark:text-emerald-100">
+                                                        Sekarang klik/seret sel{' '}
+                                                        <strong>
+                                                            kosong (&middot;)
+                                                        </strong>{' '}
+                                                        tujuan lalu klik{' '}
+                                                        <strong>Paste</strong>{' '}
+                                                        atau tekan{' '}
+                                                        <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
+                                                            Ctrl+V
+                                                        </kbd>
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-blue-900/80 dark:text-blue-200/80">
+                                                        Klik atau seret sel
+                                                        (atau klik Nama /
+                                                        Tanggal) untuk memilih
+                                                        area, lalu tekan{' '}
+                                                        <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
+                                                            Ctrl+C
+                                                        </kbd>
+                                                    </span>
+                                                )}
+                                            </div>
 
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <NativeSelect
-                                                aria-label="Format salin ke Excel"
-                                                value={formatSalin}
-                                                onChange={(e) =>
-                                                    setFormatSalin(
-                                                        e.target
-                                                            .value as FormatSalinMatriks,
-                                                    )
-                                                }
-                                                className="h-7 w-auto bg-background text-xs"
-                                            >
-                                                <option value="jam">
-                                                    Jam (07:00 - 15:30)
-                                                </option>
-                                                <option value="jam_2_baris_terpisah">
-                                                    Jam 2 Baris Beda Sel (07.00
-                                                    / 15.30)
-                                                </option>
-                                                <option value="jam_2_baris">
-                                                    Jam 2 Baris 1 Sel
-                                                    (Atas/Bawah)
-                                                </option>
-                                                <option value="status">
-                                                    Kode Status (H / T / SK)
-                                                </option>
-                                                <option value="lengkap">
-                                                    Lengkap (H 07:00-15:30)
-                                                </option>
-                                            </NativeSelect>
-
-                                            <label className="flex cursor-pointer items-center gap-1.5 text-blue-950 dark:text-blue-100">
-                                                <Checkbox
-                                                    checked={
-                                                        sertakanHeaderSalin
-                                                    }
-                                                    onCheckedChange={(v) =>
-                                                        setSertakanHeaderSalin(
-                                                            Boolean(v),
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <NativeSelect
+                                                    aria-label="Format salin ke Excel"
+                                                    value={formatSalin}
+                                                    onChange={(e) =>
+                                                        setFormatSalin(
+                                                            e.target
+                                                                .value as FormatSalinMatriks,
                                                         )
                                                     }
-                                                />
-                                                <span>
-                                                    Header Nama &amp; Tanggal
-                                                </span>
-                                            </label>
+                                                    className="h-7 w-auto bg-background text-xs"
+                                                >
+                                                    <option value="jam">
+                                                        Jam (07:00 - 15:30)
+                                                    </option>
+                                                    <option value="jam_2_baris_terpisah">
+                                                        Jam 2 Baris Beda Sel
+                                                        (07.00 / 15.30)
+                                                    </option>
+                                                    <option value="jam_2_baris">
+                                                        Jam 2 Baris 1 Sel
+                                                        (Atas/Bawah)
+                                                    </option>
+                                                    <option value="status">
+                                                        Kode Status (H / T / SK)
+                                                    </option>
+                                                    <option value="lengkap">
+                                                        Lengkap (H 07:00-15:30)
+                                                    </option>
+                                                </NativeSelect>
 
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-7 bg-background text-xs"
-                                                onClick={pilihSemuaMatriks}
-                                            >
-                                                Pilih Semua
-                                            </Button>
+                                                <label className="flex cursor-pointer items-center gap-1.5 text-blue-950 dark:text-blue-100">
+                                                    <Checkbox
+                                                        checked={
+                                                            sertakanHeaderSalin
+                                                        }
+                                                        onCheckedChange={(v) =>
+                                                            setSertakanHeaderSalin(
+                                                                Boolean(v),
+                                                            )
+                                                        }
+                                                    />
+                                                    <span>
+                                                        Header Nama &amp;
+                                                        Tanggal
+                                                    </span>
+                                                </label>
 
-                                            {selTerpilih.size > 0 && (
                                                 <Button
                                                     type="button"
                                                     size="sm"
-                                                    variant="ghost"
-                                                    className="h-7 text-xs"
-                                                    onClick={bersihkanPilihan}
+                                                    variant="outline"
+                                                    className="h-7 bg-background text-xs"
+                                                    onClick={pilihSemuaMatriks}
                                                 >
-                                                    Bersihkan
+                                                    Pilih Semua
                                                 </Button>
-                                            )}
 
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-7 gap-1.5 text-xs"
-                                                disabled={
-                                                    selTerpilih.size === 0
-                                                }
-                                                onClick={() =>
-                                                    void salinPilihanSekarang()
-                                                }
-                                            >
-                                                {baruDisalin ? (
-                                                    <>
-                                                        <Check className="size-3.5" />
-                                                        Tersalin!
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Copy className="size-3.5" />
-                                                        Salin ke Excel
-                                                    </>
+                                                {selTerpilih.size > 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="h-7 text-xs"
+                                                        onClick={
+                                                            bersihkanPilihan
+                                                        }
+                                                    >
+                                                        Bersihkan
+                                                    </Button>
                                                 )}
-                                            </Button>
 
-                                            <Button
-                                                type="button"
-                                                size="icon"
-                                                variant="ghost"
-                                                className="size-7"
-                                                title="Keluar Mode Pilih (Esc)"
-                                                onClick={keluarModePilih}
-                                            >
-                                                <X className="size-3.5" />
-                                            </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="h-7 gap-1.5 text-xs"
+                                                    disabled={
+                                                        selTerpilih.size === 0
+                                                    }
+                                                    onClick={() =>
+                                                        void salinPilihanSekarang()
+                                                    }
+                                                >
+                                                    {baruDisalin ? (
+                                                        <>
+                                                            <Check className="size-3.5" />
+                                                            Tersalin!
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Copy className="size-3.5" />
+                                                            Salin ke Excel
+                                                        </>
+                                                    )}
+                                                </Button>
+
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="size-7"
+                                                    title="Keluar Mode Pilih (Esc)"
+                                                    onClick={keluarModePilih}
+                                                >
+                                                    <X className="size-3.5" />
+                                                </Button>
+                                            </div>
                                         </div>
+
+                                        {bisaKelola && (
+                                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200/80 pt-2 dark:border-blue-800/70">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="font-medium text-blue-950 dark:text-blue-100">
+                                                        Copy &amp; Paste Antar
+                                                        Sel:
+                                                    </span>
+                                                    {papanKlipSel ? (
+                                                        <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                                                            <ClipboardCopy className="size-3 shrink-0" />
+                                                            {papanKlipSel.items
+                                                                .length ===
+                                                            1 ? (
+                                                                <span>
+                                                                    Disalin:{' '}
+                                                                    <strong>
+                                                                        {KODE_STATUS[
+                                                                            papanKlipSel
+                                                                                .items[0]
+                                                                                .status
+                                                                        ] ??
+                                                                            papanKlipSel
+                                                                                .items[0]
+                                                                                .status}
+                                                                    </strong>
+                                                                    {(papanKlipSel
+                                                                        .items[0]
+                                                                        .jam_masuk ||
+                                                                        papanKlipSel
+                                                                            .items[0]
+                                                                            .jam_pulang) &&
+                                                                        ` (${papanKlipSel.items[0].jam_masuk ?? '—'}–${papanKlipSel.items[0].jam_pulang ?? '—'}${papanKlipSel.items[0].lintas_hari ? ' +1' : ''})`}
+                                                                </span>
+                                                            ) : (
+                                                                <span>
+                                                                    Disalin:{' '}
+                                                                    <strong>
+                                                                        {
+                                                                            papanKlipSel
+                                                                                .items
+                                                                                .length
+                                                                        }{' '}
+                                                                        sel
+                                                                    </strong>{' '}
+                                                                    (
+                                                                    {
+                                                                        papanKlipSel.jumlahBaris
+                                                                    }
+                                                                    &times;
+                                                                    {
+                                                                        papanKlipSel.jumlahKolom
+                                                                    }
+                                                                    )
+                                                                </span>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setPapanKlipSel(
+                                                                        null,
+                                                                    )
+                                                                }
+                                                                title="Kosongkan salinan sel"
+                                                                className="ml-0.5 rounded p-0.5 hover:bg-emerald-200/70 dark:hover:bg-emerald-900"
+                                                            >
+                                                                <X className="size-3" />
+                                                            </button>
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[11px] text-blue-900/75 dark:text-blue-200/75">
+                                                            Pilih 1 atau banyak
+                                                            sel terisi &rarr;
+                                                            klik{' '}
+                                                            <strong>
+                                                                Copy Sel
+                                                            </strong>{' '}
+                                                            &rarr; pilih sel
+                                                            kosong (&middot;)
+                                                            &rarr; klik{' '}
+                                                            <strong>
+                                                                Paste
+                                                            </strong>{' '}
+                                                            (sel terisi tidak
+                                                            tertimpa).
+                                                        </span>
+                                                    )}
+                                                    {papanKlipSel &&
+                                                        rencanaTempel.jumlahDilewati >
+                                                            0 && (
+                                                            <span className="text-[11px] text-amber-800 dark:text-amber-300">
+                                                                (
+                                                                {
+                                                                    rencanaTempel.jumlahDilewati
+                                                                }{' '}
+                                                                sel sudah terisi
+                                                                akan dilewati)
+                                                            </span>
+                                                        )}
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 gap-1.5 bg-background text-xs"
+                                                        disabled={
+                                                            ringkasanPilihan.jumlahTerisi ===
+                                                            0
+                                                        }
+                                                        onClick={
+                                                            salinSelUntukPaste
+                                                        }
+                                                    >
+                                                        <ClipboardCopy className="size-3.5" />
+                                                        Copy Sel
+                                                        {ringkasanPilihan.jumlahTerisi >
+                                                            0 &&
+                                                            ` (${ringkasanPilihan.jumlahTerisi})`}
+                                                    </Button>
+
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        className={cn(
+                                                            'h-7 gap-1.5 text-xs',
+                                                            rencanaTempel
+                                                                .siapTempel
+                                                                .length > 0 &&
+                                                                'bg-emerald-600 text-white hover:bg-emerald-700',
+                                                        )}
+                                                        disabled={
+                                                            !papanKlipSel ||
+                                                            rencanaTempel
+                                                                .siapTempel
+                                                                .length === 0 ||
+                                                            sedangTempel
+                                                        }
+                                                        onClick={
+                                                            tempelSelSekarang
+                                                        }
+                                                    >
+                                                        {sedangTempel ? (
+                                                            <Spinner className="size-3.5" />
+                                                        ) : (
+                                                            <ClipboardPaste className="size-3.5" />
+                                                        )}
+                                                        Paste ke Sel Kosong
+                                                        {rencanaTempel
+                                                            .siapTempel.length >
+                                                            0 &&
+                                                            ` (${rencanaTempel.siapTempel.length})`}
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                                 <div
@@ -2338,10 +2901,16 @@ export default function AbsensiIndex() {
                                                     ST
                                                 </th>
                                                 <th
-                                                    className="min-w-9 px-1.5 py-2 text-center font-semibold text-red-700 dark:text-red-400"
+                                                    className="min-w-9 border-r px-1.5 py-2 text-center font-semibold text-red-700 dark:text-red-400"
                                                     title="Total Hari Alpha"
                                                 >
                                                     A
+                                                </th>
+                                                <th
+                                                    className="min-w-9 px-1.5 py-2 text-center font-semibold text-violet-700 dark:text-violet-400"
+                                                    title="Jumlah Hari Berkemungkinan Lembur (Potensi OT)"
+                                                >
+                                                    OT
                                                 </th>
                                             </tr>
                                         </thead>
@@ -2480,6 +3049,7 @@ export default function AbsensiIndex() {
 
                                                                                         return;
                                                                                     }
+
                                                                                     e.dataTransfer.effectAllowed =
                                                                                         'move';
                                                                                     e.dataTransfer.setData(
@@ -2523,9 +3093,11 @@ export default function AbsensiIndex() {
                                                                                     ) {
                                                                                         return;
                                                                                     }
+
                                                                                     e.preventDefault();
                                                                                     e.dataTransfer.dropEffect =
                                                                                         'move';
+
                                                                                     if (
                                                                                         targetHoverPuzzle !==
                                                                                         kunciSlot
@@ -2549,12 +3121,14 @@ export default function AbsensiIndex() {
                                                                                     e,
                                                                                 ) => {
                                                                                     e.preventDefault();
+
                                                                                     if (
                                                                                         !kepingAktif ||
                                                                                         !bolehJadiTarget
                                                                                     ) {
                                                                                         return;
                                                                                     }
+
                                                                                     eksekusiPindahKeping(
                                                                                         kepingAktif,
                                                                                         baris.karyawan_id,
@@ -2719,6 +3293,7 @@ export default function AbsensiIndex() {
                                                                                         ) {
                                                                                             return;
                                                                                         }
+
                                                                                         bukaInputManualPadaSel(
                                                                                             baris,
                                                                                             col.tanggal,
@@ -2745,6 +3320,10 @@ export default function AbsensiIndex() {
                                                                         sel
                                                                             .status
                                                                     ] ?? '?';
+                                                                const adalahSumberSalin =
+                                                                    papanKlipSel?.kunciAsal.has(
+                                                                        `${idx}:${colIdx}`,
+                                                                    ) ?? false;
 
                                                                 return (
                                                                     <td
@@ -2790,6 +3369,7 @@ export default function AbsensiIndex() {
                                                                                 ) {
                                                                                     return;
                                                                                 }
+
                                                                                 bukaEditDariSel(
                                                                                     baris,
                                                                                     sel,
@@ -2810,6 +3390,8 @@ export default function AbsensiIndex() {
                                                                                     'cursor-pointer hover:scale-[1.03] hover:shadow-xs hover:ring-1 hover:ring-primary',
                                                                                 sel.konflik_cuti &&
                                                                                     'border-orange-500 ring-1 ring-orange-500/80',
+                                                                                adalahSumberSalin &&
+                                                                                    'border-dashed border-emerald-600 ring-2 ring-emerald-500/80',
                                                                                 sedangTerpilih &&
                                                                                     'border-blue-600 ring-2 ring-blue-500',
                                                                             )}
@@ -2827,6 +3409,11 @@ export default function AbsensiIndex() {
                                                                                 {sel.lintas_hari && (
                                                                                     <span className="rounded bg-indigo-600/15 px-0.5 text-[8px] font-bold text-indigo-800 dark:bg-indigo-400/20 dark:text-indigo-200">
                                                                                         +1
+                                                                                    </span>
+                                                                                )}
+                                                                                {sel.potensi_ot && (
+                                                                                    <span className="rounded bg-violet-600/15 px-0.5 text-[8px] font-bold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">
+                                                                                        OT
                                                                                     </span>
                                                                                 )}
                                                                             </span>
@@ -2921,8 +3508,25 @@ export default function AbsensiIndex() {
                                                                 baris.sakit_tanpa_surat
                                                             }
                                                         </td>
-                                                        <td className="px-1.5 py-2 text-center font-semibold text-red-700 tabular-nums dark:text-red-400">
+                                                        <td className="border-r px-1.5 py-2 text-center font-semibold text-red-700 tabular-nums dark:text-red-400">
                                                             {baris.alpha}
+                                                        </td>
+                                                        <td
+                                                            className={cn(
+                                                                'px-1.5 py-2 text-center tabular-nums',
+                                                                baris.potensi_ot >
+                                                                    0
+                                                                    ? 'bg-violet-50/70 font-semibold text-violet-800 dark:bg-violet-950/30 dark:text-violet-300'
+                                                                    : 'text-muted-foreground/60',
+                                                            )}
+                                                            title={
+                                                                baris.potensi_ot >
+                                                                0
+                                                                    ? `${baris.potensi_ot} hari berkemungkinan OT${baris.total_menit_potensi_ot > 0 ? ` (estimasi total ${formatDurasi(baris.total_menit_potensi_ot)})` : ''}`
+                                                                    : 'Tidak ada indikasi OT'
+                                                            }
+                                                        >
+                                                            {baris.potensi_ot}
                                                         </td>
                                                     </tr>
                                                     );
@@ -3549,10 +4153,32 @@ export default function AbsensiIndex() {
                                                                     Konflik Cuti
                                                                 </Badge>
                                                             )}
+                                                            {row.potensi_ot && (
+                                                                <Badge
+                                                                    title={
+                                                                        row.keterangan_ot ??
+                                                                        'Berkemungkinan Lembur (OT)'
+                                                                    }
+                                                                    className="gap-1 border-violet-300 bg-violet-100 text-[10px] text-violet-900 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200"
+                                                                >
+                                                                    <Clock className="size-2.5" />
+                                                                    Potensi OT
+                                                                </Badge>
+                                                            )}
                                                         </div>
                                                         {(row.keterangan ||
+                                                            row.keterangan_ot ||
                                                             row.pengajuan_cuti) && (
                                                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                                                                {row.potensi_ot &&
+                                                                    row.keterangan_ot && (
+                                                                        <span className="font-medium text-violet-800 dark:text-violet-300">
+                                                                            OT:{' '}
+                                                                            {
+                                                                                row.keterangan_ot
+                                                                            }
+                                                                        </span>
+                                                                    )}
                                                                 {row.keterangan && (
                                                                     <span>
                                                                         {

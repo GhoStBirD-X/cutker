@@ -353,6 +353,11 @@ export type Absensi = {
     menit_terlambat: number;
     menit_pulang_cepat: number;
     keterangan: string | null;
+    potensi_ot?: boolean;
+    menit_potensi_ot?: number;
+    tipe_potensi_ot?: TipePotensiOt | null;
+    keterangan_ot?: string | null;
+    jam_lembur_terjadwal?: number;
     karyawan?: Karyawan;
     shift?: Shift | null;
     pengajuan_cuti?: {
@@ -396,6 +401,15 @@ export type PemetaanAbsensiKaryawan = {
     dibuat_oleh?: { id: number; name: string } | null;
 };
 
+export type TipePotensiOt =
+    | 'akhir_pekan'
+    | 'hari_libur'
+    | 'pulang_lebih'
+    | 'masuk_awal'
+    | 'masuk_dan_pulang'
+    | 'durasi_panjang'
+    | 'terjadwal';
+
 export type KategoriInsentifAbsensi =
     | 'terlambat_lt_15'
     | 'terlambat_gte_15'
@@ -424,6 +438,8 @@ export type RekapAbsensiKaryawan = {
     alpha: number;
     hari_kosong: number;
     konflik_cuti: number;
+    potensi_ot: number;
+    total_menit_potensi_ot: number;
     total_menit_terlambat: number;
     total_menit_pulang_cepat: number;
     total_menit_kerja: number;
@@ -467,6 +483,11 @@ export type SelAbsensiMatriks = {
     keterangan: string | null;
     pengajuan_cuti_id: number | null;
     jenis_cuti_nama: string | null;
+    potensi_ot: boolean;
+    menit_potensi_ot: number;
+    tipe_potensi_ot: TipePotensiOt | null;
+    keterangan_ot: string | null;
+    jam_lembur_terjadwal: number;
 };
 
 export type BarisMatriksAbsensi = RekapAbsensiKaryawan & {

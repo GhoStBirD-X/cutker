@@ -3,6 +3,7 @@ import {
     ArrowLeft,
     ArrowLeftRight,
     ArrowUpDown,
+    Clock,
     Lock,
     Pencil,
     PlusCircle,
@@ -47,6 +48,8 @@ export type EditableAbsensi = {
     terkunci_manual?: boolean;
     keterangan: string | null;
     log_scan?: string[] | null;
+    potensi_ot?: boolean;
+    keterangan_ot?: string | null;
 };
 
 type OpsiItem = { value: string; label: string };
@@ -318,6 +321,20 @@ export function AbsensiEditDialog({
                                         required
                                     />
                                     <InputError message={form.errors.tanggal} />
+                                </div>
+                            </div>
+                        )}
+
+                        {item.potensi_ot && item.keterangan_ot && (
+                            <div className="flex items-start gap-2 rounded-md border border-violet-300/80 bg-violet-50/80 px-3 py-2 text-xs text-violet-950 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200">
+                                <Clock className="mt-0.5 size-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
+                                <div>
+                                    <div className="font-semibold">
+                                        Berkemungkinan Lembur (OT)
+                                    </div>
+                                    <div className="text-[11px] opacity-90">
+                                        {item.keterangan_ot}
+                                    </div>
                                 </div>
                             </div>
                         )}

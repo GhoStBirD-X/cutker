@@ -29,9 +29,11 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
 
     /**
      * @param  Builder<Absensi>  $query
+     * @param  array<int, array{potensi_ot: bool, menit_potensi_ot: int, tipe_potensi_ot: string|null, keterangan_ot: string|null, jam_lembur_terjadwal: float}>  $potensiOtMap
      */
     public function __construct(
         protected Builder $query,
+        protected array $potensiOtMap = [],
     ) {}
 
     public function title(): string
@@ -64,6 +66,7 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
             'Status',
             'Merek Mesin',
             'Keterangan',
+            'Potensi OT',
         ];
     }
 
@@ -92,6 +95,11 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
 
         $kategoriInsentif = $absensi->labelKategoriInsentif();
 
+        $infoOt = $this->potensiOtMap[$absensi->id] ?? null;
+        $labelOt = ($infoOt !== null && $infoOt['potensi_ot'])
+            ? (string) ($infoOt['keterangan_ot'] ?? 'Berkemungkinan OT')
+            : '-';
+
         return [
             $absensi->tanggal->toDateString(),
             $absensi->karyawan->nip,
@@ -107,6 +115,7 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
             $absensi->status->label(),
             $absensi->merek_mesin->label(),
             $absensi->keterangan ?? '-',
+            $labelOt,
         ];
     }
 
@@ -114,8 +123,8 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
     {
         $highestRow = $sheet->getHighestRow();
 
-        ExcelStyler::header($sheet, 'A1:N1');
-        ExcelStyler::border($sheet, "A1:N{$highestRow}");
+        ExcelStyler::header($sheet, 'A1:O1');
+        ExcelStyler::border($sheet, "A1:O{$highestRow}");
 
         $sheet->getStyle("G2:I{$highestRow}")
             ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -125,7 +134,7 @@ class AbsensiDetailHarianSheet implements FromQuery, ShouldAutoSize, WithHeading
             ExcelStyler::tandaiSel($sheet, self::KOLOM_STATUS.$baris, $warna['fill'], $warna['teks']);
         }
 
-        $sheet->setAutoFilter('A1:N1');
+        $sheet->setAutoFilter('A1:O1');
         $sheet->freezePane('A2');
 
         return null;

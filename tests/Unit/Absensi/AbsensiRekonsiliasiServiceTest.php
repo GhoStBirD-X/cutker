@@ -1142,6 +1142,126 @@ class AbsensiRekonsiliasiServiceTest extends TestCase
         $this->assertSame(StatusAbsensi::ScanTidakLengkap->value, $bJum['status']);
     }
 
+    public function test_rekonsiliasi_dan_sinkronkan_rentang_membuat_baris_cuti_disetujui_meski_tanpa_jadwal_shift(): void
+    {
+        $jenisCuti = JenisCuti::factory()->create(['nama_jenis' => 'Cuti Tahunan']);
+        $karyawan = Karyawan::factory()->create(['nip' => 'K-0091', 'nama' => 'Siti Cuti Baru']);
+
+        // Hari libur pada Selasa 2026-12-08
+        HariLibur::factory()->create(['tanggal' => '2026-12-08', 'keterangan' => 'Libur Nasional']);
+
+        // Cuti disetujui Jum 04 Des s.d. Sel 08 Des TANPA JadwalShift (karena ApprovalService menghapus JadwalShift!)
+        $cuti = PengajuanCuti::factory()->create([
+            'karyawan_id' => $karyawan->id,
+            'jenis_cuti_id' => $jenisCuti->id,
+            'tanggal_mulai' => '2026-12-04',
+            'tanggal_selesai' => '2026-12-08',
+            'status' => StatusPengajuan::Disetujui,
+        ]);
+
+        // Sinkronkan rentang meski tabel absensis masih kosong total
+        $jumlah = $this->service->sinkronkanRentang(Carbon::parse('2026-12-01'), Carbon::parse('2026-12-31'));
+
+        // Hanya hari kerja (Jum 04 Des & Sen 07 Des) yang dibuat; Sab 05, Min 06, & Hari Libur Sel 08 dilewati
+        $this->assertSame(2, $jumlah);
+
+        $rows = Absensi::query()
+            ->where('karyawan_id', $karyawan->id)
+            ->orderBy('tanggal')
+            ->get()
+            ->keyBy(fn (Absensi $a): string => $a->tanggal->toDateString());
+
+        $this->assertSame(['2026-12-04', '2026-12-07'], $rows->keys()->all());
+        $this->assertSame(StatusAbsensi::Cuti, $rows['2026-12-04']->status);
+        $this->assertSame($cuti->id, $rows['2026-12-04']->pengajuan_cuti_id);
+        $this->assertSame('Cuti Tahunan', $rows['2026-12-04']->keterangan);
+        $this->assertSame(StatusAbsensi::Cuti, $rows['2026-12-07']->status);
+
+        // Jika cuti dibatalkan, baris cuti otomatis (tanpa jadwal & tanpa scan) ikut dibersihkan
+        $cuti->update(['status' => StatusPengajuan::Dibatalkan]);
+        $this->assertDatabaseCount('absensis', 0);
+    }
+
+    public function test_deteksi_potensi_ot_membedakan_hadir_normal_geser_jam_ot_pulang_ot_masuk_awal_dan_akhir_pekan(): void
+    {
+        $shiftPagi = Shift::factory()->create([
+            'nama_shift' => 'Pagi',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '15:30',
+        ]);
+        $shiftMalam = Shift::factory()->create([
+            'nama_shift' => 'Malam',
+            'jam_mulai' => '23:00',
+            'jam_selesai' => '07:30',
+        ]);
+        $karyawan = Karyawan::factory()->create();
+
+        // 1. Normal hari kerja (pulang +5m) -> bukan potensi OT
+        $normal = Absensi::factory()->make([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-01',
+            'jam_masuk' => '2026-12-01 06:55:00',
+            'jam_pulang' => '2026-12-01 15:35:00',
+            'durasi_kerja_menit' => 520,
+            'menit_terlambat' => 0,
+        ]);
+        $this->assertFalse($this->service->deteksiPotensiOt($normal, $shiftPagi, false, false)['potensi_ot']);
+
+        // 2. Geser jam (05:30 - 14:30, durasi 540m vs 510m = +30m < 45m) -> bukan potensi OT
+        $geserJam = Absensi::factory()->make([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-02',
+            'jam_masuk' => '2026-12-02 05:30:00',
+            'jam_pulang' => '2026-12-02 14:30:00',
+            'durasi_kerja_menit' => 540,
+            'menit_terlambat' => 0,
+        ]);
+        $this->assertFalse($this->service->deteksiPotensiOt($geserJam, $shiftPagi, false, false)['potensi_ot']);
+
+        // 3. Pulang lembur Shift 1 (+2j 05m = 125m) -> potensi OT pulang_lebih
+        $otPulang = Absensi::factory()->make([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'jam_masuk' => '2026-12-03 06:55:00',
+            'jam_pulang' => '2026-12-03 17:35:00',
+            'durasi_kerja_menit' => 640,
+            'menit_terlambat' => 0,
+        ]);
+        $hasilPulang = $this->service->deteksiPotensiOt($otPulang, $shiftPagi, false, false, 2.0);
+        $this->assertTrue($hasilPulang['potensi_ot']);
+        $this->assertSame('pulang_lebih', $hasilPulang['tipe_potensi_ot']);
+        $this->assertSame(125, $hasilPulang['menit_potensi_ot']);
+        $this->assertStringContainsString('OT terjadwal 2 jam', (string) $hasilPulang['keterangan_ot']);
+
+        // 4. Masuk awal OT Shift 3 (18:47 -> 07:01 +1, durasi 734m vs 510m = +224m) -> potensi OT masuk_awal
+        $otMasukAwal = Absensi::factory()->make([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-03',
+            'jam_masuk' => '2026-12-03 18:47:00',
+            'jam_pulang' => '2026-12-04 07:01:00',
+            'durasi_kerja_menit' => 734,
+            'menit_terlambat' => 0,
+        ]);
+        $hasilMasukAwal = $this->service->deteksiPotensiOt($otMasukAwal, $shiftMalam, false, false);
+        $this->assertTrue($hasilMasukAwal['potensi_ot']);
+        $this->assertSame('masuk_awal', $hasilMasukAwal['tipe_potensi_ot']);
+        $this->assertSame(224, $hasilMasukAwal['menit_potensi_ot']);
+        $this->assertStringContainsString('Belum ada data lembur', (string) $hasilMasukAwal['keterangan_ot']);
+
+        // 5. Hadir di akhir pekan (Sabtu 2026-12-05) -> potensi OT akhir_pekan
+        $otSabtu = Absensi::factory()->make([
+            'karyawan_id' => $karyawan->id,
+            'tanggal' => '2026-12-05',
+            'jam_masuk' => '2026-12-05 07:00:00',
+            'jam_pulang' => '2026-12-05 15:30:00',
+            'durasi_kerja_menit' => 510,
+        ]);
+        $hasilSabtu = $this->service->deteksiPotensiOt($otSabtu, $shiftPagi, true, false);
+        $this->assertTrue($hasilSabtu['potensi_ot']);
+        $this->assertSame('akhir_pekan', $hasilSabtu['tipe_potensi_ot']);
+        $this->assertSame(510, $hasilSabtu['menit_potensi_ot']);
+    }
+
     /**
      * @return array{karyawan: Karyawan, sumber_cocok: string, record: array<string, mixed>}
      */

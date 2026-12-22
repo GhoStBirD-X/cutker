@@ -53,6 +53,7 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
             'Poin Insentif',
             'Insentif (Rp)',
             'Keterangan Insentif',
+            'Potensi OT (Hari)',
         ];
     }
 
@@ -86,6 +87,7 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
                 (int) ($baris['poin_insentif'] ?? 0),
                 $this->insentifBerlaku ? (int) ($baris['insentif_nominal'] ?? 0) : '-',
                 (string) ($baris['insentif_alasan'] ?? '-'),
+                (int) ($baris['potensi_ot'] ?? 0),
             ];
         }
 
@@ -96,11 +98,13 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
     {
         $highestRow = max(1, $sheet->getHighestRow());
 
-        ExcelStyler::header($sheet, 'A1:U1');
-        ExcelStyler::border($sheet, "A1:U{$highestRow}");
+        ExcelStyler::header($sheet, 'A1:V1');
+        ExcelStyler::border($sheet, "A1:V{$highestRow}");
 
         if ($highestRow >= 2) {
             $sheet->getStyle("E2:S{$highestRow}")
+                ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("V2:V{$highestRow}")
                 ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             if ($this->insentifBerlaku) {
                 $sheet->getStyle("T2:T{$highestRow}")
@@ -144,7 +148,7 @@ class AbsensiRekapInsentifSheet implements FromArray, ShouldAutoSize, WithHeadin
             }
         }
 
-        $sheet->setAutoFilter('A1:U1');
+        $sheet->setAutoFilter('A1:V1');
         $sheet->freezePane('E2');
 
         return null;

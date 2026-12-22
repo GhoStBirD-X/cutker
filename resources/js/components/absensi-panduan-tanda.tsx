@@ -125,6 +125,15 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                             </span>
                         </span>
                         <span
+                            className="inline-flex items-center gap-1 rounded border border-violet-300 bg-violet-50 px-1.5 py-0.5 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+                            title="Berkemungkinan Lembur (OT): hadir di akhir pekan/hari libur, pulang ≥ 45 menit setelah jam selesai shift, masuk awal ≥ 45 menit dengan kelebihan durasi, atau durasi kerja ≥ 9,5 jam."
+                        >
+                            <strong className="font-bold">OT</strong>
+                            <span className="hidden opacity-85 sm:inline">
+                                Potensi OT
+                            </span>
+                        </span>
+                        <span
                             className="inline-flex items-center gap-1 rounded border border-orange-400 bg-orange-50 px-1.5 py-0.5 text-orange-900 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-200"
                             title="Karyawan tercatat scan hadir padahal memiliki cuti disetujui pada tanggal tersebut."
                         >
@@ -241,6 +250,31 @@ export function AbsensiPanduanTanda({ bisaKelola }: { bisaKelola: boolean }) {
                                             juga mengenali shift aktualnya agar
                                             tidak salah dianggap Shift 1 lupa
                                             absen.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-2.5 rounded-md border bg-background p-2">
+                                    <span className="mt-0.5 inline-flex shrink-0 items-center rounded border border-violet-300 bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-200">
+                                        OT
+                                    </span>
+                                    <div>
+                                        <div className="font-medium">
+                                            Berkemungkinan Lembur (Potensi OT)
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Muncul jika karyawan hadir pada{' '}
+                                            <strong>
+                                                akhir pekan / hari libur
+                                            </strong>
+                                            , pulang &ge; 45 menit lebih lama
+                                            dari jam selesai shift, masuk awal
+                                            &ge; 45 menit dengan kelebihan
+                                            durasi kerja (bukan geser jam), atau
+                                            durasi kerja &ge; 9,5 jam tanpa
+                                            shift. Arahkan kursor ke sel untuk
+                                            melihat estimasi durasi &amp; status
+                                            penugasan lembur di sistem.
                                         </p>
                                     </div>
                                 </div>

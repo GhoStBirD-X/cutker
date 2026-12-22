@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Enums\StatusPengajuan;
 use App\Models\Absensi;
 use App\Models\PengajuanCuti;
 use App\Services\Absensi\AbsensiRekonsiliasiService;
@@ -46,14 +47,29 @@ class PengajuanCutiObserver
             }
         }
 
-        DB::afterCommit(function () use ($karyawanId, $tanggalMulai, $tanggalSelesai): void {
-            $adaAbsensi = Absensi::query()
-                ->where('karyawan_id', $karyawanId)
-                ->whereBetween('tanggal', [$tanggalMulai->toDateString(), $tanggalSelesai->toDateString()])
-                ->exists();
+        $status = $pengajuan->status;
 
-            if (! $adaAbsensi) {
-                return;
+        DB::afterCommit(function () use ($karyawanId, $tanggalMulai, $tanggalSelesai, $status): void {
+            if ($status === StatusPengajuan::Disetujui) {
+                $adaAbsensiDiPeriode = Absensi::query()
+                    ->whereBetween('tanggal', [
+                        $tanggalMulai->copy()->subDays(31)->toDateString(),
+                        $tanggalSelesai->copy()->addDays(31)->toDateString(),
+                    ])
+                    ->exists();
+
+                if (! $adaAbsensiDiPeriode) {
+                    return;
+                }
+            } else {
+                $adaAbsensi = Absensi::query()
+                    ->where('karyawan_id', $karyawanId)
+                    ->whereBetween('tanggal', [$tanggalMulai->toDateString(), $tanggalSelesai->toDateString()])
+                    ->exists();
+
+                if (! $adaAbsensi) {
+                    return;
+                }
             }
 
             $this->rekonsiliasiService->sinkronkanUntukKaryawanPadaRentang(

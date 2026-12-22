@@ -21,6 +21,12 @@ use RuntimeException;
 
 class AbsensiRekonsiliasiService
 {
+    /** Ambang minimum kelebihan jam kerja (menit) untuk menandai baris berkemungkinan OT (15m istirahat + 30m lembur). */
+    public const BATAS_POTENSI_OT_MENIT = 45;
+
+    /** Durasi kerja minimum (menit) pada hari kerja tanpa shift acuan untuk dianggap berkemungkinan OT (9,5 jam). */
+    public const BATAS_DURASI_POTENSI_OT_TANPA_SHIFT_MENIT = 570;
+
     public function __construct(
         protected ?PenalarSesiAbsensi $penalarSesi = null,
     ) {
@@ -189,8 +195,64 @@ class AbsensiRekonsiliasiService
             }
         }
 
+        // Sertakan juga slot cuti disetujui yang mungkin tidak memiliki JadwalShift
+        // (ApprovalService::setujuiFinal menghapus JadwalShift saat cuti disetujui,
+        // atau karyawan non-shift memang tidak dibuatkan jadwal shift).
+        $cutiDisetujuiQuery = PengajuanCuti::query()
+            ->with(['karyawan.departemen', 'jenisCuti:id,nama_jenis'])
+            ->where('status', StatusPengajuan::Disetujui)
+            ->whereDate('tanggal_mulai', '<=', $periodeSelesai)
+            ->whereDate('tanggal_selesai', '>=', $periodeMulai);
+
+        if ($sertakanAlphaDanCuti) {
+            $cutiDisetujuiQuery->whereHas('karyawan', fn ($q) => $q->where('status', StatusKaryawan::Aktif)->orWhereIn('id', $karyawanIds));
+        } else {
+            $cutiDisetujuiQuery->whereIn('karyawan_id', $karyawanIds);
+        }
+
+        $cutiDisetujuiPeriode = $cutiDisetujuiQuery->get();
+        foreach ($cutiDisetujuiPeriode as $cutiAktif) {
+            if ($cutiAktif->karyawan !== null && ! isset($semuaKaryawanTerlibat[$cutiAktif->karyawan_id])) {
+                $semuaKaryawanTerlibat[$cutiAktif->karyawan_id] = $cutiAktif->karyawan;
+            }
+        }
+
+        $semuaKaryawanIds = array_keys($semuaKaryawanTerlibat);
+
         // Muat PengajuanCuti & HariLibur mencakup H-1 agar baris Shift Malam pra-periode juga akurat
         [$cutiMap, $liburMap] = $this->muatKonteksCutiDanLibur($semuaKaryawanIds, $awalQuery, $periodeSelesai);
+
+        $batasAwalPeriode = Carbon::parse($periodeMulai);
+        $batasAkhirPeriode = Carbon::parse($periodeSelesai);
+        foreach ($cutiDisetujuiPeriode as $cutiAktif) {
+            $kid = $cutiAktif->karyawan_id;
+            $cursor = $cutiAktif->tanggal_mulai->greaterThan($batasAwalPeriode)
+                ? $cutiAktif->tanggal_mulai->copy()
+                : $batasAwalPeriode->copy();
+            $akhir = $cutiAktif->tanggal_selesai->lessThan($batasAkhirPeriode)
+                ? $cutiAktif->tanggal_selesai->copy()
+                : $batasAkhirPeriode->copy();
+
+            while ($cursor->lessThanOrEqualTo($akhir)) {
+                $tgl = $cursor->toDateString();
+                if (
+                    ! isset($harian[$kid][$tgl])
+                    && ((! $cursor->isWeekend() && ! isset($liburMap[$tgl])) || isset($jadwalMap[$kid][$tgl]))
+                ) {
+                    $harian[$kid][$tgl] = [
+                        'pin_mesin' => $cutiAktif->karyawan?->pin_absensi,
+                        'nama_di_mesin' => null,
+                        'sumber_cocok' => 'cuti_disetujui',
+                        'jam_masuk' => null,
+                        'jam_pulang' => null,
+                        'log_scan' => [],
+                        'catatan_agregasi' => null,
+                        'shift_terdeteksi' => null,
+                    ];
+                }
+                $cursor = $cursor->addDay();
+            }
+        }
 
         // Evaluasi status tiap (karyawan_id, tanggal)
         $rows = [];
@@ -954,7 +1016,8 @@ class AbsensiRekonsiliasiService
     /**
      * Sinkronkan ulang baris `absensis` milik 1 karyawan pada rentang tanggal
      * tertentu (dipanggil otomatis dari PengajuanCutiObserver ketika status cuti
-     * berubah menjadi Disetujui/Dibatalkan/Ditolak).
+     * berubah menjadi Disetujui/Dibatalkan/Ditolak), termasuk membuat baris Cuti
+     * baru bila karyawan belum memiliki baris absensi pada tanggal cutinya.
      */
     public function sinkronkanUntukKaryawanPadaRentang(int $karyawanId, CarbonInterface $mulai, CarbonInterface $selesai): int
     {
@@ -964,34 +1027,47 @@ class AbsensiRekonsiliasiService
             ->whereBetween('tanggal', [$mulai->toDateString(), $selesai->toDateString()])
             ->get();
 
-        if ($absensis->isEmpty()) {
-            return 0;
-        }
-
-        return $this->sinkronkanKoleksiAbsensi($absensis, [$karyawanId], $mulai->toDateString(), $selesai->toDateString(), false);
+        return $this->sinkronkanKoleksiAbsensi($absensis, [$karyawanId], $mulai->toDateString(), $selesai->toDateString(), false, true);
     }
 
     /**
      * Sinkronkan ulang seluruh baris `absensis` dalam rentang tanggal (tombol
      * "Sinkronkan Ulang Cuti & Shift" di halaman Absensi), termasuk menalar
-     * ulang seluruh `log_scan` lintas sumber/bulan sebagai satu rangkaian utuh.
+     * ulang seluruh `log_scan` lintas sumber/bulan sebagai satu rangkaian utuh
+     * serta menambahkan baris Cuti untuk pengajuan cuti disetujui yang belum ada
+     * di tabel absensi (mis. karena JadwalShift dihapus saat approval final).
      */
     public function sinkronkanRentang(CarbonInterface $mulai, CarbonInterface $selesai, ?int $departemenId = null): int
     {
+        $mulaiStr = $mulai->toDateString();
+        $selesaiStr = $selesai->toDateString();
+
         $absensis = Absensi::query()
             ->with('importAbsensi:id,toleransi_terlambat_menit')
-            ->whereBetween('tanggal', [$mulai->toDateString(), $selesai->toDateString()])
+            ->whereBetween('tanggal', [$mulaiStr, $selesaiStr])
             ->when($departemenId, fn ($q) => $q->whereHas('karyawan', fn ($k) => $k->where('departemen_id', $departemenId)))
             ->get();
 
-        if ($absensis->isEmpty()) {
+        $karyawanIdsDariAbsensi = $absensis->pluck('karyawan_id')->map(fn (mixed $id): int => (int) $id)->unique()->all();
+
+        $karyawanIdsDariCuti = PengajuanCuti::query()
+            ->where('status', StatusPengajuan::Disetujui)
+            ->whereDate('tanggal_mulai', '<=', $selesaiStr)
+            ->whereDate('tanggal_selesai', '>=', $mulaiStr)
+            ->when($departemenId, fn ($q) => $q->whereHas('karyawan', fn ($k) => $k->where('departemen_id', $departemenId)))
+            ->pluck('karyawan_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->all();
+
+        /** @var list<int> $karyawanIds */
+        $karyawanIds = array_values(array_unique(array_merge($karyawanIdsDariAbsensi, $karyawanIdsDariCuti)));
+
+        if ($karyawanIds === []) {
             return 0;
         }
 
-        /** @var list<int> $karyawanIds */
-        $karyawanIds = array_values(array_map('intval', $absensis->pluck('karyawan_id')->unique()->all()));
-
-        return $this->sinkronkanKoleksiAbsensi($absensis, $karyawanIds, $mulai->toDateString(), $selesai->toDateString(), true);
+        return $this->sinkronkanKoleksiAbsensi($absensis, $karyawanIds, $mulaiStr, $selesaiStr, true, true);
     }
 
     /**
@@ -1004,6 +1080,7 @@ class AbsensiRekonsiliasiService
         string $mulai,
         string $selesai,
         bool $nalarUlangLintasSumber = false,
+        bool $buatBarisCutiKosong = false,
     ): int {
         /** @var Collection<int, Shift> $katalogShift */
         $katalogShift = Shift::query()->orderBy('jam_mulai')->get();
@@ -1108,6 +1185,23 @@ class AbsensiRekonsiliasiService
                 continue;
             }
 
+            // Jika baris Cuti dibuat otomatis oleh sinkronisasi (bukan dari import mesin &
+            // tanpa jadwal shift) lalu pengajuan cutinya dibatalkan/ditolak, hapus barisnya
+            // agar tidak meninggalkan Alpha palsu.
+            if (
+                $absensi->import_absensi_id === null
+                && $absensi->jam_masuk === null
+                && $absensi->jam_pulang === null
+                && $absensi->status === StatusAbsensi::Cuti
+                && $jadwal === null
+                && ($cuti === null || $cuti->status !== StatusPengajuan::Disetujui)
+            ) {
+                $absensi->delete();
+                $diperbarui++;
+
+                continue;
+            }
+
             $jamMasuk = $absensi->jam_masuk;
             $jamPulang = $absensi->jam_pulang;
             $shiftDariKonteksSekitar = null;
@@ -1175,7 +1269,379 @@ class AbsensiRekonsiliasiService
             }
         }
 
+        if ($buatBarisCutiKosong && $karyawanIds !== []) {
+            $diperbarui += $this->buatBarisCutiDisetujuiYangBelumAda(
+                $karyawanIds,
+                $mulai,
+                $selesai,
+                $jadwalMap,
+                $cutiMap,
+                $liburMap,
+            );
+        }
+
         return $diperbarui;
+    }
+
+    /**
+     * Membuat baris `absensis` berstatus `Cuti` untuk setiap tanggal hari kerja pada
+     * pengajuan cuti berstatus Disetujui yang belum memiliki baris absensi (misalnya
+     * karena karyawan tidak melakukan scan dan JadwalShift dihapus saat approval final).
+     *
+     * @param  list<int>  $karyawanIds
+     * @param  array<int, array<string, JadwalShift>>  $jadwalMap
+     * @param  array<int, array<string, list<PengajuanCuti>>>  $cutiMap
+     * @param  array<string, HariLibur>  $liburMap
+     */
+    private function buatBarisCutiDisetujuiYangBelumAda(
+        array $karyawanIds,
+        string $mulai,
+        string $selesai,
+        array $jadwalMap,
+        array $cutiMap,
+        array $liburMap,
+    ): int {
+        $sudahAda = [];
+        Absensi::query()
+            ->whereIn('karyawan_id', $karyawanIds)
+            ->whereBetween('tanggal', [$mulai, $selesai])
+            ->get(['karyawan_id', 'tanggal'])
+            ->each(function (Absensi $a) use (&$sudahAda): void {
+                $sudahAda[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = true;
+            });
+
+        $karyawanMap = Karyawan::query()
+            ->whereIn('id', $karyawanIds)
+            ->get(['id', 'pin_absensi', 'nama'])
+            ->keyBy('id');
+
+        $dibuat = 0;
+
+        foreach ($cutiMap as $karyawanId => $perTanggal) {
+            /** @var Karyawan|null $karyawan */
+            $karyawan = $karyawanMap->get($karyawanId);
+            if ($karyawan === null) {
+                continue;
+            }
+
+            foreach ($perTanggal as $tgl => $daftarCuti) {
+                if ($tgl < $mulai || $tgl > $selesai) {
+                    continue;
+                }
+
+                $kunci = $karyawanId.'|'.$tgl;
+                if (isset($sudahAda[$kunci])) {
+                    continue;
+                }
+
+                $cuti = $this->pilihCutiRelevan($daftarCuti);
+                if ($cuti === null || $cuti->status !== StatusPengajuan::Disetujui) {
+                    continue;
+                }
+
+                $jadwal = $jadwalMap[$karyawanId][$tgl] ?? null;
+                $carbonTgl = Carbon::parse($tgl);
+
+                // Ikuti perhitungan hari kerja HariLiburService: akhir pekan & hari libur
+                // tidak dihitung cuti kecuali karyawan memang memiliki jadwal shift.
+                if (($carbonTgl->isWeekend() || isset($liburMap[$tgl])) && $jadwal === null) {
+                    continue;
+                }
+
+                $labelJenis = $cuti->cuti_massal_id !== null
+                    ? 'Cuti Massal ('.($cuti->jenisCuti->nama_jenis ?? 'Cuti').')'
+                    : ($cuti->jenisCuti->nama_jenis ?? 'Cuti Disetujui');
+
+                Absensi::query()->create([
+                    'karyawan_id' => $karyawanId,
+                    'import_absensi_id' => null,
+                    'tanggal' => $tgl,
+                    'pin_mesin' => $karyawan->pin_absensi,
+                    'nama_di_mesin' => $karyawan->nama,
+                    'merek_mesin' => MerekMesinAbsensi::Lainnya,
+                    'jam_masuk' => null,
+                    'jam_pulang' => null,
+                    'durasi_kerja_menit' => null,
+                    'log_scan' => [],
+                    'jadwal_shift_id' => $jadwal?->id,
+                    'shift_id' => $jadwal?->shift_id,
+                    'pengajuan_cuti_id' => $cuti->id,
+                    'konflik_cuti' => false,
+                    'terkunci_manual' => false,
+                    'status' => StatusAbsensi::Cuti,
+                    'menit_terlambat' => 0,
+                    'menit_pulang_cepat' => 0,
+                    'keterangan' => $labelJenis,
+                ]);
+
+                $sudahAda[$kunci] = true;
+                $dibuat++;
+            }
+        }
+
+        return $dibuat;
+    }
+
+    /**
+     * Mendeteksi apakah satu baris absensi berkemungkinan merupakan lembur (OT),
+     * baik dari kehadiran pada akhir pekan / hari libur, pulang lebih lama dari
+     * jadwal shift (>= 45 mnt), masuk jauh lebih awal dengan kelebihan durasi
+     * (bukan geser jam), durasi kerja panjang tanpa shift, maupun adanya
+     * penugasan lembur terjadwal pada sistem.
+     *
+     * @return array{
+     *     potensi_ot: bool,
+     *     menit_potensi_ot: int,
+     *     tipe_potensi_ot: 'akhir_pekan'|'hari_libur'|'pulang_lebih'|'masuk_awal'|'masuk_dan_pulang'|'durasi_panjang'|'terjadwal'|null,
+     *     keterangan_ot: string|null,
+     *     jam_lembur_terjadwal: float
+     * }
+     */
+    public function deteksiPotensiOt(
+        Absensi $absensi,
+        ?Shift $shift,
+        bool $isWeekend,
+        bool $isLibur,
+        float $jamLemburTerjadwal = 0.0,
+    ): array {
+        $jamTerjadwal = max(0.0, round($jamLemburTerjadwal, 2));
+        $adaScan = $absensi->jam_masuk !== null || $absensi->jam_pulang !== null;
+
+        if (! $adaScan) {
+            return [
+                'potensi_ot' => false,
+                'menit_potensi_ot' => 0,
+                'tipe_potensi_ot' => null,
+                'keterangan_ot' => null,
+                'jam_lembur_terjadwal' => $jamTerjadwal,
+            ];
+        }
+
+        $tgl = $absensi->tanggal->toDateString();
+        $durasiKerja = $absensi->durasi_kerja_menit;
+        $labelTerjadwal = $jamTerjadwal > 0.0
+            ? 'OT terjadwal '.rtrim(rtrim(number_format($jamTerjadwal, 2, '.', ''), '0'), '.').' jam'
+            : 'Belum ada data lembur di sistem';
+
+        // 1. Hadir pada hari libur atau akhir pekan (Sabtu / Minggu)
+        if ($isLibur || $isWeekend) {
+            $tipe = $isLibur ? 'hari_libur' : 'akhir_pekan';
+            $prefix = $isLibur ? 'Hadir di hari libur' : 'Hadir di akhir pekan';
+            $menitEstimasi = $durasiKerja ?? 0;
+            $ketDurasi = $durasiKerja !== null ? ' ('.$this->formatDurasiRingkas($durasiKerja).')' : '';
+
+            return [
+                'potensi_ot' => true,
+                'menit_potensi_ot' => $menitEstimasi,
+                'tipe_potensi_ot' => $tipe,
+                'keterangan_ot' => "{$prefix}{$ketDurasi} · {$labelTerjadwal}",
+                'jam_lembur_terjadwal' => $jamTerjadwal,
+            ];
+        }
+
+        // 2. Hari kerja biasa dengan shift acuan
+        if ($shift !== null) {
+            [$mulaiShift, $selesaiShift] = $this->rentangWaktuShift($tgl, $shift);
+            $durasiShift = (int) $mulaiShift->diffInMinutes($selesaiShift);
+
+            $masukAwal = ($absensi->jam_masuk !== null && $absensi->jam_masuk->lessThan($mulaiShift))
+                ? (int) $absensi->jam_masuk->diffInMinutes($mulaiShift)
+                : 0;
+            $pulangLebih = ($absensi->jam_pulang !== null && $absensi->jam_pulang->greaterThan($selesaiShift))
+                ? (int) $selesaiShift->diffInMinutes($absensi->jam_pulang)
+                : 0;
+            $kelebihanDurasi = $durasiKerja !== null ? max(0, $durasiKerja - $durasiShift) : null;
+
+            $indikasiPulangLebih = $pulangLebih >= self::BATAS_POTENSI_OT_MENIT
+                && ($kelebihanDurasi === null || $kelebihanDurasi >= self::BATAS_POTENSI_OT_MENIT || $absensi->menit_terlambat < 30);
+            // Untuk masuk awal, pastikan bukan sekadar Geser Jam (masuk awal & pulang awal dengan durasi normal)
+            $indikasiMasukAwal = $masukAwal >= self::BATAS_POTENSI_OT_MENIT
+                && ($kelebihanDurasi === null || $kelebihanDurasi >= self::BATAS_POTENSI_OT_MENIT);
+
+            if ($indikasiPulangLebih && $indikasiMasukAwal) {
+                $menitEstimasi = $kelebihanDurasi ?? ($masukAwal + $pulangLebih);
+
+                return [
+                    'potensi_ot' => true,
+                    'menit_potensi_ot' => $menitEstimasi,
+                    'tipe_potensi_ot' => 'masuk_dan_pulang',
+                    'keterangan_ot' => 'Masuk awal +'.$this->formatDurasiRingkas($masukAwal).' & pulang +'.$this->formatDurasiRingkas($pulangLebih).' dari jadwal shift · '.$labelTerjadwal,
+                    'jam_lembur_terjadwal' => $jamTerjadwal,
+                ];
+            }
+
+            if ($indikasiPulangLebih) {
+                return [
+                    'potensi_ot' => true,
+                    'menit_potensi_ot' => $pulangLebih,
+                    'tipe_potensi_ot' => 'pulang_lebih',
+                    'keterangan_ot' => 'Pulang +'.$this->formatDurasiRingkas($pulangLebih).' dari jadwal shift · '.$labelTerjadwal,
+                    'jam_lembur_terjadwal' => $jamTerjadwal,
+                ];
+            }
+
+            if ($indikasiMasukAwal) {
+                $menitEstimasi = $kelebihanDurasi !== null ? min($masukAwal, $kelebihanDurasi) : $masukAwal;
+
+                return [
+                    'potensi_ot' => true,
+                    'menit_potensi_ot' => $menitEstimasi,
+                    'tipe_potensi_ot' => 'masuk_awal',
+                    'keterangan_ot' => 'Masuk awal +'.$this->formatDurasiRingkas($masukAwal).' sebelum jadwal shift · '.$labelTerjadwal,
+                    'jam_lembur_terjadwal' => $jamTerjadwal,
+                ];
+            }
+        } elseif ($durasiKerja !== null && $durasiKerja >= self::BATAS_DURASI_POTENSI_OT_TANPA_SHIFT_MENIT) {
+            // 3. Hari kerja biasa tanpa shift acuan namun durasi kerja >= 9,5 jam
+            $kelebihan = max(0, $durasiKerja - 510);
+
+            return [
+                'potensi_ot' => true,
+                'menit_potensi_ot' => $kelebihan,
+                'tipe_potensi_ot' => 'durasi_panjang',
+                'keterangan_ot' => 'Durasi kerja '.$this->formatDurasiRingkas($durasiKerja).' (+'.$this->formatDurasiRingkas($kelebihan).' di atas 8j 30m) · '.$labelTerjadwal,
+                'jam_lembur_terjadwal' => $jamTerjadwal,
+            ];
+        }
+
+        // 4. Sudah ada penugasan lembur resmi di sistem meski scan tidak melebihi ambang 45 mnt
+        if ($jamTerjadwal > 0.0) {
+            return [
+                'potensi_ot' => true,
+                'menit_potensi_ot' => (int) round($jamTerjadwal * 60),
+                'tipe_potensi_ot' => 'terjadwal',
+                'keterangan_ot' => $labelTerjadwal,
+                'jam_lembur_terjadwal' => $jamTerjadwal,
+            ];
+        }
+
+        return [
+            'potensi_ot' => false,
+            'menit_potensi_ot' => 0,
+            'tipe_potensi_ot' => null,
+            'keterangan_ot' => null,
+            'jam_lembur_terjadwal' => 0.0,
+        ];
+    }
+
+    /**
+     * Menyalin data dari sel absensi sumber ke daftar sel target yang BELUM TERISI.
+     * Sel target yang sudah memiliki rekaman absensi dilewati (tidak pernah ditimpa).
+     * Sel hasil tempel otomatis dikunci (`terkunci_manual = true`).
+     *
+     * @param  list<array{sumber_id: int, karyawan_id: int, tanggal: string}>  $items
+     * @return array{disimpan: int, dilewati: int}
+     */
+    public function tempelSelKosong(array $items): array
+    {
+        if ($items === []) {
+            return ['disimpan' => 0, 'dilewati' => 0];
+        }
+
+        return DB::transaction(function () use ($items): array {
+            $sumberIds = array_values(array_unique(array_map(fn (array $i): int => (int) $i['sumber_id'], $items)));
+            $karyawanIds = array_values(array_unique(array_map(fn (array $i): int => (int) $i['karyawan_id'], $items)));
+            $tanggals = array_values(array_unique(array_map(fn (array $i): string => Carbon::parse($i['tanggal'])->toDateString(), $items)));
+
+            $sumberMap = Absensi::query()
+                ->whereIn('id', $sumberIds)
+                ->get()
+                ->keyBy('id');
+
+            $karyawanMap = Karyawan::query()
+                ->whereIn('id', $karyawanIds)
+                ->get(['id', 'pin_absensi', 'nama'])
+                ->keyBy('id');
+
+            $sudahAda = [];
+            Absensi::query()
+                ->whereIn('karyawan_id', $karyawanIds)
+                ->whereIn('tanggal', $tanggals)
+                ->get(['karyawan_id', 'tanggal'])
+                ->each(function (Absensi $a) use (&$sudahAda): void {
+                    $sudahAda[$a->karyawan_id.'|'.$a->tanggal->toDateString()] = true;
+                });
+
+            $jadwalMap = [];
+            JadwalShift::query()
+                ->whereIn('karyawan_id', $karyawanIds)
+                ->whereIn('tanggal', $tanggals)
+                ->get(['id', 'karyawan_id', 'tanggal'])
+                ->each(function (JadwalShift $j) use (&$jadwalMap): void {
+                    if ($j->karyawan_id !== null) {
+                        $jadwalMap[$j->karyawan_id.'|'.$j->tanggal->toDateString()] = $j->id;
+                    }
+                });
+
+            [$cutiMap] = $this->muatKonteksCutiDanLibur($karyawanIds, min($tanggals), max($tanggals));
+
+            $disimpan = 0;
+            $dilewati = 0;
+
+            foreach ($items as $item) {
+                $sumber = $sumberMap->get((int) $item['sumber_id']);
+                $karyawan = $karyawanMap->get((int) $item['karyawan_id']);
+                $tglTarget = Carbon::parse($item['tanggal'])->toDateString();
+                $kunciTarget = ((int) $item['karyawan_id']).'|'.$tglTarget;
+
+                if ($sumber === null || $karyawan === null || isset($sudahAda[$kunciTarget])) {
+                    $dilewati++;
+
+                    continue;
+                }
+
+                $tglSumberAwal = $sumber->tanggal->copy()->startOfDay();
+                $jamMasukBaru = null;
+                if ($sumber->jam_masuk !== null) {
+                    $offsetMasukHari = (int) $tglSumberAwal->diffInDays($sumber->jam_masuk->copy()->startOfDay(), false);
+                    $jamMasukBaru = Carbon::parse($tglTarget.' '.$sumber->jam_masuk->format('H:i:s'))->addDays($offsetMasukHari);
+                }
+
+                $jamPulangBaru = null;
+                if ($sumber->jam_pulang !== null) {
+                    $offsetPulangHari = (int) $tglSumberAwal->diffInDays($sumber->jam_pulang->copy()->startOfDay(), false);
+                    $jamPulangBaru = Carbon::parse($tglTarget.' '.$sumber->jam_pulang->format('H:i:s'))->addDays($offsetPulangHari);
+                }
+
+                $logScanBaru = array_values(array_filter([
+                    $jamMasukBaru?->format('Y-m-d H:i:s'),
+                    $jamPulangBaru?->format('Y-m-d H:i:s'),
+                ]));
+
+                $adaScan = $jamMasukBaru !== null || $jamPulangBaru !== null;
+                $cutiTarget = $this->pilihCutiRelevan($cutiMap[$karyawan->id][$tglTarget] ?? []);
+                $cutiDisetujuiTarget = ($cutiTarget !== null && $cutiTarget->status === StatusPengajuan::Disetujui)
+                    ? $cutiTarget
+                    : null;
+
+                Absensi::query()->create([
+                    'karyawan_id' => $karyawan->id,
+                    'import_absensi_id' => null,
+                    'tanggal' => $tglTarget,
+                    'pin_mesin' => $karyawan->pin_absensi,
+                    'nama_di_mesin' => $karyawan->nama,
+                    'merek_mesin' => MerekMesinAbsensi::Lainnya,
+                    'jam_masuk' => $jamMasukBaru,
+                    'jam_pulang' => $jamPulangBaru,
+                    'durasi_kerja_menit' => $sumber->durasi_kerja_menit,
+                    'log_scan' => $logScanBaru,
+                    'jadwal_shift_id' => $jadwalMap[$kunciTarget] ?? null,
+                    'shift_id' => $sumber->shift_id,
+                    'pengajuan_cuti_id' => $cutiDisetujuiTarget?->id,
+                    'konflik_cuti' => $adaScan && $cutiDisetujuiTarget !== null,
+                    'terkunci_manual' => true,
+                    'status' => $sumber->status,
+                    'menit_terlambat' => $sumber->menit_terlambat,
+                    'menit_pulang_cepat' => $sumber->menit_pulang_cepat,
+                    'keterangan' => $sumber->keterangan,
+                ]);
+
+                $sudahAda[$kunciTarget] = true;
+                $disimpan++;
+            }
+
+            return ['disimpan' => $disimpan, 'dilewati' => $dilewati];
+        });
     }
 
     /**
